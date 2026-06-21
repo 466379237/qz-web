@@ -1,0 +1,94 @@
+<template>
+  <el-container style="min-height: 100vh;">
+    <!-- 侧边栏 -->
+    <el-aside :width="isCollapse ? '64px' : '200px'" style="background: var(--sidebar); transition: width 0.3s;">
+      <div class="sidebar-logo" @click="router.push('/dashboard')" style="cursor: pointer;">
+        <svg viewBox="0 0 24 24" width="20" height="20" style="stroke: var(--info); fill: none;">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+        <span v-show="!isCollapse" style="font-size: 15px; color: white; font-weight: 500; margin-left: 8px;">股票短信管理</span>
+      </div>
+      <el-menu
+        :default-active="activeMenu"
+        :collapse="isCollapse"
+        background-color="#1a1d29"
+        text-color="rgba(255,255,255,0.6)"
+        active-text-color="#fff"
+        router
+        style="border-right: none;"
+      >
+        <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
+        <el-menu-item index="/trades"><el-icon><TrendCharts /></el-icon><span>交易流水</span></el-menu-item>
+        <el-menu-item index="/signals"><el-icon><Notification /></el-icon><span>信号中心</span></el-menu-item>
+        <el-menu-item index="/sms-records"><el-icon><ChatDotSquare /></el-icon><span>短信记录</span></el-menu-item>
+        <el-menu-item index="/weekly-plans"><el-icon><Calendar /></el-icon><span>周计划管理</span></el-menu-item>
+        <el-menu-item index="/channels"><el-icon><Collection /></el-icon><span>订阅频道</span></el-menu-item>
+        <el-menu-item index="/settings"><el-icon><Setting /></el-icon><span>系统设置</span></el-menu-item>
+      </el-menu>
+    </el-aside>
+
+    <el-container>
+      <!-- 顶部栏 -->
+      <el-header style="background: var(--header); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; height: 56px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <el-icon @click="isCollapse = !isCollapse" style="cursor: pointer; font-size: 18px;"><Fold /></el-icon>
+          <h2 style="font-size: 18px; font-weight: 500;">{{ pageTitle }}</h2>
+        </div>
+        <div style="display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--text-secondary);">
+          <span v-if="authStore.user">{{ authStore.user.displayName }}</span>
+          <el-dropdown>
+            <span style="cursor: pointer; display: flex; align-items: center; gap: 4px;">
+              <el-avatar :size="32" style="background: var(--info);">{{ authStore.user?.displayName?.charAt(0) || '管' }}</el-avatar>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="handleLogout">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </el-header>
+
+      <!-- 内容区 -->
+      <el-main style="background: var(--bg-main); padding: 20px 24px;">
+        <router-view />
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import {
+  Grid, TrendCharts, Notification, ChatDotSquare,
+  Calendar, Collection, Setting, Fold,
+} from '@element-plus/icons-vue'
+
+const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
+const isCollapse = ref(false)
+
+const activeMenu = computed(() => route.path)
+const pageTitle = computed(() => (route.meta.title as string) || '')
+
+async function handleLogout() {
+  await authStore.logout()
+  router.push('/login')
+}
+</script>
+
+<style scoped>
+.sidebar-logo {
+  display: flex;
+  align-items: center;
+  padding: 18px 16px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+.el-menu-item.is-active {
+  background: rgba(55,138,221,0.15) !important;
+  border-right: 3px solid var(--info);
+}
+</style>

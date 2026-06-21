@@ -1,0 +1,44 @@
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import { login as loginApi, logout as logoutApi } from '@/api/auth'
+import type { User, LoginDto } from '@/types'
+
+export const useAuthStore = defineStore('auth', () => {
+  const token = ref<string | null>(null)
+  const user = ref<User | null>(null)
+
+  const isAuthenticated = computed(() => !!token.value)
+
+  /** 初始化：从 localStorage/sessionStorage 恢复登录态 */
+  function initAuth() {
+    token.value = localStorage.getItem('token') || sessionStorage.getItem('token')
+    const userStr = localStorage.getItem('user') || sessionStorage.getItem('user')
+    if (userStr) {
+      try { user.value = JSON.parse(userStr) } catch { user.value = null }
+    }
+  }
+
+  /** 登录 */
+  async function login(dto: LoginDto, remember: boolean = false) {
+    const res = await loginApi(dto)
+    token.value = res.data.token
+    user.value = res.data.user
+    const storage = remember ? localStorage : sessionStorage
+    storage.setItem('token', res.data.token)
+    storage.setItem('user', JSON.stringify(res.data.user))
+    return res
+  }
+
+  /** 登出 */
+  async function logout() {
+    try { await logoutApi() } catch { /* ignore */ }
+    token.value = null
+    user.value = null
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    sessionStorage.removeItem('token')
+    sessionStorage.removeItem('user')
+  }
+
+  return { token, user, isAuthenticated, initAuth, login, logout }
+})
