@@ -7,7 +7,7 @@ export type ChannelTabType = 'WATCHING' | 'HOLDING' | 'PAST_HOLDING'
 
 export const useChannelStore = defineStore('channel', () => {
   const grouped = ref<ChannelGrouped | null>(null)
-  const activeTab = ref<ChannelTabType>('WATCHING')
+  const activeTab = ref<ChannelTabType>('HOLDING')
   const loading = ref(false)
 
   const currentList = ref<WatchlistItem[]>([])

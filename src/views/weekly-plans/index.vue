@@ -32,8 +32,21 @@
       <span>已取消: <strong style="color: var(--text-tertiary);">{{ store.stats.cancelled }}</strong></span>
     </div>
 
+    <!-- 交割日预警：计算当前周附近（前后2周）的交割日 -->
+    <div v-if="deliveryWarnings.length" class="delivery-warn">
+      <span class="dt">&#9200; 下周交割日预警</span>
+      <span v-for="(w, i) in deliveryWarnings" :key="i" style="margin-left: 12px;">
+        {{ w.date }} {{ w.name }}
+      </span>
+      <span style="margin-left: 12px; color: var(--text-secondary);">建议交割日前2天降低仓位</span>
+    </div>
+
     <!-- 列表 -->
     <el-card shadow="never">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border);">
+        <span style="font-size: 14px; font-weight: 500;">周计划列表</span>
+        <span class="action-link" @click="handleExportCsv">导出 CSV</span>
+      </div>
       <el-table :data="store.plans" v-loading="store.loading" stripe style="width: 100%; font-size: 13px;">
         <el-table-column label="股票" min-width="140">
           <template #default="{ row }"><strong>{{ row.stockName }}</strong> {{ row.stockCode }}</template>
@@ -62,7 +75,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <template v-if="row.status === 'PENDING'">
               <el-button size="small" text type="primary" @click="showEdit(row)">编辑</el-button>
@@ -70,7 +83,8 @@
               <el-button size="small" text type="danger" @click="handleCancel(row)">取消</el-button>
             </template>
             <template v-else-if="row.status === 'EXECUTED'">
-              <el-button size="small" text type="primary" @click="handleDelete(row)">删除</el-button>
+              <el-button size="small" text type="primary" @click="handleViewTrade(row)">查看交易</el-button>
+              <el-button size="small" text type="success" @click="handleReview(row)">复盘</el-button>
             </template>
             <template v-else>
               <el-button size="small" text type="danger" @click="handleDelete(row)">删除</el-button>
@@ -85,7 +99,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import { updateWeeklyPlan, deleteWeeklyPlan } from '@/api/weeklyPlan'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -99,6 +113,90 @@ const planStatusMap: Record<string, string> = { PENDING: '待执行', EXECUTED: 
 const store = useWeeklyPlanStore()
 const dialogVisible = ref(false)
 const editingPlan = ref<WeeklyPlan | null>(null)
+
+/* 计算当前周附近（前后2周）的交割日 */
+const deliveryWarnings = computed(() => {
+  const now = new Date()
+  const currentYear = now.getFullYear()
+  const currentMonth = now.getMonth()
+  const warnings: { date: string; name: string }[] = []
+
+  for (let offset = -1; offset <= 2; offset++) {
+    const targetMonth = (currentMonth + offset + 12) % 12
+    const targetYear = currentYear + Math.floor((currentMonth + offset) / 12)
+
+    // 每月第2个周五 = 期权交割日
+    const secondFriday = getNthWeekday(targetYear, targetMonth, 2, 5)
+    if (secondFriday) {
+      const diff = Math.abs(secondFriday.getTime() - now.getTime())
+      if (diff <= 21 * 24 * 60 * 60 * 1000) { // 前后3周内
+        warnings.push({ date: formatDateShort(secondFriday), name: '期权交割日' })
+      }
+    }
+
+    // 每月第4个周五 = A50交割日
+    const fourthFriday = getNthWeekday(targetYear, targetMonth, 4, 5)
+    if (fourthFriday) {
+      const diff = Math.abs(fourthFriday.getTime() - now.getTime())
+      if (diff <= 21 * 24 * 60 * 60 * 1000) {
+        warnings.push({ date: formatDateShort(fourthFriday), name: 'A50交割日' })
+      }
+    }
+  }
+
+  // 去重并排序
+  warnings.sort((a, b) => a.date.localeCompare(b.date))
+  return warnings
+})
+
+/* 获取某月第n个指定星期几 */
+function getNthWeekday(year: number, month: number, n: number, weekday: number): Date | null {
+  const firstDay = new Date(year, month, 1)
+  let count = 0
+  for (let day = 1; day <= 31; day++) {
+    const date = new Date(year, month, day)
+    if (date.getMonth() !== month) break
+    if (date.getDay() === weekday) {
+      count++
+      if (count === n) return date
+    }
+  }
+  return null
+}
+
+function formatDateShort(date: Date): string {
+  const month = (date.getMonth() + 1).toString().padStart(2, '0')
+  const day = date.getDate().toString().padStart(2, '0')
+  return `${month}/${day} ${['日', '一', '二', '三', '四', '五', '六'][date.getDay()]}`
+}
+
+/* 导出 CSV */
+function handleExportCsv() {
+  const columns = [
+    { key: 'stockCode', label: '代码' },
+    { key: 'stockName', label: '名称' },
+    { key: 'action', label: '操作' },
+    { key: 'targetPrice', label: '目标价' },
+    { key: 'note', label: '备注' },
+    { key: 'status', label: '状态' },
+  ]
+  const data = store.plans.map(p => ({
+    ...p,
+    action: actionMap[p.action] || p.action,
+    status: planStatusMap[p.status] || p.status,
+    targetPrice: p.targetPrice ? p.targetPrice.toFixed(2) : '-',
+  }))
+  const header = columns.map(c => c.label).join(',')
+  const rows = data.map(row => columns.map(c => String(row[c.key as keyof typeof row] ?? '')).join(','))
+  const bom = '\uFEFF'
+  const blob = new Blob([bom + header + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `周计划_${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
 
 onMounted(() => store.fetchPlans())
 
@@ -169,4 +267,34 @@ async function handleDelete(row: WeeklyPlan) {
     await store.fetchPlans()
   } catch { /* cancelled */ }
 }
+
+/* 查看交易：跳转到交易流水页面（占位功能） */
+function handleViewTrade(row: WeeklyPlan) {
+  ElMessage.info(`查看「${row.stockName}」交易记录功能待实现`)
+}
+
+/* 复盘（占位功能） */
+function handleReview(row: WeeklyPlan) {
+  ElMessage.info(`「${row.stockName}」复盘功能待实现`)
+}
 </script>
+
+<style scoped>
+.delivery-warn {
+  border-left: 3px solid var(--warning);
+  padding: 8px 12px;
+  background: var(--warning-light);
+  border-radius: 4px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.delivery-warn .dt {
+  font-weight: 500;
+  color: var(--warning);
+}
+.action-link {
+  font-size: 12px;
+  color: var(--info);
+  cursor: pointer;
+}
+</style>

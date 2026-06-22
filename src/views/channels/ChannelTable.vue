@@ -33,6 +33,7 @@
         </template>
         <template v-else-if="tabType === 'HOLDING'">
           <el-button size="small" text type="primary">详情</el-button>
+          <el-button size="small" text type="warning" @click="$emit('transferOut', row)">转出</el-button>
         </template>
         <template v-else>
           <el-button size="small" text type="primary">详情</el-button>
@@ -57,5 +58,6 @@ defineProps<{
 defineEmits<{
   promote: [row: WatchlistItem]
   delete: [row: WatchlistItem]
+  transferOut: [row: WatchlistItem]
 }>()
 </script>

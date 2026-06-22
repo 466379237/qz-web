@@ -19,6 +19,10 @@
             <el-option label="卖出" value="SELL" />
           </el-select>
         </el-form-item>
+        <!-- 来源筛选（UI 占位，后端暂无数据） -->
+        <el-form-item label="来源">
+          <el-select disabled placeholder="暂无数据" style="width: 100px;" />
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">查询</el-button>
           <el-button @click="handleReset">重置</el-button>
@@ -33,7 +37,10 @@
     <el-card shadow="never">
       <TradeTable :trades="store.trades" :loading="store.loading" showActions @edit="handleEdit" @delete="handleDelete" />
       <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 0;">
-        <span style="font-size: 12px; color: var(--text-secondary);">共 {{ store.total }} 条</span>
+        <span style="font-size: 12px; color: var(--text-secondary);">
+          共 {{ store.total }} 条
+          <span class="action-link" style="margin-left: 12px;" @click="handleExportCsv">导出 CSV</span>
+        </span>
         <el-pagination
           v-model:current-page="store.page"
           v-model:page-size="store.pageSize"
@@ -120,4 +127,42 @@ async function handleDelete(row: TradeItem) {
     ElMessage.success('删除成功')
   } catch { /* cancelled */ }
 }
+
+/* 导出 CSV */
+function handleExportCsv() {
+  const columns = [
+    { key: 'tradeDate', label: '时间' },
+    { key: 'stockCode', label: '代码' },
+    { key: 'stockName', label: '名称' },
+    { key: 'direction', label: '方向' },
+    { key: 'quantity', label: '数量' },
+    { key: 'price', label: '价格' },
+    { key: 'amount', label: '金额' },
+  ]
+  const data = store.trades.map(t => ({
+    ...t,
+    direction: t.direction === 'BUY' ? '买入' : '卖出',
+    tradeDate: new Date(t.tradeDate).toLocaleString('zh-CN'),
+    price: t.price.toFixed(2),
+    amount: t.amount.toFixed(2),
+  }))
+  const header = columns.map(c => c.label).join(',')
+  const rows = data.map(row => columns.map(c => String(row[c.key as keyof typeof row] ?? '')).join(','))
+  const bom = '\uFEFF'
+  const blob = new Blob([bom + header + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `交易流水_${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
 </script>
+
+<style scoped>
+.action-link {
+  font-size: 12px;
+  color: var(--info);
+  cursor: pointer;
+}
+</style>

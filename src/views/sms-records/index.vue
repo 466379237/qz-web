@@ -62,7 +62,10 @@
         </el-table-column>
       </el-table>
       <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 0;">
-        <span style="font-size: 12px; color: var(--text-secondary);">共 {{ total }} 条</span>
+        <span style="font-size: 12px; color: var(--text-secondary);">
+          共 {{ total }} 条
+          <span class="action-link" style="margin-left: 12px;" @click="handleExportCsv">导出 CSV</span>
+        </span>
         <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" layout="prev, pager, next" small @current-change="fetchData" />
       </div>
     </el-card>
@@ -118,4 +121,41 @@ function showDetail(row: SmsRecord) {
   selectedSmsId.value = row.id
   detailVisible.value = true
 }
+
+/* 导出 CSV */
+function handleExportCsv() {
+  const parseStatusMap: Record<string, string> = { PARSED: '成功', PENDING: '待解析', FAILED: '失败' }
+  const columns = [
+    { key: 'smsDate', label: '时间' },
+    { key: 'address', label: '发送号码' },
+    { key: 'type', label: '类型' },
+    { key: 'body', label: '内容预览' },
+    { key: 'parseStatus', label: '解析状态' },
+  ]
+  const data = smsList.value.map(s => ({
+    ...s,
+    smsDate: new Date(s.smsDate).toLocaleString('zh-CN'),
+    type: s.stockCode ? '交易确认' : '信号/其他',
+    parseStatus: parseStatusMap[s.parseStatus] || s.parseStatus,
+    body: s.body.length > 50 ? s.body.slice(0, 50) + '...' : s.body,
+  }))
+  const header = columns.map(c => c.label).join(',')
+  const rows = data.map(row => columns.map(c => String(row[c.key as keyof typeof row] ?? '')).join(','))
+  const bom = '\uFEFF'
+  const blob = new Blob([bom + header + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `短信记录_${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
 </script>
+
+<style scoped>
+.action-link {
+  font-size: 12px;
+  color: var(--info);
+  cursor: pointer;
+}
+</style>

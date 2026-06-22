@@ -8,9 +8,9 @@
     <!-- Tab 切换 -->
     <el-card shadow="never" style="margin-bottom: 16px;">
       <el-tabs v-model="store.activeTab" @tab-change="store.setActiveTab">
-        <el-tab-pane label="留意关注" name="WATCHING" />
-        <el-tab-pane label="当前持有" name="HOLDING" />
+        <el-tab-pane label="持有" name="HOLDING" />
         <el-tab-pane label="过去持有" name="PAST_HOLDING" />
+        <el-tab-pane label="关注" name="WATCHING" />
       </el-tabs>
     </el-card>
 
@@ -19,12 +19,12 @@
       <template #header>
         <div style="display: flex; align-items: center; justify-content: space-between;">
           <span style="font-size: 14px; font-weight: 500;">
-            {{ { WATCHING: '留意关注', HOLDING: '当前持有', PAST_HOLDING: '过去持有' }[store.activeTab] }}
+            {{ { HOLDING: '持有', PAST_HOLDING: '过去持有', WATCHING: '关注' }[store.activeTab] }}
           </span>
           <el-button v-if="store.activeTab === 'WATCHING'" size="small" type="primary" @click="showAdd">+ 添加关注</el-button>
         </div>
       </template>
-      <ChannelTable :items="store.currentList" :loading="store.loading" :tab-type="store.activeTab" @promote="showPromote" @delete="handleDelete" />
+      <ChannelTable :items="store.currentList" :loading="store.loading" :tab-type="store.activeTab" @promote="showPromote" @delete="handleDelete" @transfer-out="handleTransferOut" />
       <div v-if="!store.currentList.length && !store.loading" style="text-align: center; padding: 40px; color: var(--text-secondary);">暂无数据</div>
     </el-card>
 
@@ -121,6 +121,11 @@ async function handleDelete(row: WatchlistItem) {
     await store.removeWatch(row.id)
     ElMessage.success('已移除')
   } catch { /* cancelled */ }
+}
+
+/* 转出：将持有状态转为过去持有（纯 UI 占位，待后端接口确认） */
+async function handleTransferOut(row: WatchlistItem) {
+  ElMessage.info(`「${row.stockName}」转出功能待后端接口支持`)
 }
 
 function showAddSource() {

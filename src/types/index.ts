@@ -196,3 +196,29 @@ export interface PromoteResult {
   watchlistId: number
   message: string
 }
+
+// ---------- 股票管理 ----------
+/**
+ * StockItem 股票管理 - 股票项
+ * 备注：备注信息
+ * 页签：标签/分类
+ */
+export interface StockItem {
+  id: number
+  stockCode: string
+  stockName: string
+  /** 备注 */
+  note?: string
+  /** 页签/标签 */
+  tag?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** StockDto 股票创建/更新 DTO */
+export interface StockDto {
+  stockCode: string
+  stockName: string
+  note?: string
+  tag?: string
+}
