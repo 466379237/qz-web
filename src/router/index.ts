@@ -40,14 +40,25 @@ const router = createRouter({
   routes,
 })
 
-/* 路由守卫：未登录跳转到 /login */
-router.beforeEach((to, _from, next) => {
+/* 路由守卫：未登录跳转到 /login，已有 token 则向后端校验有效性 */
+router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore()
-  if (to.meta.public || authStore.isAuthenticated) {
-    next()
-  } else {
-    next('/login')
+
+  // 公开路由（如 /login）直接放行
+  if (to.meta.public) {
+    return next()
   }
+
+  // 本地有 token 时，向后端校验是否有效
+  if (authStore.token) {
+    const isValid = await authStore.verifyToken()
+    if (isValid) {
+      return next()
+    }
+  }
+
+  // token 无效或无 token，跳转到登录页
+  next('/login')
 })
 
 export default router

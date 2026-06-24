@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { login as loginApi, logout as logoutApi } from '@/api/auth'
+import { login as loginApi, logout as logoutApi, getProfile } from '@/api/auth'
 import type { User, LoginDto } from '@/types'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -15,6 +15,25 @@ export const useAuthStore = defineStore('auth', () => {
     const userStr = localStorage.getItem('user') || sessionStorage.getItem('user')
     if (userStr) {
       try { user.value = JSON.parse(userStr) } catch { user.value = null }
+    }
+  }
+
+  /** 校验当前 token 是否有效（调用后端 /auth/profile） */
+  async function verifyToken(): Promise<boolean> {
+    if (!token.value) return false
+    try {
+      const res = await getProfile()
+      user.value = res.data
+      return true
+    } catch {
+      // token 无效或后端不可用，清除登录态
+      token.value = null
+      user.value = null
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      sessionStorage.removeItem('token')
+      sessionStorage.removeItem('user')
+      return false
     }
   }
 
@@ -40,5 +59,5 @@ export const useAuthStore = defineStore('auth', () => {
     sessionStorage.removeItem('user')
   }
 
-  return { token, user, isAuthenticated, initAuth, login, logout }
+  return { token, user, isAuthenticated, initAuth, verifyToken, login, logout }
 })
