@@ -11,8 +11,8 @@
       <el-menu
         :default-active="activeMenu"
         :collapse="isCollapse"
-        background-color="#1a1d29"
-        text-color="rgba(255,255,255,0.6)"
+        background-color="var(--sidebar)"
+        text-color="var(--sidebar-text)"
         active-text-color="#fff"
         router
         style="border-right: none;"
@@ -22,10 +22,14 @@
         <el-menu-item index="/signals"><el-icon><Notification /></el-icon><span>信号中心</span></el-menu-item>
         <el-menu-item index="/sms-records"><el-icon><ChatDotSquare /></el-icon><span>短信记录</span></el-menu-item>
         <!-- 核心功能与管理功能之间的分隔线 -->
-        <el-menu-item index="" disabled style="height: 1px; padding: 0; background: rgba(255,255,255,0.06); cursor: default; opacity: 1;" />
-        <el-menu-item index="/weekly-plans"><el-icon><Calendar /></el-icon><span>周计划管理</span></el-menu-item>
+        <el-menu-item index="" disabled style="height: 1px; padding: 0; background: var(--sidebar-divider); cursor: default; opacity: 1;" />
+        <el-menu-item index="/plans"><el-icon><Calendar /></el-icon><span>计划管理</span></el-menu-item>
         <el-menu-item index="/channels"><el-icon><Collection /></el-icon><span>订阅频道</span></el-menu-item>
-        <el-menu-item index="/settings"><el-icon><Setting /></el-icon><span>系统设置</span></el-menu-item>
+        <el-sub-menu index="/settings">
+          <template #title><el-icon><Setting /></el-icon><span>系统设置</span></template>
+          <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
+          <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
+        </el-sub-menu>
       </el-menu>
     </el-aside>
 
@@ -53,7 +57,7 @@
       </el-header>
 
       <!-- 内容区：独立滚动 -->
-      <el-main style="background: var(--bg-main); padding: 20px 24px; overflow-y: auto; height: calc(100vh - 56px);">
+      <el-main style="background: var(--bg-main); padding: 18px 8px; overflow-y: auto; height: calc(100vh - 56px);">
         <router-view />
       </el-main>
     </el-container>
@@ -76,7 +80,12 @@ const isCollapse = ref(false)
 /* 顶部栏最后更新时间 */
 const lastUpdateTime = ref('')
 
-const activeMenu = computed(() => route.path)
+const activeMenu = computed(() => {
+  const path = route.path
+  // 子菜单路径也能匹配到父级
+  if (path.startsWith('/settings')) return '/settings'
+  return path
+})
 const pageTitle = computed(() => (route.meta.title as string) || '')
 
 function updateTime() {
@@ -104,10 +113,10 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   padding: 18px 16px;
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+  border-bottom: 1px solid var(--sidebar-divider);
 }
 .el-menu-item.is-active {
-  background: rgba(55,138,221,0.15) !important;
+  background: rgba(56, 123, 255, 0.15) !important;
   border-right: 3px solid var(--info);
 }
 </style>

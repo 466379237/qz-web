@@ -85,7 +85,7 @@ async function handleLogin() {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: linear-gradient(135deg, #1a1d29 0%, #2d2d3a 100%);
+  background: linear-gradient(135deg, var(--sidebar) 0%, var(--sidebar-hover) 100%);
 }
 .login-card {
   width: 400px;

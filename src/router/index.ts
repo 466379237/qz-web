@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
  *     ├── /trades      → 交易流水
  *     ├── /signals     → 信号中心
  *     ├── /sms-records → 短信记录
- *     ├── /weekly-plans → 周计划管理
+ *     ├── /plans       → 计划管理
  *     ├── /channels    → 订阅频道
  *     └── /settings    → 系统设置
  */
@@ -25,12 +25,23 @@ const routes: RouteRecordRaw[] = [
     redirect: '/dashboard',
     children: [
       { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/dashboard/index.vue'), meta: { title: '持仓看板' } },
+      { path: 'holding-detail/:stockCode', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情' } },
       { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '交易流水' } },
       { path: 'signals', name: 'Signals', component: () => import('@/views/signals/index.vue'), meta: { title: '信号中心' } },
       { path: 'sms-records', name: 'SmsRecords', component: () => import('@/views/sms-records/index.vue'), meta: { title: '短信记录' } },
-      { path: 'weekly-plans', name: 'WeeklyPlans', component: () => import('@/views/weekly-plans/index.vue'), meta: { title: '周计划管理' } },
+      { path: 'plans', name: 'Plans', component: () => import('@/views/plans/index.vue'), meta: { title: '计划管理' } },
       { path: 'channels', name: 'Channels', component: () => import('@/views/channels/index.vue'), meta: { title: '订阅频道' } },
-      { path: 'settings', name: 'Settings', component: () => import('@/views/settings/index.vue'), meta: { title: '系统设置' } },
+      {
+        path: 'settings',
+        component: () => import('@/views/settings/Layout.vue'),
+        meta: { title: '系统设置' },
+        redirect: '/settings/common',
+        children: [
+          { path: 'common', name: 'SettingsCommon', component: () => import('@/views/settings/CommonSetting.vue'), meta: { title: '常用设置' } },
+          { path: 'data-dict', name: 'SettingsDataDict', component: () => import('@/views/settings/DataDict.vue'), meta: { title: '数据字典' } },
+          { path: 'data-dict/:dictKey', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理' } },
+        ],
+      },
     ],
   },
 ]

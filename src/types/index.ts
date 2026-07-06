@@ -120,7 +120,7 @@ export interface SmsRecord {
   createdAt: string
 }
 
-// ---------- 周计划 ----------
+// ---------- 计划管理 ----------
 export type WeeklyPlanAction = 'BUY' | 'SELL' | 'WATCH'
 export type WeeklyPlanStatus = 'PENDING' | 'EXECUTED' | 'CANCELLED'
 
@@ -130,8 +130,8 @@ export interface WeeklyPlan {
   stockName: string
   action: WeeklyPlanAction
   targetPrice?: number
-  weekYear: number
-  weekNumber: number
+  planYear: number
+  planMonth: number
   note?: string
   status: WeeklyPlanStatus
   executedTradeId?: number
@@ -144,8 +144,8 @@ export interface WeeklyPlanDto {
   stockName: string
   action: WeeklyPlanAction
   targetPrice?: number
-  weekYear: number
-  weekNumber: number
+  planYear: number
+  planMonth: number
   note?: string
 }
 
@@ -221,4 +221,16 @@ export interface StockDto {
   stockName: string
   note?: string
   tag?: string
+}
+
+// ---------- 数据字典 ----------
+export interface DataDict {
+  id: number
+  dictLabel: string
+  dictValue: string
+  sort: number
+  enabled: boolean
+  description: string | null
+  createdAt: string
+  updatedAt: string
 }

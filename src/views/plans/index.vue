@@ -1,7 +1,8 @@
 <!--
- * 周计划管理模块
- * 支持翻周查看、状态筛选、CRUD、状态流转
- * 无 /weekly-plans/current 接口，前端用 weekYear+weekNumber 传参
+ * 计划管理模块
+ * 支持翻月查看、状态筛选、CRUD、状态流转
+ * 使用 el-calendar 显示当月日历
+ * 前端用 planYear+planMonth 传参
 -->
 <template>
   <div>
@@ -9,11 +10,11 @@
     <el-card shadow="never" style="margin-bottom: 16px;">
       <div style="display: flex; align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 16px;">
-          <el-button @click="prevWeek" text><</el-button>
+          <el-button @click="prevMonth" text><</el-button>
           <span style="font-size: 14px; font-weight: 500;">
-            {{ store.currentWeek.weekYear }} 年第 {{ store.currentWeek.weekNumber }} 周
+            {{ store.currentMonth.planYear }}年{{ store.currentMonth.planMonth }}月
           </span>
-          <el-button @click="nextWeek" text>></el-button>
+          <el-button @click="nextMonth" text>></el-button>
           <el-select v-model="store.statusFilter" placeholder="全部状态" clearable size="small" style="width: 110px;" @change="store.fetchPlans()">
             <el-option label="待执行" value="PENDING" />
             <el-option label="已执行" value="EXECUTED" />
@@ -24,17 +25,31 @@
       </div>
     </el-card>
 
+    <!-- 日历区域 -->
+    <el-card shadow="never" style="margin-bottom: 16px;">
+      <el-calendar v-model="calendarDate">
+        <template #date-cell="{ data }">
+          <div class="calendar-cell" style="pointer-events: none;">
+            <span class="date-text">{{ data.day.split('-')[2] }}</span>
+            <span v-if="getPlanCountByDate(data.day)" class="plan-badge">
+              {{ getPlanCountByDate(data.day) }}
+            </span>
+          </div>
+        </template>
+      </el-calendar>
+    </el-card>
+
     <!-- 统计栏 -->
     <div style="display: flex; gap: 16px; margin-bottom: 12px; font-size: 12px; color: var(--text-secondary);">
-      <span>本周计划: <strong>{{ store.stats.total }}</strong></span>
+      <span>本月计划: <strong>{{ store.stats.total }}</strong></span>
       <span>待执行: <strong style="color: var(--info);">{{ store.stats.pending }}</strong></span>
       <span>已执行: <strong style="color: var(--success);">{{ store.stats.executed }}</strong></span>
       <span>已取消: <strong style="color: var(--text-tertiary);">{{ store.stats.cancelled }}</strong></span>
     </div>
 
-    <!-- 交割日预警：计算当前周附近（前后2周）的交割日 -->
+    <!-- 交割日预警：计算当前月附近的交割日 -->
     <div v-if="deliveryWarnings.length" class="delivery-warn">
-      <span class="dt">&#9200; 下周交割日预警</span>
+      <span class="dt">&#9200; 本月交割日预警</span>
       <span v-for="(w, i) in deliveryWarnings" :key="i" style="margin-left: 12px;">
         {{ w.date }} {{ w.name }}
       </span>
@@ -44,7 +59,7 @@
     <!-- 列表 -->
     <el-card shadow="never">
       <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border);">
-        <span style="font-size: 14px; font-weight: 500;">周计划列表</span>
+        <span style="font-size: 14px; font-weight: 500;">计划列表</span>
         <span class="action-link" @click="handleExportCsv">导出 CSV</span>
       </div>
       <el-table :data="store.plans" v-loading="store.loading" stripe style="width: 100%; font-size: 13px;">
@@ -99,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import { updateWeeklyPlan, deleteWeeklyPlan } from '@/api/weeklyPlan'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -114,34 +129,44 @@ const store = useWeeklyPlanStore()
 const dialogVisible = ref(false)
 const editingPlan = ref<WeeklyPlan | null>(null)
 
-/* 计算当前周附近（前后2周）的交割日 */
+// 日历日期，初始化为当前月份的第一天（确保点击"今天"按钮时日期会变化）
+const now = new Date()
+const calendarDate = ref(new Date(now.getFullYear(), now.getMonth(), 1))
+
+// 监听日历日期变化，同步更新 store 的月份
+watch(calendarDate, (newVal) => {
+  const year = newVal.getFullYear()
+  const month = newVal.getMonth() + 1
+  store.setMonth(year, month)
+  store.fetchPlans()
+})
+
+/* 根据日期获取计划数量（预留扩展） */
+function getPlanCountByDate(_dateStr: string): number {
+  return 0
+}
+
+/* 点击日历日期 */
+function handleDateClick(dateStr: string) {
+  // 可选：实现日期点击后的筛选逻辑
+}
+
+/* 计算当前月附近的交割日 */
 const deliveryWarnings = computed(() => {
-  const now = new Date()
-  const currentYear = now.getFullYear()
-  const currentMonth = now.getMonth()
+  const year = store.currentMonth.planYear
+  const month = store.currentMonth.planMonth - 1 // 0-based
   const warnings: { date: string; name: string }[] = []
 
-  for (let offset = -1; offset <= 2; offset++) {
-    const targetMonth = (currentMonth + offset + 12) % 12
-    const targetYear = currentYear + Math.floor((currentMonth + offset) / 12)
+  // 每月第2个周五 = 期权交割日
+  const secondFriday = getNthWeekday(year, month, 2, 5)
+  if (secondFriday) {
+    warnings.push({ date: formatDateShort(secondFriday), name: '期权交割日' })
+  }
 
-    // 每月第2个周五 = 期权交割日
-    const secondFriday = getNthWeekday(targetYear, targetMonth, 2, 5)
-    if (secondFriday) {
-      const diff = Math.abs(secondFriday.getTime() - now.getTime())
-      if (diff <= 21 * 24 * 60 * 60 * 1000) { // 前后3周内
-        warnings.push({ date: formatDateShort(secondFriday), name: '期权交割日' })
-      }
-    }
-
-    // 每月第4个周五 = A50交割日
-    const fourthFriday = getNthWeekday(targetYear, targetMonth, 4, 5)
-    if (fourthFriday) {
-      const diff = Math.abs(fourthFriday.getTime() - now.getTime())
-      if (diff <= 21 * 24 * 60 * 60 * 1000) {
-        warnings.push({ date: formatDateShort(fourthFriday), name: 'A50交割日' })
-      }
-    }
+  // 每月第4个周五 = A50交割日
+  const fourthFriday = getNthWeekday(year, month, 4, 5)
+  if (fourthFriday) {
+    warnings.push({ date: formatDateShort(fourthFriday), name: 'A50交割日' })
   }
 
   // 去重并排序
@@ -151,7 +176,6 @@ const deliveryWarnings = computed(() => {
 
 /* 获取某月第n个指定星期几 */
 function getNthWeekday(year: number, month: number, n: number, weekday: number): Date | null {
-  const firstDay = new Date(year, month, 1)
   let count = 0
   for (let day = 1; day <= 31; day++) {
     const date = new Date(year, month, day)
@@ -193,29 +217,29 @@ function handleExportCsv() {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `周计划_${new Date().toISOString().slice(0, 10)}.csv`
+  a.download = `月计划_${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(url)
 }
 
 onMounted(() => store.fetchPlans())
 
-function prevWeek() {
-  const { weekYear, weekNumber } = store.currentWeek
-  if (weekNumber <= 1) {
-    store.setWeek(weekYear - 1, 52)
+function prevMonth() {
+  const { planYear, planMonth } = store.currentMonth
+  if (planMonth <= 1) {
+    store.setMonth(planYear - 1, 12)
   } else {
-    store.setWeek(weekYear, weekNumber - 1)
+    store.setMonth(planYear, planMonth - 1)
   }
   store.fetchPlans()
 }
 
-function nextWeek() {
-  const { weekYear, weekNumber } = store.currentWeek
-  if (weekNumber >= 52) {
-    store.setWeek(weekYear + 1, 1)
+function nextMonth() {
+  const { planYear, planMonth } = store.currentMonth
+  if (planMonth >= 12) {
+    store.setMonth(planYear + 1, 1)
   } else {
-    store.setWeek(weekYear, weekNumber + 1)
+    store.setMonth(planYear, planMonth + 1)
   }
   store.fetchPlans()
 }
@@ -296,5 +320,30 @@ function handleReview(row: WeeklyPlan) {
   font-size: 12px;
   color: var(--info);
   cursor: pointer;
+}
+/* 日历单元格样式 */
+.calendar-cell {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 4px;
+  cursor: pointer;
+}
+.date-text {
+  font-size: 14px;
+}
+.plan-badge {
+  position: absolute;
+  bottom: 4px;
+  background: var(--info);
+  color: white;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  min-width: 16px;
+  text-align: center;
 }
 </style>

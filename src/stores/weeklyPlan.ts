@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getWeeklyPlans, createWeeklyPlan as createPlanApi, updatePlanStatus as updateStatusApi } from '@/api/weeklyPlan'
-import { getCurrentWeekNumber } from '@/utils/format'
 import type { WeeklyPlan, WeeklyPlanDto, PaginatedData } from '@/types'
 
 export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
   const plans = ref<WeeklyPlan[]>([])
   const total = ref(0)
-  const currentWeek = ref(getCurrentWeekNumber())
+  const now = new Date()
+  const currentMonth = ref({ planYear: now.getFullYear(), planMonth: now.getMonth() + 1 })
   const statusFilter = ref<string>('')
   const loading = ref(false)
 
@@ -17,8 +17,8 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     loading.value = true
     try {
       const params: Record<string, any> = {
-        weekYear: currentWeek.value.weekYear,
-        weekNumber: currentWeek.value.weekNumber,
+        planYear: currentMonth.value.planYear,
+        planMonth: currentMonth.value.planMonth,
       }
       if (statusFilter.value) params.status = statusFilter.value
       const res = await getWeeklyPlans(params)
@@ -49,9 +49,9 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     }
   }
 
-  function setWeek(year: number, week: number) {
-    currentWeek.value = { weekYear: year, weekNumber: week }
+  function setMonth(year: number, month: number) {
+    currentMonth.value = { planYear: year, planMonth: month }
   }
 
-  return { plans, total, currentWeek, statusFilter, loading, stats, fetchPlans, createPlan, updatePlanStatus, setWeek }
+  return { plans, total, currentMonth, statusFilter, loading, stats, fetchPlans, createPlan, updatePlanStatus, setMonth }
 })

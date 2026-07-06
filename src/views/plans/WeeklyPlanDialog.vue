@@ -1,9 +1,9 @@
 <!--
- * WeeklyPlanDialog 周计划编辑弹窗
- * 所属周次默认当前周
+ * WeeklyPlanDialog 计划编辑弹窗
+ * 所属月份默认当前月
 -->
 <template>
-  <el-dialog v-model="visible" :title="isEdit ? '编辑周计划' : '新建周计划'" width="500px" @close="handleClose">
+  <el-dialog v-model="visible" :title="isEdit ? '编辑计划' : '新建计划'" width="500px" @close="handleClose">
     <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
       <el-form-item label="股票代码" prop="stockCode">
         <el-input v-model="form.stockCode" placeholder="6位股票代码" maxlength="6" />
@@ -21,12 +21,13 @@
       <el-form-item label="目标价格">
         <el-input-number v-model="form.targetPrice" :min="0" :precision="3" :step="0.01" style="width: 100%;" />
       </el-form-item>
-      <el-form-item label="所属周" prop="weekYear">
+      <el-form-item label="所属月份" prop="planYear">
         <div style="display: flex; gap: 8px;">
-          <el-input-number v-model="form.weekYear" :min="2026" :max="2030" style="width: 120px;" />
-          <span style="line-height: 32px;">年第</span>
-          <el-input-number v-model="form.weekNumber" :min="1" :max="53" style="width: 100px;" />
-          <span style="line-height: 32px;">周</span>
+          <el-input-number v-model="form.planYear" :min="2026" :max="2030" style="width: 120px;" />
+          <span style="line-height: 32px;">年</span>
+          <el-select v-model="form.planMonth" style="width: 100px;">
+            <el-option v-for="m in 12" :key="m" :label="`${m}月`" :value="m" />
+          </el-select>
         </div>
       </el-form-item>
       <el-form-item label="备注">
@@ -44,7 +45,6 @@
 import { ref, reactive, watch } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { WeeklyPlan, WeeklyPlanDto } from '@/types'
-import { getCurrentWeekNumber } from '@/utils/format'
 
 const props = defineProps<{
   modelValue: boolean
@@ -60,11 +60,13 @@ const visible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
-const currentWeek = getCurrentWeekNumber()
+const now = new Date()
+const currentYear = now.getFullYear()
+const currentMonth = now.getMonth() + 1
 
 const form = reactive({
   stockCode: '', stockName: '', action: 'BUY' as 'BUY' | 'SELL' | 'WATCH',
-  targetPrice: 0, weekYear: currentWeek.weekYear, weekNumber: currentWeek.weekNumber, note: '',
+  targetPrice: 0, planYear: currentYear, planMonth: currentMonth, note: '',
 })
 
 watch(() => props.modelValue, (v) => {
@@ -76,16 +78,16 @@ watch(() => props.modelValue, (v) => {
       form.stockName = props.plan.stockName
       form.action = props.plan.action
       form.targetPrice = props.plan.targetPrice || 0
-      form.weekYear = props.plan.weekYear
-      form.weekNumber = props.plan.weekNumber
+      form.planYear = props.plan.planYear
+      form.planMonth = props.plan.planMonth
       form.note = props.plan.note || ''
     } else {
       form.stockCode = ''
       form.stockName = ''
       form.action = 'BUY'
       form.targetPrice = 0
-      form.weekYear = currentWeek.weekYear
-      form.weekNumber = currentWeek.weekNumber
+      form.planYear = currentYear
+      form.planMonth = currentMonth
       form.note = ''
     }
   }
@@ -107,8 +109,8 @@ async function handleSubmit() {
       stockName: form.stockName,
       action: form.action,
       targetPrice: form.targetPrice > 0 ? form.targetPrice : undefined,
-      weekYear: form.weekYear,
-      weekNumber: form.weekNumber,
+      planYear: form.planYear,
+      planMonth: form.planMonth,
       note: form.note || undefined,
     })
   } finally {
