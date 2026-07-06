@@ -1,11 +1,12 @@
 <!--
  * 数据字典 - 详情页
  * 展示指定 Key 下的所有字典值，支持增删启停查
+ * 使用基础组件：BaseCard 卡片、BaseTable 表格、EditDialog 弹窗
 -->
 <template>
   <div>
     <!-- 顶部操作栏 -->
-    <el-card shadow="never" style="margin-bottom: 16px;">
+    <BaseCard body-padding="14px 20px" style="margin-bottom: 16px;">
       <div style="display: flex; align-items: center; gap: 12px;">
         <el-button @click="goBack">
           <el-icon><ArrowLeft /></el-icon>
@@ -24,59 +25,49 @@
         </el-form>
         <el-button type="primary" @click="openDialog(null)">新增字典值</el-button>
       </div>
-    </el-card>
+    </BaseCard>
 
     <!-- 字典值表格 -->
-    <el-table
-      v-loading="loading"
-      :data="filteredList"
-      stripe
-      style="width: 100%; font-size: 13px;"
-    >
-      <el-table-column prop="dictLabel" label="字典标签" width="140" />
-      <el-table-column prop="dictValue" label="字典值" width="140" />
-      <el-table-column prop="sort" label="排序" width="70" align="center" />
-      <el-table-column label="状态" width="80" align="center">
-        <template #default="{ row }">
+    <BaseCard>
+      <BaseTable
+        :columns="columns"
+        :data="filteredList"
+        :loading="loading"
+        show-actions
+        :action-width="140"
+      >
+        <!-- 状态列：开关 -->
+        <template #col-enabled="{ row }">
           <el-switch v-model="row.enabled" @change="handleToggle(row)" />
         </template>
-      </el-table-column>
-      <el-table-column prop="description" label="描述" min-width="160" />
-      <el-table-column label="操作" width="140" fixed="right">
-        <template #default="{ row }">
+
+        <!-- 空数据 -->
+        <template #empty>
+          <el-empty description="暂无字典值" />
+        </template>
+
+        <!-- 操作列 -->
+        <template #action="{ row }">
           <el-button size="small" type="primary" text @click="openDialog(row)">编辑</el-button>
           <el-button size="small" type="danger" text @click="handleDelete(row)">删除</el-button>
         </template>
-      </el-table-column>
-      <template #empty>
-        <el-empty description="暂无字典值" />
-      </template>
-    </el-table>
+      </BaseTable>
+    </BaseCard>
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="isEditing ? '编辑字典值' : '新增字典值'" width="500px" :close-on-click-modal="false">
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="100px" label-position="left" style="padding-right: 20px;">
-        <el-form-item label="Key 值">
-          <el-input :model-value="dictKey" disabled />
-        </el-form-item>
-        <el-form-item label="字典标签" prop="dictLabel">
-          <el-input v-model="form.dictLabel" placeholder="显示名称，如 银行" />
-        </el-form-item>
-        <el-form-item label="字典值" prop="dictValue">
-          <el-input v-model="form.dictValue" placeholder="存储值，如 BANK" />
-        </el-form-item>
-        <el-form-item label="排序" prop="sort">
-          <el-input-number v-model="form.sort" :min="0" :max="999" />
-        </el-form-item>
-        <el-form-item label="描述" prop="description">
-          <el-input v-model="form.description" type="textarea" :rows="2" placeholder="可选" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
-      </template>
-    </el-dialog>
+    <EditDialog
+      v-model="dialogVisible"
+      :is-edit="isEditing"
+      edit-title="编辑字典值"
+      create-title="新增字典值"
+      width="500px"
+      :fields="formFields"
+      :model="form"
+      :rules="formRules"
+      :submitting="saving"
+      label-width="100px"
+      @confirm="handleSave"
+    />
   </div>
 </template>
 
@@ -86,6 +77,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { getDataDicts, createDataDict, updateDataDict, deleteDataDict, toggleDataDict } from '@/api/dataDict'
+import { BaseCard, BaseTable, EditDialog } from '@/components/base'
+import type { FieldConfig, ColumnConfig } from '@/components/base'
 
 /** 字典项 */
 interface DataDictItem {
@@ -118,11 +111,30 @@ const saving = ref(false)
 const editingId = ref<number | null>(null)
 
 const form = ref({ dictLabel: '', dictValue: '', sort: 0, description: '' })
-const formRef = ref<any>(null)
+
+/** 表单字段配置 */
+const formFields = computed<FieldConfig[]>(() => [
+  { prop: 'dictKey', label: 'Key 值', type: 'input', disabled: true },
+  { prop: 'dictLabel', label: '字典标签', type: 'input', placeholder: '显示名称，如 银行' },
+  { prop: 'dictValue', label: '字典值', type: 'input', placeholder: '存储值，如 BANK' },
+  { prop: 'sort', label: '排序', type: 'number', min: 0, max: 999 },
+  { prop: 'description', label: '描述', type: 'textarea', rows: 2, placeholder: '可选' },
+])
+
+/** 表单校验规则 */
 const formRules = {
   dictLabel: [{ required: true, message: '字典标签不能为空', trigger: 'blur' }],
   dictValue: [{ required: true, message: '字典值不能为空', trigger: 'blur' }],
 }
+
+/** 表格列配置 */
+const columns: ColumnConfig[] = [
+  { prop: 'dictLabel', label: '字典标签', width: 140 },
+  { prop: 'dictValue', label: '字典值', width: 140 },
+  { prop: 'sort', label: '排序', width: 70, align: 'center' },
+  { prop: 'enabled', label: '状态', width: 80, align: 'center' },
+  { prop: 'description', label: '描述', minWidth: 160 },
+]
 
 /** 页面标题：优先使用 query 传入的 dictName */
 const pageTitle = computed(() => {
@@ -164,23 +176,25 @@ function goBack() {
   router.push('/settings/data-dict')
 }
 
+/** 打开新增/编辑弹窗 */
 function openDialog(row: DataDictItem | null) {
   if (row) {
     isEditing.value = true
     editingId.value = row.id
     form.value = { dictLabel: row.dictLabel, dictValue: row.dictValue, sort: row.sort, description: row.description || '' }
+    // 设置 Key 值字段（用于弹窗中显示）
+    ;(form.value as any).dictKey = dictKey.value
   } else {
     isEditing.value = false
     editingId.value = null
     form.value = { dictLabel: '', dictValue: '', sort: 0, description: '' }
+    ;(form.value as any).dictKey = dictKey.value
   }
   dialogVisible.value = true
 }
 
+/** 保存（新增/编辑） */
 async function handleSave() {
-  const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
-
   saving.value = true
   try {
     if (isEditing.value && editingId.value !== null) {
@@ -204,6 +218,7 @@ async function handleSave() {
   }
 }
 
+/** 删除 */
 async function handleDelete(row: DataDictItem) {
   try {
     await ElMessageBox.confirm(`确定删除字典值「${row.dictLabel}」吗？`, '确认删除', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
@@ -213,6 +228,7 @@ async function handleDelete(row: DataDictItem) {
   } catch { /* 用户取消 */ }
 }
 
+/** 切换启用状态 */
 async function handleToggle(row: DataDictItem) {
   const original = row.enabled
   try {

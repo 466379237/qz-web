@@ -1,0 +1,112 @@
+<!--
+ * SearchBar 查询栏
+ * 配置化查询栏：通过 fields 数组声明筛选项，内置查询/重置按钮
+ * 支持右侧操作区插槽 #extra（如新增按钮）
+-->
+<template>
+  <el-card shadow="never" style="margin-bottom: 16px;">
+    <el-form :model="model" inline size="small">
+      <!-- 筛选字段 -->
+      <el-form-item
+        v-for="field in fields"
+        :key="field.prop"
+        :label="field.label"
+      >
+        <slot :name="`field-${field.prop}`" :field="field" :model="model">
+          <!-- input -->
+          <el-input
+            v-if="field.type === 'input'"
+            v-model="model[field.prop]"
+            :placeholder="field.placeholder"
+            :style="field.width ? { width: field.width } : {}"
+          />
+          <!-- select -->
+          <el-select
+            v-else-if="field.type === 'select'"
+            v-model="model[field.prop]"
+            :placeholder="field.placeholder || '全部'"
+            :clearable="field.clearable !== false"
+            :style="field.width ? { width: field.width } : {}"
+          >
+            <el-option
+              v-for="opt in field.options"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+          <!-- date -->
+          <el-date-picker
+            v-else-if="field.type === 'date'"
+            v-model="model[field.prop]"
+            type="date"
+            :placeholder="field.placeholder || '选择日期'"
+            :value-format="field.valueFormat || 'YYYY-MM-DD'"
+            :style="field.width ? { width: field.width } : {}"
+          />
+          <!-- dateRange -->
+          <el-date-picker
+            v-else-if="field.type === 'dateRange'"
+            v-model="model[field.prop]"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            :value-format="field.valueFormat || 'YYYY-MM-DD'"
+            :style="field.width ? { width: field.width } : {}"
+          />
+          <!-- number -->
+          <el-input-number
+            v-else-if="field.type === 'number'"
+            v-model="model[field.prop]"
+            :min="field.min"
+            :max="field.max"
+            :style="field.width ? { width: field.width } : {}"
+          />
+        </slot>
+      </el-form-item>
+
+      <!-- 查询/重置按钮 -->
+      <el-form-item v-if="showSearch || showReset">
+        <el-button v-if="showSearch" type="primary" @click="$emit('search')">查询</el-button>
+        <el-button v-if="showReset" @click="$emit('reset')">重置</el-button>
+      </el-form-item>
+
+      <!-- 右侧操作区 -->
+      <el-form-item v-if="$slots.extra" style="margin-left: auto;">
+        <slot name="extra" />
+      </el-form-item>
+    </el-form>
+
+    <!-- 底部额外内容插槽（如统计概览） -->
+    <slot name="bottom" />
+  </el-card>
+</template>
+
+<script setup lang="ts">
+import type { FieldConfig } from './types'
+
+/**
+ * SearchBar 查询栏
+ * @prop fields - 筛选字段配置
+ * @prop model - 筛选数据（双向绑定）
+ * @prop showSearch - 显示查询按钮，默认 true
+ * @prop showReset - 显示重置按钮，默认 true
+ * @emit search - 点击查询
+ * @emit reset - 点击重置
+ */
+withDefaults(defineProps<{
+  fields: FieldConfig[]
+  model: Record<string, any>
+  showSearch?: boolean
+  showReset?: boolean
+}>(), {
+  showSearch: true,
+  showReset: true,
+})
+
+defineEmits<{
+  search: []
+  reset: []
+}>()
+</script>

@@ -13,31 +13,30 @@
     <div v-loading="loading">
       <!-- 盈利信息卡片 -->
       <div class="stats-grid">
-        <StatCard 
-          title="当前盈利" 
-          :value="formatMoney(detail?.unrealizedPnl || 0)" 
+        <StatCard
+          title="当前盈利"
+          :value="formatMoney(detail?.unrealizedPnl || 0)"
           :change="formatPercent(detail?.pnlRatio || 0)"
           :change-type="(detail?.unrealizedPnl || 0) >= 0 ? 'up' : 'down'"
-          :loading="loading" 
+          :loading="loading"
         />
-        <StatCard 
-          title="最高盈利" 
-          :value="formatMoney(detail?.highestProfit || 0)" 
-          change="本轮最高" 
-          :loading="loading" 
+        <StatCard
+          title="最高盈利"
+          :value="formatMoney(detail?.highestProfit || 0)"
+          change="本轮最高"
+          :loading="loading"
         />
-        <StatCard 
-          title="当前跌落" 
-          :value="formatPercent(detail?.currentDrawdown || 0)" 
+        <StatCard
+          title="当前跌落"
+          :value="formatPercent(detail?.currentDrawdown || 0)"
           change="从最高点"
           change-type="down"
-          :loading="loading" 
+          :loading="loading"
         />
       </div>
 
       <!-- 持仓基础信息 -->
-      <div class="info-card">
-        <h3 class="card-title">持仓信息</h3>
+      <BaseCard title="持仓信息" body-padding="20px" class="info-card">
         <div class="info-grid">
           <div class="info-item">
             <span class="label">持仓数量</span>
@@ -64,33 +63,19 @@
             <span class="value">{{ formatDate(detail.currentRound.openDate) }}</span>
           </div>
         </div>
-      </div>
+      </BaseCard>
 
       <!-- 交易记录 -->
-      <div class="info-card">
-        <h3 class="card-title">交易记录</h3>
-        <el-table :data="trades" stripe style="width: 100%">
-          <el-table-column prop="tradeTime" label="时间" width="180">
-            <template #default="{ row }">{{ formatDate(row.tradeTime) }}</template>
-          </el-table-column>
-          <el-table-column prop="tradeType" label="方向" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.tradeType === 'BUY' ? 'success' : 'danger'">
-                {{ row.tradeType === 'BUY' ? '买入' : '卖出' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="quantity" label="数量" width="100" align="right">
-            <template #default="{ row }">{{ row.quantity }} 股</template>
-          </el-table-column>
-          <el-table-column prop="price" label="价格" width="120" align="right">
-            <template #default="{ row }">{{ formatMoney(row.price) }}</template>
-          </el-table-column>
-          <el-table-column prop="amount" label="金额" width="140" align="right">
-            <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
-          </el-table-column>
-        </el-table>
-      </div>
+      <BaseCard title="交易记录" body-padding="20px" class="info-card">
+        <BaseTable :columns="tradeColumns" :data="trades" stripe>
+          <!-- 方向列：使用 el-tag 区分买入/卖出 -->
+          <template #col-tradeType="{ row }">
+            <el-tag :type="row.tradeType === 'BUY' ? 'success' : 'danger'">
+              {{ row.tradeType === 'BUY' ? '买入' : '卖出' }}
+            </el-tag>
+          </template>
+        </BaseTable>
+      </BaseCard>
     </div>
   </div>
 </template>
@@ -102,6 +87,8 @@ import { ArrowLeft } from '@element-plus/icons-vue'
 import { getHoldingDetail } from '@/api/holding'
 import { formatMoney, formatPercent } from '@/utils/format'
 import StatCard from '@/views/dashboard/StatCard.vue'
+import { BaseCard, BaseTable } from '@/components/base'
+import type { ColumnConfig } from '@/components/base'
 
 const route = useRoute()
 const router = useRouter()
@@ -111,6 +98,15 @@ const detail = ref<any>(null)
 const trades = ref<any[]>([])
 const stockCode = route.params.stockCode as string
 const stockName = ref('')
+
+/** 交易记录表格列配置 */
+const tradeColumns: ColumnConfig[] = [
+  { prop: 'tradeTime', label: '时间', width: 180, formatter: (row) => formatDate(row.tradeTime) },
+  { prop: 'tradeType', label: '方向', width: 100 },
+  { prop: 'quantity', label: '数量', width: 100, align: 'right', formatter: (row) => `${row.quantity} 股` },
+  { prop: 'price', label: '价格', width: 120, align: 'right', formatter: (row) => formatMoney(row.price) },
+  { prop: 'amount', label: '金额', width: 140, align: 'right', formatter: (row) => formatMoney(row.amount) }
+]
 
 /** 返回上一页 */
 function goBack() {
@@ -175,18 +171,9 @@ onMounted(() => {
   margin-bottom: 24px;
 }
 
+/* 卡片间距 */
 .info-card {
-  background: var(--bg-card);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  padding: 20px;
   margin-bottom: 20px;
-}
-
-.card-title {
-  font-size: 16px;
-  font-weight: 500;
-  margin: 0 0 16px 0;
 }
 
 .info-grid {

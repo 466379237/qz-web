@@ -1,86 +1,62 @@
 <!--
  * 短信记录模块
  * 支持筛选、分页、查看详情
+ * 重构：改用基础组件 ListPage + SearchBar + BaseTable
 -->
 <template>
-  <div>
-    <el-card shadow="never" style="margin-bottom: 16px;">
-      <el-form :model="filters" inline size="small">
-        <el-form-item label="类型">
-          <el-select v-model="filters.smsType" placeholder="全部" clearable style="width: 120px;">
-            <el-option label="交易确认" value="TRADE_CONFIRM" />
-            <el-option label="会员信号" value="MEMBER_SIGNAL" />
-            <el-option label="未知" value="UNKNOWN" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="解析状态">
-          <el-select v-model="filters.parseStatus" placeholder="全部" clearable style="width: 120px;">
-            <el-option label="待解析" value="PENDING" />
-            <el-option label="解析成功" value="PARSED" />
-            <el-option label="解析失败" value="FAILED" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间范围">
-          <el-date-picker v-model="filters.dateRange" type="daterange" range-separator="至" value-format="YYYY-MM-DD" style="width: 220px;" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
+  <ListPage
+    :total="total"
+    :page="page"
+    :page-size="pageSize"
+    :show-export="true"
+    export-text="导出 CSV"
+    @export="handleExportCsv"
+    @page-change="handlePageChange"
+  >
+    <!-- 查询栏：配置化筛选字段 -->
+    <template #search>
+      <SearchBar
+        :fields="searchFields"
+        :model="filters"
+        :show-reset="false"
+        @search="handleSearch"
+      />
+    </template>
 
-    <el-card shadow="never">
-      <el-table :data="smsList" v-loading="loading" stripe style="width: 100%; font-size: 13px; cursor: pointer;" @row-click="showDetail">
-        <el-table-column label="时间" width="140">
-          <template #default="{ row }">{{ formatDateTime(row.smsDate) }}</template>
-        </el-table-column>
-        <el-table-column prop="address" label="发送号码" width="120" />
-        <el-table-column label="类型" width="90">
-          <template #default="{ row }">
-            <span class="badge" :class="row.stockCode ? 'badge-buy' : 'badge-wait'">
-              {{ row.stockCode ? '交易确认' : '信号/其他' }}
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column label="内容预览" min-width="240">
-          <template #default="{ row }">
-            <span style="color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 300px;">
-              {{ row.body }}
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column label="解析状态" width="90">
-          <template #default="{ row }">
-            <span class="badge" :class="{
-              'badge-done': row.parseStatus === 'PARSED',
-              'badge-wait': row.parseStatus === 'PENDING',
-              'badge-cancel': row.parseStatus === 'FAILED',
-            }">
-              {{ parseStatusMap[row.parseStatus as keyof typeof parseStatusMap] || row.parseStatus }}
-            </span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 0;">
-        <span style="font-size: 12px; color: var(--text-secondary);">
-          共 {{ total }} 条
-          <span class="action-link" style="margin-left: 12px;" @click="handleExportCsv">导出 CSV</span>
-        </span>
-        <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" layout="prev, pager, next" small @current-change="fetchData" />
-      </div>
-    </el-card>
+    <!-- 表格：配置化列定义，行点击查看详情 -->
+    <template #table>
+      <BaseTable
+        :columns="columns"
+        :data="smsList"
+        :loading="loading"
+        :row-click="showDetail"
+      >
+        <!-- 内容预览列：保留原有省略号与次级文本样式 -->
+        <template #col-body="{ row }">
+          <span style="color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 300px;">
+            {{ row.body }}
+          </span>
+        </template>
+      </BaseTable>
+    </template>
 
-    <SmsDetailDialog v-model="detailVisible" :sms-id="selectedSmsId" />
-  </div>
+    <!-- 详情弹窗 -->
+    <template #dialog>
+      <SmsDetailDialog v-model="detailVisible" :sms-id="selectedSmsId" />
+    </template>
+  </ListPage>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { getSmsList } from '@/api/sms'
 import { formatDateTime } from '@/utils/format'
-import type { SmsRecord, PaginatedData } from '@/types'
+import { BaseTable, SearchBar, ListPage } from '@/components/base'
+import type { ColumnConfig, FieldConfig } from '@/components/base'
+import type { SmsRecord } from '@/types'
 import SmsDetailDialog from './SmsDetailDialog.vue'
 
+/** 解析状态文案映射 */
 const parseStatusMap: Record<string, string> = { PARSED: '成功', PENDING: '待解析', FAILED: '失败' }
 
 const smsList = ref<SmsRecord[]>([])
@@ -91,12 +67,89 @@ const loading = ref(false)
 const detailVisible = ref(false)
 const selectedSmsId = ref<number | null>(null)
 
+/** 筛选条件 */
 const filters = reactive({
-  smsType: '', parseStatus: '', dateRange: null as [string, string] | null,
+  smsType: '',
+  parseStatus: '',
+  dateRange: null as [string, string] | null,
 })
+
+/** 查询栏字段配置 */
+const searchFields: FieldConfig[] = [
+  {
+    prop: 'smsType',
+    label: '类型',
+    type: 'select',
+    width: '120px',
+    placeholder: '全部',
+    options: [
+      { label: '交易确认', value: 'TRADE_CONFIRM' },
+      { label: '会员信号', value: 'MEMBER_SIGNAL' },
+      { label: '未知', value: 'UNKNOWN' },
+    ],
+  },
+  {
+    prop: 'parseStatus',
+    label: '解析状态',
+    type: 'select',
+    width: '120px',
+    placeholder: '全部',
+    options: [
+      { label: '待解析', value: 'PENDING' },
+      { label: '解析成功', value: 'PARSED' },
+      { label: '解析失败', value: 'FAILED' },
+    ],
+  },
+  {
+    prop: 'dateRange',
+    label: '时间范围',
+    type: 'dateRange',
+    width: '220px',
+  },
+]
+
+/** 表格列配置 */
+const columns: ColumnConfig[] = [
+  {
+    prop: 'smsDate',
+    label: '时间',
+    width: 140,
+    formatter: (row: SmsRecord) => formatDateTime(row.smsDate),
+  },
+  {
+    prop: 'address',
+    label: '发送号码',
+    width: 120,
+  },
+  {
+    prop: 'stockCode',
+    label: '类型',
+    width: 90,
+    badge: (row: SmsRecord) => ({
+      text: row.stockCode ? '交易确认' : '信号/其他',
+      class: row.stockCode ? 'badge-buy' : 'badge-wait',
+    }),
+  },
+  {
+    prop: 'body',
+    label: '内容预览',
+    minWidth: 240,
+    ellipsis: true,
+  },
+  {
+    prop: 'parseStatus',
+    label: '解析状态',
+    width: 90,
+    badge: (row: SmsRecord) => ({
+      text: parseStatusMap[row.parseStatus] || row.parseStatus,
+      class: row.parseStatus === 'PARSED' ? 'badge-done' : row.parseStatus === 'PENDING' ? 'badge-wait' : 'badge-cancel',
+    }),
+  },
+]
 
 onMounted(() => fetchData())
 
+/** 拉取短信列表数据 */
 async function fetchData() {
   loading.value = true
   try {
@@ -115,8 +168,19 @@ async function fetchData() {
   }
 }
 
-function handleSearch() { page.value = 1; fetchData() }
+/** 查询：重置到第一页后拉取 */
+function handleSearch() {
+  page.value = 1
+  fetchData()
+}
 
+/** 分页变化：更新页码后拉取 */
+function handlePageChange(p: number) {
+  page.value = p
+  fetchData()
+}
+
+/** 点击行查看详情 */
 function showDetail(row: SmsRecord) {
   selectedSmsId.value = row.id
   detailVisible.value = true
@@ -124,8 +188,7 @@ function showDetail(row: SmsRecord) {
 
 /* 导出 CSV */
 function handleExportCsv() {
-  const parseStatusMap: Record<string, string> = { PARSED: '成功', PENDING: '待解析', FAILED: '失败' }
-  const columns = [
+  const exportColumns = [
     { key: 'smsDate', label: '时间' },
     { key: 'address', label: '发送号码' },
     { key: 'type', label: '类型' },
@@ -139,8 +202,8 @@ function handleExportCsv() {
     parseStatus: parseStatusMap[s.parseStatus] || s.parseStatus,
     body: s.body.length > 50 ? s.body.slice(0, 50) + '...' : s.body,
   }))
-  const header = columns.map(c => c.label).join(',')
-  const rows = data.map(row => columns.map(c => String(row[c.key as keyof typeof row] ?? '')).join(','))
+  const header = exportColumns.map(c => c.label).join(',')
+  const rows = data.map(row => exportColumns.map(c => String(row[c.key as keyof typeof row] ?? '')).join(','))
   const bom = '\uFEFF'
   const blob = new Blob([bom + header + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
@@ -153,9 +216,8 @@ function handleExportCsv() {
 </script>
 
 <style scoped>
-.action-link {
-  font-size: 12px;
-  color: var(--info);
+/* 表格行可点击：保留原 cursor:pointer 视觉效果（穿透到 BaseTable 内部） */
+:deep(.el-table) {
   cursor: pointer;
 }
 </style>

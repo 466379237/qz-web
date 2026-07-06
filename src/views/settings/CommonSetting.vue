@@ -1,109 +1,83 @@
 <!--
  * 常用设置页面（列表页）
  * 展示系统配置项，支持搜索、新增、编辑、删除、启停
+ * 使用基础组件：SearchBar 查询栏、BaseTable 表格、EditDialog 弹窗
 -->
 <template>
   <div>
     <!-- 查询栏 -->
-    <el-card shadow="never" style="margin-bottom: 16px;">
-      <el-form :model="filters" inline size="small">
-        <el-form-item label="配置名称">
-          <el-input v-model="filters.searchQuery" placeholder="搜索配置名称" clearable style="width: 200px;" @keyup.enter="handleSearch" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
-          <el-button @click="handleReset">重置</el-button>
-        </el-form-item>
-        <el-form-item style="margin-left: auto;">
-          <el-button type="primary" @click="openAddDialog">新增配置</el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
+    <SearchBar
+      :model="filters"
+      :fields="searchFields"
+      @search="handleSearch"
+      @reset="handleReset"
+    >
+      <!-- 右侧新增按钮 -->
+      <template #extra>
+        <el-button type="primary" size="small" @click="openAddDialog">新增配置</el-button>
+      </template>
+    </SearchBar>
 
     <!-- 配置表格 -->
-    <el-card shadow="never">
-      <el-table v-loading="loading" :data="filteredList" stripe style="width: 100%; font-size: 13px;">
-        <el-table-column prop="configName" label="配置名称" min-width="140" />
-        <el-table-column prop="configKey" label="配置键" min-width="140" />
-        <el-table-column prop="configValue" label="配置值" min-width="140" />
-        <el-table-column prop="configGroup" label="分组" width="120">
-          <template #default="{ row }">
-            {{ groupMap[row.configGroup] || row.configGroup }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="description" label="说明" min-width="160" />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-switch v-model="row.enabled" @change="handleToggle(row)" />
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" type="primary" text @click="openEditDialog(row)">编辑</el-button>
-            <el-button size="small" type="danger" text @click="handleDelete(row)">删除</el-button>
-          </template>
-        </el-table-column>
+    <BaseCard>
+      <BaseTable
+        :columns="columns"
+        :data="filteredList"
+        :loading="loading"
+        show-actions
+        :action-width="160"
+      >
+        <!-- 分组列：自定义渲染 -->
+        <template #col-configGroup="{ row }">
+          {{ groupMap[row.configGroup] || row.configGroup }}
+        </template>
+
+        <!-- 状态列：开关 -->
+        <template #col-enabled="{ row }">
+          <el-switch v-model="row.enabled" @change="handleToggle(row)" />
+        </template>
+
+        <!-- 空数据 -->
         <template #empty>
           <el-empty description="暂无系统配置" />
         </template>
-      </el-table>
-    </el-card>
+
+        <!-- 操作列 -->
+        <template #action="{ row }">
+          <el-button size="small" type="primary" text @click="openEditDialog(row)">编辑</el-button>
+          <el-button size="small" type="danger" text @click="handleDelete(row)">删除</el-button>
+        </template>
+      </BaseTable>
+    </BaseCard>
 
     <!-- 新增配置弹窗 -->
-    <el-dialog v-model="addDialogVisible" title="新增配置" width="480px" :close-on-click-modal="false" @closed="handleAddDialogClosed">
-      <el-form ref="addFormRef" :model="addForm" :rules="formRules" label-width="90px" label-position="left" style="padding-right: 20px;">
-        <el-form-item label="配置名称" prop="configName">
-          <el-input v-model="addForm.configName" placeholder="如 同步频率" />
-        </el-form-item>
-        <el-form-item label="配置键" prop="configKey">
-          <el-input v-model="addForm.configKey" placeholder="如 sync_interval，字母数字下划线" />
-        </el-form-item>
-        <el-form-item label="配置值" prop="configValue">
-          <el-input v-model="addForm.configValue" placeholder="配置值" />
-        </el-form-item>
-        <el-form-item label="分组" prop="configGroup">
-          <el-select v-model="addForm.configGroup" placeholder="选择分组" style="width: 100%;">
-            <el-option label="系统参数" value="system" />
-            <el-option label="通知设置" value="notification" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="说明" prop="description">
-          <el-input v-model="addForm.description" placeholder="配置说明（选填）" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="addDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleAddSave">保存</el-button>
-      </template>
-    </el-dialog>
+    <EditDialog
+      v-model="addDialogVisible"
+      create-title="新增配置"
+      width="480px"
+      :fields="formFields"
+      :model="addForm"
+      :rules="formRules"
+      :submitting="saving"
+      label-width="90px"
+      @confirm="handleAddSave"
+      @close="handleAddDialogClosed"
+    />
 
     <!-- 编辑配置弹窗 -->
-    <el-dialog v-model="editDialogVisible" title="编辑配置" width="480px" :close-on-click-modal="false" @closed="handleEditDialogClosed">
-      <el-form ref="editFormRef" :model="editForm" :rules="formRules" label-width="90px" label-position="left" style="padding-right: 20px;">
-        <el-form-item label="配置名称" prop="configName">
-          <el-input v-model="editForm.configName" placeholder="配置名称" />
-        </el-form-item>
-        <el-form-item label="配置键">
-          <el-input :model-value="editForm.configKey" disabled />
-        </el-form-item>
-        <el-form-item label="配置值" prop="configValue">
-          <el-input v-model="editForm.configValue" placeholder="配置值" />
-        </el-form-item>
-        <el-form-item label="分组" prop="configGroup">
-          <el-select v-model="editForm.configGroup" placeholder="选择分组" style="width: 100%;">
-            <el-option label="系统参数" value="system" />
-            <el-option label="通知设置" value="notification" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="说明" prop="description">
-          <el-input v-model="editForm.description" placeholder="配置说明（选填）" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="editDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleEditSave">保存</el-button>
-      </template>
-    </el-dialog>
+    <EditDialog
+      v-model="editDialogVisible"
+      edit-title="编辑配置"
+      width="480px"
+      :is-edit="true"
+      :fields="editFormFields"
+      :model="editForm"
+      :rules="formRules"
+      :submitting="saving"
+      label-width="90px"
+      @confirm="handleEditSave"
+      @close="handleEditDialogClosed"
+    />
   </div>
 </template>
 
@@ -111,6 +85,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSysConfigs, createSysConfig, updateSysConfig, toggleSysConfig, deleteSysConfig } from '@/api/sysConfig'
+import { SearchBar, BaseCard, BaseTable, EditDialog } from '@/components/base'
+import type { FieldConfig, ColumnConfig } from '@/components/base'
 
 const configs = ref<any[]>([])
 const loading = ref(false)
@@ -121,6 +97,21 @@ const groupMap: Record<string, string> = {
   system: '系统参数',
   notification: '通知设置',
 }
+
+/** 查询栏字段配置 */
+const searchFields: FieldConfig[] = [
+  { prop: 'searchQuery', label: '配置名称', type: 'input', placeholder: '搜索配置名称', width: '200px' },
+]
+
+/** 表格列配置 */
+const columns: ColumnConfig[] = [
+  { prop: 'configName', label: '配置名称', minWidth: 140 },
+  { prop: 'configKey', label: '配置键', minWidth: 140 },
+  { prop: 'configValue', label: '配置值', minWidth: 140 },
+  { prop: 'configGroup', label: '分组', width: 120 },
+  { prop: 'description', label: '说明', minWidth: 160 },
+  { prop: 'enabled', label: '状态', width: 100 },
+]
 
 /** 搜索过滤 */
 const filters = ref({ searchQuery: '', keyword: '' })
@@ -162,7 +153,7 @@ async function handleToggle(row: any) {
   }
 }
 
-// === 表单校验规则 ===
+/** 表单校验规则 */
 const formRules = {
   configName: [{ required: true, message: '配置名称不能为空', trigger: 'blur' }],
   configKey: [
@@ -173,9 +164,32 @@ const formRules = {
   configGroup: [{ required: true, message: '请选择分组', trigger: 'change' }],
 }
 
-// === 新增配置 ===
+/** 新增表单字段配置 */
+const formFields: FieldConfig[] = [
+  { prop: 'configName', label: '配置名称', type: 'input', placeholder: '如 同步频率' },
+  { prop: 'configKey', label: '配置键', type: 'input', placeholder: '如 sync_interval，字母数字下划线' },
+  { prop: 'configValue', label: '配置值', type: 'input', placeholder: '配置值' },
+  { prop: 'configGroup', label: '分组', type: 'select', options: [
+    { label: '系统参数', value: 'system' },
+    { label: '通知设置', value: 'notification' },
+  ] },
+  { prop: 'description', label: '说明', type: 'input', placeholder: '配置说明（选填）' },
+]
+
+/** 编辑表单字段配置（configKey 禁用） */
+const editFormFields: FieldConfig[] = [
+  { prop: 'configName', label: '配置名称', type: 'input', placeholder: '配置名称' },
+  { prop: 'configKey', label: '配置键', type: 'input', disabled: true },
+  { prop: 'configValue', label: '配置值', type: 'input', placeholder: '配置值' },
+  { prop: 'configGroup', label: '分组', type: 'select', options: [
+    { label: '系统参数', value: 'system' },
+    { label: '通知设置', value: 'notification' },
+  ] },
+  { prop: 'description', label: '说明', type: 'input', placeholder: '配置说明（选填）' },
+]
+
+/** 新增配置 */
 const addDialogVisible = ref(false)
-const addFormRef = ref<any>(null)
 const addForm = ref({ configName: '', configKey: '', configValue: '', configGroup: 'system', description: '' })
 
 function openAddDialog() {
@@ -185,13 +199,9 @@ function openAddDialog() {
 
 function handleAddDialogClosed() {
   addForm.value = { configName: '', configKey: '', configValue: '', configGroup: 'system', description: '' }
-  addFormRef.value?.clearValidate()
 }
 
 async function handleAddSave() {
-  const valid = await addFormRef.value.validate().catch(() => false)
-  if (!valid) return
-
   saving.value = true
   try {
     await createSysConfig(addForm.value)
@@ -205,9 +215,8 @@ async function handleAddSave() {
   }
 }
 
-// === 编辑配置 ===
+/** 编辑配置 */
 const editDialogVisible = ref(false)
-const editFormRef = ref<any>(null)
 const editForm = ref({ id: 0, configName: '', configKey: '', configValue: '', configGroup: 'system', description: '' })
 
 function openEditDialog(row: any) {
@@ -224,13 +233,9 @@ function openEditDialog(row: any) {
 
 function handleEditDialogClosed() {
   editForm.value = { id: 0, configName: '', configKey: '', configValue: '', configGroup: 'system', description: '' }
-  editFormRef.value?.clearValidate()
 }
 
 async function handleEditSave() {
-  const valid = await editFormRef.value.validate().catch(() => false)
-  if (!valid) return
-
   saving.value = true
   try {
     await updateSysConfig(editForm.value.id, {
@@ -249,7 +254,7 @@ async function handleEditSave() {
   }
 }
 
-// === 删除配置 ===
+/** 删除配置 */
 async function handleDelete(row: any) {
   try {
     await ElMessageBox.confirm(`确定删除配置「${row.configName}」吗？`, '确认删除', {

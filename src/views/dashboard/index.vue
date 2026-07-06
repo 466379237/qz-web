@@ -18,16 +18,13 @@
       <StatCard title="今日交易" :value="summary?.todayTradeCount ?? 0" :change="'今日交易笔数'" :loading="loading" />
     </div>
 
-    <!-- 持仓明细 -->
-    <div class="table-card">
-      <div class="table-header">
-        <h3 style="font-size: 14px; font-weight: 500;">持仓明细</h3>
-      </div>
+    <!-- 持仓明细：使用 BaseCard 卡片模版包裹 -->
+    <BaseCard title="持仓明细">
       <HoldingTable :holdings="holdings" @refresh="refreshHoldings" @detail="handleDetail" />
-      <div class="table-footer">
+      <template #footer>
         <span>显示 1-{{ holdings.length }} / 共 {{ holdings.length }} 条</span>
-      </div>
-    </div>
+      </template>
+    </BaseCard>
 
   </div>
   <div v-else style="padding: 40px; text-align: center;">
@@ -40,6 +37,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useHoldingStore } from '@/stores/holding'
 import { formatMoney, formatPercent } from '@/utils/format'
+import { BaseCard } from '@/components/base'
 import StatCard from './StatCard.vue'
 import HoldingTable from './HoldingTable.vue'
 
@@ -85,31 +83,5 @@ function handleDetail(stockCode: string) {
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
   margin-bottom: 20px;
-}
-.table-card {
-  background: var(--bg-card);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-}
-.table-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border);
-}
-.table-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.action-link {
-  font-size: 12px;
-  color: var(--info);
-  cursor: pointer;
 }
 </style>

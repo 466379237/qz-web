@@ -1,0 +1,68 @@
+/**
+ * 基础组件统一类型定义
+ */
+
+/** 字段类型枚举 */
+export type FieldType = 'input' | 'select' | 'date' | 'dateRange' | 'number' | 'textarea' | 'switch'
+
+/** 下拉选项 */
+export interface SelectOption {
+  label: string
+  value: any
+}
+
+/** 表单字段配置（BaseForm / SearchBar / EditDialog 共用） */
+export interface FieldConfig {
+  /** 字段名（对应 model 的 key） */
+  prop: string
+  /** 标签文本 */
+  label: string
+  /** 字段类型 */
+  type: FieldType
+  /** 控件宽度，如 '120px' */
+  width?: string
+  /** 占位提示 */
+  placeholder?: string
+  /** select 类型的选项列表 */
+  options?: SelectOption[]
+  /** 是否可清空 */
+  clearable?: boolean
+  /** number 类型的最小值 */
+  min?: number
+  /** number 类型的最大值 */
+  max?: number
+  /** number 类型的小数位 */
+  precision?: number
+  /** number 类型的步进 */
+  step?: number
+  /** textarea 行数 */
+  rows?: number
+  /** date/dateRange 的值格式，默认 'YYYY-MM-DD' */
+  valueFormat?: string
+  /** 是否禁用 */
+  disabled?: boolean
+  /** 表单项的 prop（用于校验，默认同 prop） */
+  propKey?: string
+}
+
+/** 表格列配置 */
+export interface ColumnConfig {
+  /** 字段名 */
+  prop: string
+  /** 列标题 */
+  label: string
+  /** 列宽 */
+  width?: number | string
+  /** 最小列宽 */
+  minWidth?: number | string
+  /** 对齐方式 */
+  align?: 'left' | 'center' | 'right'
+  /** 文本格式化函数 */
+  formatter?: (row: any) => string
+  /** badge 渲染：返回文本和样式类名 */
+  badge?: (row: any) => { text: string; class: string }
+  /** 固定列 */
+  fixed?: 'left' | 'right'
+  /** 是否超长省略 */
+  ellipsis?: boolean
+}

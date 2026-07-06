@@ -1,0 +1,138 @@
+<!--
+ * BaseForm 基础表单
+ * 配置化表单：通过 fields 数组声明字段，支持插槽覆盖
+ * 支持类型：input / select / date / dateRange / number / textarea / switch
+-->
+<template>
+  <el-form
+    ref="formRef"
+    :model="model"
+    :rules="rules"
+    :label-width="labelWidth"
+    :size="size"
+  >
+    <el-form-item
+      v-for="field in fields"
+      :key="field.prop"
+      :label="field.label"
+      :prop="field.propKey || field.prop"
+    >
+      <!-- 字段插槽覆盖 -->
+      <slot :name="`field-${field.prop}`" :field="field" :model="model">
+        <!-- input -->
+        <el-input
+          v-if="field.type === 'input'"
+          v-model="model[field.prop]"
+          :placeholder="field.placeholder"
+          :style="field.width ? { width: field.width } : {}"
+          :disabled="field.disabled"
+        />
+        <!-- select -->
+        <el-select
+          v-else-if="field.type === 'select'"
+          v-model="model[field.prop]"
+          :placeholder="field.placeholder || '请选择'"
+          :clearable="field.clearable"
+          :disabled="field.disabled"
+          :style="field.width ? { width: field.width } : { width: '100%' }"
+        >
+          <el-option
+            v-for="opt in field.options"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
+        <!-- date -->
+        <el-date-picker
+          v-else-if="field.type === 'date'"
+          v-model="model[field.prop]"
+          type="date"
+          :placeholder="field.placeholder || '选择日期'"
+          :value-format="field.valueFormat || 'YYYY-MM-DD'"
+          :disabled="field.disabled"
+          :style="field.width ? { width: field.width } : { width: '100%' }"
+        />
+        <!-- dateRange -->
+        <el-date-picker
+          v-else-if="field.type === 'dateRange'"
+          v-model="model[field.prop]"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          :value-format="field.valueFormat || 'YYYY-MM-DD'"
+          :disabled="field.disabled"
+          :style="field.width ? { width: field.width } : { width: '100%' }"
+        />
+        <!-- number -->
+        <el-input-number
+          v-else-if="field.type === 'number'"
+          v-model="model[field.prop]"
+          :min="field.min"
+          :max="field.max"
+          :precision="field.precision"
+          :step="field.step"
+          :disabled="field.disabled"
+          :style="field.width ? { width: field.width } : { width: '100%' }"
+        />
+        <!-- textarea -->
+        <el-input
+          v-else-if="field.type === 'textarea'"
+          v-model="model[field.prop]"
+          type="textarea"
+          :rows="field.rows || 2"
+          :placeholder="field.placeholder"
+          :disabled="field.disabled"
+        />
+        <!-- switch -->
+        <el-switch
+          v-else-if="field.type === 'switch'"
+          v-model="model[field.prop]"
+          :disabled="field.disabled"
+        />
+      </slot>
+    </el-form-item>
+  </el-form>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { FormInstance, FormRules } from 'element-plus'
+import type { FieldConfig } from './types'
+
+/**
+ * BaseForm 基础表单
+ * @prop fields - 字段配置数组
+ * @prop model - 表单数据（双向绑定，父组件需保持响应式）
+ * @prop rules - 校验规则
+ * @prop labelWidth - 标签宽度，默认 '100px'
+ * @prop size - 表单尺寸
+ */
+const props = defineProps<{
+  fields: FieldConfig[]
+  model: Record<string, any>
+  rules?: FormRules
+  labelWidth?: string
+  size?: 'small' | 'default' | 'large'
+}>()
+
+const formRef = ref<FormInstance>()
+
+/** 校验表单 */
+function validate() {
+  return formRef.value?.validate()
+}
+
+/** 重置校验状态 */
+function resetFields() {
+  formRef.value?.resetFields()
+}
+
+/** 清除校验状态 */
+function clearValidate() {
+  formRef.value?.clearValidate()
+}
+
+defineExpose({ validate, resetFields, clearValidate, formRef })
+</script>

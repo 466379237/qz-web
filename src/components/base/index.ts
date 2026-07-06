@@ -1,0 +1,12 @@
+/**
+ * 基础组件统一导出
+ * 使用方式：import { BaseCard, BaseForm, BaseTable, SearchBar, ListPage, EditDialog } from '@/components/base'
+ */
+export { default as BaseCard } from './BaseCard.vue'
+export { default as BaseForm } from './BaseForm.vue'
+export { default as BaseTable } from './BaseTable.vue'
+export { default as SearchBar } from './SearchBar.vue'
+export { default as ListPage } from './ListPage.vue'
+export { default as EditDialog } from './EditDialog.vue'
+
+export type { FieldConfig, ColumnConfig, SelectOption, FieldType } from './types'

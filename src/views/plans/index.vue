@@ -6,8 +6,8 @@
 -->
 <template>
   <div>
-    <!-- 顶部操作栏 -->
-    <el-card shadow="never" style="margin-bottom: 16px;">
+    <!-- 顶部操作栏：BaseCard 替换 el-card -->
+    <BaseCard body-padding="20px" style="margin-bottom: 16px;">
       <div style="display: flex; align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 16px;">
           <el-button @click="prevMonth" text><</el-button>
@@ -23,7 +23,7 @@
         </div>
         <el-button type="primary" size="small" @click="showCreate">+ 新建计划</el-button>
       </div>
-    </el-card>
+    </BaseCard>
 
     <!-- 日历区域 -->
     <el-card shadow="never" style="margin-bottom: 16px;">
@@ -56,57 +56,38 @@
       <span style="margin-left: 12px; color: var(--text-secondary);">建议交割日前2天降低仓位</span>
     </div>
 
-    <!-- 列表 -->
+    <!-- 列表：el-card 保留，el-table 改用 BaseTable -->
     <el-card shadow="never">
       <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border);">
         <span style="font-size: 14px; font-weight: 500;">计划列表</span>
         <span class="action-link" @click="handleExportCsv">导出 CSV</span>
       </div>
-      <el-table :data="store.plans" v-loading="store.loading" stripe style="width: 100%; font-size: 13px;">
-        <el-table-column label="股票" min-width="140">
-          <template #default="{ row }"><strong>{{ row.stockName }}</strong> {{ row.stockCode }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="70">
-          <template #default="{ row }">
-            <span class="badge" :class="{ 'badge-buy': row.action === 'BUY', 'badge-sell': row.action === 'SELL' }">
-              {{ actionMap[row.action as keyof typeof actionMap] || row.action }}
-            </span>
+      <BaseTable
+        :columns="tableColumns"
+        :data="store.plans"
+        :loading="store.loading"
+        :stripe="true"
+        :show-actions="true"
+        :action-width="200"
+      >
+        <!-- 股票列：自定义渲染 -->
+        <template #col-stockCode="{ row }"><strong>{{ row.stockName }}</strong> {{ row.stockCode }}</template>
+        <!-- 操作列：状态按钮组 -->
+        <template #action="{ row }">
+          <template v-if="row.status === 'PENDING'">
+            <el-button size="small" text type="primary" @click="showEdit(row)">编辑</el-button>
+            <el-button size="small" text type="success" @click="handleExec(row)">完成</el-button>
+            <el-button size="small" text type="danger" @click="handleCancel(row)">取消</el-button>
           </template>
-        </el-table-column>
-        <el-table-column prop="targetPrice" label="目标价" width="100" align="right">
-          <template #default="{ row }">{{ row.targetPrice ? formatMoney(row.targetPrice) : '-' }}</template>
-        </el-table-column>
-        <el-table-column prop="note" label="备注" min-width="160">
-          <template #default="{ row }">{{ row.note || '-' }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="80">
-          <template #default="{ row }">
-            <span class="badge" :class="{
-              'badge-wait': row.status === 'PENDING',
-              'badge-done': row.status === 'EXECUTED',
-              'badge-cancel': row.status === 'CANCELLED',
-            }">
-              {{ planStatusMap[row.status as keyof typeof planStatusMap] || row.status }}
-            </span>
+          <template v-else-if="row.status === 'EXECUTED'">
+            <el-button size="small" text type="primary" @click="handleViewTrade(row)">查看交易</el-button>
+            <el-button size="small" text type="success" @click="handleReview(row)">复盘</el-button>
           </template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
-          <template #default="{ row }">
-            <template v-if="row.status === 'PENDING'">
-              <el-button size="small" text type="primary" @click="showEdit(row)">编辑</el-button>
-              <el-button size="small" text type="success" @click="handleExec(row)">完成</el-button>
-              <el-button size="small" text type="danger" @click="handleCancel(row)">取消</el-button>
-            </template>
-            <template v-else-if="row.status === 'EXECUTED'">
-              <el-button size="small" text type="primary" @click="handleViewTrade(row)">查看交易</el-button>
-              <el-button size="small" text type="success" @click="handleReview(row)">复盘</el-button>
-            </template>
-            <template v-else>
-              <el-button size="small" text type="danger" @click="handleDelete(row)">删除</el-button>
-            </template>
+          <template v-else>
+            <el-button size="small" text type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
-        </el-table-column>
-      </el-table>
+        </template>
+      </BaseTable>
     </el-card>
 
     <WeeklyPlanDialog v-model="dialogVisible" :plan="editingPlan" @confirm="handleConfirm" />
@@ -115,6 +96,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { BaseCard, BaseTable } from '@/components/base'
+import type { ColumnConfig } from '@/components/base'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import { updateWeeklyPlan, deleteWeeklyPlan } from '@/api/weeklyPlan'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -122,12 +105,65 @@ import { formatMoney } from '@/utils/format'
 import type { WeeklyPlan, WeeklyPlanDto } from '@/types'
 import WeeklyPlanDialog from './WeeklyPlanDialog.vue'
 
+/** 操作方向映射 */
 const actionMap: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '观望' }
+/** 计划状态映射 */
 const planStatusMap: Record<string, string> = { PENDING: '待执行', EXECUTED: '已执行', CANCELLED: '已取消' }
 
 const store = useWeeklyPlanStore()
 const dialogVisible = ref(false)
 const editingPlan = ref<WeeklyPlan | null>(null)
+
+/**
+ * 表格列配置：使用 BaseTable 配置化声明
+ * 股票列通过 #col-stockCode 插槽自定义渲染
+ * 操作列通过 #action 插槽渲染状态按钮组
+ */
+const tableColumns: ColumnConfig[] = [
+  {
+    prop: 'stockCode',
+    label: '股票',
+    minWidth: 140,
+  },
+  {
+    prop: 'action',
+    label: '操作',
+    width: 70,
+    badge: (row: any) => ({
+      text: actionMap[row.action] || row.action,
+      class: row.action === 'BUY' ? 'badge-buy' : row.action === 'SELL' ? 'badge-sell' : '',
+    }),
+  },
+  {
+    prop: 'targetPrice',
+    label: '目标价',
+    width: 100,
+    align: 'right',
+    formatter: (row: any) => row.targetPrice ? formatMoney(row.targetPrice) : '-',
+  },
+  {
+    prop: 'note',
+    label: '备注',
+    minWidth: 160,
+    formatter: (row: any) => row.note || '-',
+  },
+  {
+    prop: 'status',
+    label: '状态',
+    width: 80,
+    badge: (row: any) => {
+      const statusClassMap: Record<string, string> = {
+        PENDING: 'badge-wait',
+        EXECUTED: 'badge-done',
+        CANCELLED: 'badge-cancel',
+      }
+      return {
+        text: planStatusMap[row.status] || row.status,
+        class: statusClassMap[row.status] || '',
+      }
+    },
+  },
+]
 
 // 日历日期，初始化为当前月份的第一天（确保点击"今天"按钮时日期会变化）
 const now = new Date()
