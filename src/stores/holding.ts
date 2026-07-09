@@ -1,12 +1,16 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getHoldings, getDashboardSummary } from '@/api/holding'
-import type { HoldingItem, DashboardSummary } from '@/types'
+import { getHoldings, getDashboardSummary, getSnapshotHistory } from '@/api/holding'
+import type { HoldingItem, DashboardSummary, HoldingSnapshot } from '@/types'
 
 export const useHoldingStore = defineStore('holding', () => {
   const holdings = ref<HoldingItem[]>([])
   const summary = ref<DashboardSummary | null>(null)
   const loading = ref(false)
+
+  /** 详情页：当前股票的历史快照 */
+  const snapshotHistory = ref<HoldingSnapshot[]>([])
+  const snapshotHistoryLoading = ref(false)
 
   async function fetchHoldings() {
     loading.value = true
@@ -25,5 +29,21 @@ export const useHoldingStore = defineStore('holding', () => {
     } catch { /* ignore */ }
   }
 
-  return { holdings, summary, loading, fetchHoldings, fetchSummary }
+  /** 加载单只股票的历史快照 */
+  async function fetchSnapshotHistory(stockCode: string) {
+    snapshotHistoryLoading.value = true
+    try {
+      const res = await getSnapshotHistory(stockCode)
+      snapshotHistory.value = res.data.records
+    } catch { /* ignore */ }
+    finally {
+      snapshotHistoryLoading.value = false
+    }
+  }
+
+  return {
+    holdings, summary, loading,
+    snapshotHistory, snapshotHistoryLoading,
+    fetchHoldings, fetchSummary, fetchSnapshotHistory,
+  }
 })

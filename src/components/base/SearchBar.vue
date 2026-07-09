@@ -20,7 +20,16 @@
             :placeholder="field.placeholder"
             :style="field.width ? { width: field.width } : {}"
           />
-          <!-- select -->
+          <!-- select - 数据字典选项 -->
+          <DictSelect
+            v-else-if="field.type === 'select' && field.dictKey"
+            v-model="model[field.prop]"
+            :dict-key="field.dictKey"
+            :placeholder="field.placeholder || '全部'"
+            :clearable="field.clearable !== false"
+            :width="field.width"
+          />
+          <!-- select - 普通选项 -->
           <el-select
             v-else-if="field.type === 'select'"
             v-model="model[field.prop]"
@@ -85,6 +94,7 @@
 
 <script setup lang="ts">
 import type { FieldConfig } from './types'
+import DictSelect from './DictSelect.vue'
 
 /**
  * SearchBar 查询栏

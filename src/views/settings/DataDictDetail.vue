@@ -31,10 +31,15 @@
     <BaseCard>
       <BaseTable
         :columns="columns"
-        :data="filteredList"
+        :data="currentPageData"
         :loading="loading"
         show-actions
         :action-width="140"
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @page-change="handlePageChange"
+        @size-change="handleSizeChange"
       >
         <!-- 状态列：开关 -->
         <template #col-enabled="{ row }">
@@ -116,7 +121,7 @@ const form = ref({ dictLabel: '', dictValue: '', sort: 0, description: '' })
 const formFields = computed<FieldConfig[]>(() => [
   { prop: 'dictKey', label: 'Key 值', type: 'input', disabled: true },
   { prop: 'dictLabel', label: '字典标签', type: 'input', placeholder: '显示名称，如 银行' },
-  { prop: 'dictValue', label: '字典值', type: 'input', placeholder: '存储值，如 BANK' },
+  { prop: 'dictValue', label: '字典值', type: 'input', placeholder: '存储值，如 BANK', disabled: isEditing.value },
   { prop: 'sort', label: '排序', type: 'number', min: 0, max: 999 },
   { prop: 'description', label: '描述', type: 'textarea', rows: 2, placeholder: '可选' },
 ])
@@ -124,7 +129,10 @@ const formFields = computed<FieldConfig[]>(() => [
 /** 表单校验规则 */
 const formRules = {
   dictLabel: [{ required: true, message: '字典标签不能为空', trigger: 'blur' }],
-  dictValue: [{ required: true, message: '字典值不能为空', trigger: 'blur' }],
+  dictValue: [
+    { required: true, message: '字典值不能为空', trigger: 'blur' },
+    { pattern: /^[a-zA-Z0-9]+$/, message: '字典值只能包含英文和数字', trigger: 'blur' },
+  ],
 }
 
 /** 表格列配置 */
@@ -143,12 +151,33 @@ const pageTitle = computed(() => {
   return dictKey.value
 })
 
+/** 分页状态 */
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
+function handlePageChange(p: number) {
+  page.value = p
+}
+
+/** 每页条数变化：重置第一页 */
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
 const filteredList = computed(() => {
   if (!filters.value.keyword) return list.value
   const q = filters.value.keyword.toLowerCase()
   return list.value.filter((item) =>
     item.dictLabel.toLowerCase().includes(q) || item.dictValue.toLowerCase().includes(q)
   )
+})
+
+/** 当前页数据（前端分页） */
+const currentPageData = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredList.value.slice(start, start + pageSize.value)
 })
 
 async function loadData() {
@@ -165,11 +194,13 @@ async function loadData() {
 
 function handleSearch() {
   filters.value.keyword = filters.value.searchQuery
+  page.value = 1
 }
 
 function handleReset() {
   filters.value.searchQuery = ''
   filters.value.keyword = ''
+  page.value = 1
 }
 
 function goBack() {
@@ -239,6 +270,11 @@ async function handleToggle(row: DataDictItem) {
     ElMessage.error('操作失败')
   }
 }
+
+/** 数据加载后更新总条数 */
+watch(filteredList, (list) => {
+  total.value = list.length
+}, { immediate: true })
 
 /** 监听路由参数变化重新加载数据 */
 watch(() => route.params.dictKey, (newVal) => {

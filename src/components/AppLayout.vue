@@ -18,13 +18,10 @@
         style="border-right: none;"
       >
         <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
-        <el-menu-item index="/trades"><el-icon><TrendCharts /></el-icon><span>交易流水</span></el-menu-item>
-        <el-menu-item index="/signals"><el-icon><Notification /></el-icon><span>信号中心</span></el-menu-item>
-        <el-menu-item index="/sms-records"><el-icon><ChatDotSquare /></el-icon><span>短信记录</span></el-menu-item>
+        <el-menu-item index="/trades"><el-icon><Upload /></el-icon><span>上传记录</span></el-menu-item>
         <!-- 核心功能与管理功能之间的分隔线 -->
         <el-menu-item index="" disabled style="height: 1px; padding: 0; background: var(--sidebar-divider); cursor: default; opacity: 1;" />
         <el-menu-item index="/plans"><el-icon><Calendar /></el-icon><span>计划管理</span></el-menu-item>
-        <el-menu-item index="/channels"><el-icon><Collection /></el-icon><span>订阅频道</span></el-menu-item>
         <el-sub-menu index="/settings">
           <template #title><el-icon><Setting /></el-icon><span>系统设置</span></template>
           <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
@@ -69,8 +66,8 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
-  Grid, TrendCharts, Notification, ChatDotSquare,
-  Calendar, Collection, Setting, Fold,
+  Grid, Upload,
+  Calendar, Setting, Fold,
 } from '@element-plus/icons-vue'
 
 const route = useRoute()

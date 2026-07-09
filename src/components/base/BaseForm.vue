@@ -27,7 +27,17 @@
           :style="field.width ? { width: field.width } : {}"
           :disabled="field.disabled"
         />
-        <!-- select -->
+        <!-- select - 数据字典选项 -->
+        <DictSelect
+          v-else-if="field.type === 'select' && field.dictKey"
+          v-model="model[field.prop]"
+          :dict-key="field.dictKey"
+          :placeholder="field.placeholder || '请选择'"
+          :clearable="field.clearable"
+          :disabled="field.disabled"
+          :width="field.width"
+        />
+        <!-- select - 普通选项 -->
         <el-select
           v-else-if="field.type === 'select'"
           v-model="model[field.prop]"
@@ -100,6 +110,7 @@
 import { ref } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { FieldConfig } from './types'
+import DictSelect from './DictSelect.vue'
 
 /**
  * BaseForm 基础表单

@@ -41,10 +41,7 @@ const submitting = ref(false)
 /* 字段配置 */
 const fields: FieldConfig[] = [
   { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '6位股票代码' },
-  { prop: 'direction', label: '方向', type: 'select', options: [
-    { label: '买入', value: 'BUY' },
-    { label: '卖出', value: 'SELL' },
-  ] },
+  { prop: 'direction', label: '方向', type: 'select', dictKey: 'trade_direction' },
   { prop: 'quantity', label: '数量', type: 'number', min: 1, step: 100 },
   { prop: 'price', label: '价格', type: 'number', min: 0, precision: 3, step: 0.01 },
   { prop: 'tradeDate', label: '交易日期', type: 'date', valueFormat: 'YYYY-MM-DD' },

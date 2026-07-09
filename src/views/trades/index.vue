@@ -1,165 +1,157 @@
 <!--
- * 交易流水模块
- * 使用基础组件：SearchBar 查询栏、ListPage 页面骨架、BaseTable 表格、EditDialog 弹窗
+ * 上传记录模块
+ * 展示每次上传快照的批次列表，支持查询、查看详情和删除整批
 -->
 <template>
-  <ListPage
-    :total="store.total"
-    :page="store.page"
-    show-export
-    @export="handleExportCsv"
-    @page-change="onPageChange"
-  >
+  <ListPage>
     <!-- 查询栏 -->
     <template #search>
-      <SearchBar
-        :model="filters"
-        :fields="searchFields"
-        @search="handleSearch"
-        @reset="handleReset"
-      >
-        <!-- 来源筛选占位 -->
-        <template #field-source>
-          <el-select disabled placeholder="暂无数据" style="width: 100px;" />
-        </template>
-
-        <!-- 右侧新增按钮 -->
-        <template #extra>
-          <el-button type="primary" size="small" @click="showCreate">新增交易</el-button>
-        </template>
-      </SearchBar>
+      <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset" />
     </template>
 
-    <!-- 表格区域 -->
+    <!-- 表格 -->
     <template #table>
-      <TradeTable :trades="store.trades" :loading="store.loading" showActions @edit="handleEdit" @delete="handleDelete" />
+      <BaseTable
+        :columns="columns"
+        :data="batches"
+        :loading="loading"
+        stripe
+        show-selection="false"
+        show-actions
+        action-width="160"
+      >
+        <template #action="{ row }">
+          <el-button size="small" type="primary" link @click="handleViewDetail(row)">查看详情</el-button>
+          <el-button size="small" type="danger" link @click="handleDelete(row)">删除</el-button>
+        </template>
+      </BaseTable>
     </template>
 
-    <!-- 弹窗 -->
+    <!-- 详情弹窗 -->
     <template #dialog>
-      <TradeFormDialog v-model="dialogVisible" :trade="editingTrade" @confirm="handleConfirm" />
+      <el-dialog v-model="detailVisible" title="批次详情" width="800px">
+        <el-table :data="detailRecords" border stripe size="small" max-height="500">
+          <el-table-column prop="stockCode" label="代码" width="90" />
+          <el-table-column prop="stockName" label="名称" width="100" />
+          <el-table-column prop="quantity" label="数量" width="80" align="right" />
+          <el-table-column prop="costPrice" label="成本价" width="100" align="right">
+            <template #default="{ row }">¥{{ Number(row.costPrice).toFixed(3) }}</template>
+          </el-table-column>
+          <el-table-column prop="latestPrice" label="最新价" width="100" align="right">
+            <template #default="{ row }">¥{{ Number(row.latestPrice).toFixed(3) }}</template>
+          </el-table-column>
+          <el-table-column prop="marketValue" label="市值" width="110" align="right">
+            <template #default="{ row }">¥{{ Number(row.marketValue).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column prop="unrealizedPnl" label="盈亏" width="130" align="right">
+            <template #default="{ row }">
+              <span :class="Number(row.unrealizedPnl) >= 0 ? 'up' : 'down'">
+                ¥{{ Number(row.unrealizedPnl).toFixed(2) }}
+                ({{ Number(row.pnlRatio).toFixed(2) }}%)
+              </span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-dialog>
     </template>
   </ListPage>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { useTradeStore } from '@/stores/trade'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { TradeItem, TradeDto } from '@/types'
-import type { FieldConfig } from '@/components/base'
-import { ListPage, SearchBar } from '@/components/base'
-import TradeTable from './TradeTable.vue'
-import TradeFormDialog from './TradeFormDialog.vue'
+import { getSnapshotBatches, deleteSnapshotBatch, getSnapshotBatchDetail } from '@/api/holding'
+import type { SnapshotBatch } from '@/types'
+import { ListPage, SearchBar, BaseTable } from '@/components/base'
+import type { ColumnConfig, FieldConfig } from '@/components/base'
 
-const store = useTradeStore()
-const dialogVisible = ref(false)
-const editingTrade = ref<TradeItem | null>(null)
+const loading = ref(false)
+const batches = ref<SnapshotBatch[]>([])
 
-/* 筛选字段配置 */
+/** 详情弹窗 */
+const detailVisible = ref(false)
+const detailRecords = ref<any[]>([])
+
+/** 查询栏字段配置 */
 const searchFields: FieldConfig[] = [
-  { prop: 'dateRange', label: '时间范围', type: 'dateRange', width: '220px' },
-  { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '代码', width: '100px' },
-  { prop: 'direction', label: '方向', type: 'select', options: [
-    { label: '买入', value: 'BUY' },
-    { label: '卖出', value: 'SELL' },
-  ], width: '90px' },
-  /* 来源筛选用插槽覆盖，因为后端暂无数据 */
-  { prop: 'source', label: '来源', type: 'select' },
+  { prop: 'dateRange', label: '上传时间', type: 'dateRange', width: '240px' },
 ]
 
+/** 查询条件 */
 const filters = reactive({
   dateRange: null as [string, string] | null,
-  stockCode: '',
-  direction: '' as string,
 })
 
-onMounted(() => store.fetchTrades())
+/** 表格列配置 */
+const columns: ColumnConfig[] = [
+  { prop: 'snapshotDate', label: '上传时间', width: 140 },
+  { prop: 'stockCount', label: '股票数量', width: 100, align: 'right', formatter: (row) => `${row.stockCount} 只` },
+]
 
-/** 分页切换 */
-function onPageChange(page: number) {
-  store.page = page
-  store.fetchTrades()
-}
-
-function handleSearch() {
-  const params: Record<string, any> = {}
-  if (filters.stockCode) params.stockCode = filters.stockCode
-  if (filters.direction) params.direction = filters.direction
-  if (filters.dateRange) {
-    params.startDate = filters.dateRange[0]
-    params.endDate = filters.dateRange[1]
+/** 加载批次列表 */
+async function loadBatches(startDate?: string, endDate?: string) {
+  loading.value = true
+  try {
+    const params: Record<string, string> = {}
+    if (startDate) params.startDate = startDate
+    if (endDate) params.endDate = endDate
+    const res = await getSnapshotBatches(params)
+    batches.value = res.data || []
+  } catch {
+    ElMessage.error('加载上传记录失败')
+  } finally {
+    loading.value = false
   }
-  store.setFilters(params)
-  store.fetchTrades()
 }
 
+/** 查询 */
+function handleSearch() {
+  let startDate: string | undefined
+  let endDate: string | undefined
+  if (filters.dateRange) {
+    startDate = filters.dateRange[0]
+    endDate = filters.dateRange[1]
+  }
+  loadBatches(startDate, endDate)
+}
+
+/** 重置 */
 function handleReset() {
   filters.dateRange = null
-  filters.stockCode = ''
-  filters.direction = ''
-  store.setFilters({})
-  store.fetchTrades()
+  loadBatches()
 }
 
-function showCreate() {
-  editingTrade.value = null
-  dialogVisible.value = true
-}
-
-function handleEdit(row: TradeItem) {
-  editingTrade.value = row
-  dialogVisible.value = true
-}
-
-async function handleConfirm(data: TradeDto) {
+/** 查看批次详情 */
+async function handleViewDetail(batch: SnapshotBatch) {
   try {
-    if (editingTrade.value) {
-      await store.updateTrade(editingTrade.value.id, data)
-      ElMessage.success('更新成功')
-    } else {
-      await store.createTrade(data)
-      ElMessage.success('创建成功')
-    }
-    dialogVisible.value = false
-  } catch { /* error handled in interceptor */ }
+    const res = await getSnapshotBatchDetail(batch.batchId)
+    detailRecords.value = res.data.records
+    detailVisible.value = true
+  } catch {
+    ElMessage.error('加载详情失败')
+  }
 }
 
-async function handleDelete(row: TradeItem) {
+/** 删除批次 */
+async function handleDelete(batch: SnapshotBatch) {
   try {
-    await ElMessageBox.confirm('确定要删除该交易记录吗？', '确认删除')
-    await store.deleteTrade(row.id)
-    ElMessage.success('删除成功')
-  } catch { /* cancelled */ }
+    await ElMessageBox.confirm(
+      `确定删除 ${batch.snapshotDate} 的上传记录吗？该批次包含 ${batch.stockCount} 只股票数据。`,
+      '确认删除',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+    const res = await deleteSnapshotBatch(batch.batchId)
+    ElMessage.success(`已删除 ${res.data.deletedCount} 条记录`)
+    await loadBatches()
+  } catch { /* 用户取消 */ }
 }
 
-/* 导出 CSV */
-function handleExportCsv() {
-  const columns = [
-    { key: 'tradeDate', label: '时间' },
-    { key: 'stockCode', label: '代码' },
-    { key: 'stockName', label: '名称' },
-    { key: 'direction', label: '方向' },
-    { key: 'quantity', label: '数量' },
-    { key: 'price', label: '价格' },
-    { key: 'amount', label: '金额' },
-  ]
-  const data = store.trades.map(t => ({
-    ...t,
-    direction: t.direction === 'BUY' ? '买入' : '卖出',
-    tradeDate: new Date(t.tradeDate).toLocaleString('zh-CN'),
-    price: t.price.toFixed(2),
-    amount: t.amount.toFixed(2),
-  }))
-  const header = columns.map(c => c.label).join(',')
-  const rows = data.map(row => columns.map(c => String(row[c.key as keyof typeof row] ?? '')).join(','))
-  const bom = '\uFEFF'
-  const blob = new Blob([bom + header + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `交易流水_${new Date().toISOString().slice(0, 10)}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
-}
+onMounted(() => {
+  loadBatches()
+})
 </script>
+
+<style scoped>
+.up { color: var(--el-color-danger); }
+.down { color: var(--el-color-success); }
+</style>

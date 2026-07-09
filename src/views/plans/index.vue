@@ -26,18 +26,12 @@
     </BaseCard>
 
     <!-- 日历区域 -->
-    <el-card shadow="never" style="margin-bottom: 16px;">
-      <el-calendar v-model="calendarDate">
-        <template #date-cell="{ data }">
-          <div class="calendar-cell" style="pointer-events: none;">
-            <span class="date-text">{{ data.day.split('-')[2] }}</span>
-            <span v-if="getPlanCountByDate(data.day)" class="plan-badge">
-              {{ getPlanCountByDate(data.day) }}
-            </span>
-          </div>
-        </template>
-      </el-calendar>
-    </el-card>
+    <CalendarPanel
+      v-model="calendarDate"
+      :date-badges="badgeMap"
+      :events="eventStore.eventMap"
+      @dblclick-date="handleDblclickDate"
+    />
 
     <!-- 统计栏 -->
     <div style="display: flex; gap: 16px; margin-bottom: 12px; font-size: 12px; color: var(--text-secondary);">
@@ -69,6 +63,11 @@
         :stripe="true"
         :show-actions="true"
         :action-width="200"
+        :total="store.total"
+        :page="store.page"
+        :page-size="store.pageSize"
+        @page-change="onPlanPageChange"
+        @size-change="handlePlanSizeChange"
       >
         <!-- 股票列：自定义渲染 -->
         <template #col-stockCode="{ row }"><strong>{{ row.stockName }}</strong> {{ row.stockCode }}</template>
@@ -91,28 +90,49 @@
     </el-card>
 
     <WeeklyPlanDialog v-model="dialogVisible" :plan="editingPlan" @confirm="handleConfirm" />
+
+    <!-- 日历事件弹窗 -->
+    <EventDialog
+      v-model="eventDialogVisible"
+      :date="selectedDate"
+      :events="eventStore.getEventsByDate(selectedDate)"
+      @add="handleAddEvent"
+      @delete="handleDeleteEvent"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { BaseCard, BaseTable } from '@/components/base'
+import { BaseCard, BaseTable, CalendarPanel } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import { updateWeeklyPlan, deleteWeeklyPlan } from '@/api/weeklyPlan'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatMoney } from '@/utils/format'
-import type { WeeklyPlan, WeeklyPlanDto } from '@/types'
+import { getDictLabelByValue, getCachedDictOptions } from '@/composables/useDataDict'
+import type { WeeklyPlan, WeeklyPlanDto, CalendarEvent } from '@/types'
+import { useCalendarEventStore } from '@/stores/calendarEvent'
 import WeeklyPlanDialog from './WeeklyPlanDialog.vue'
+import EventDialog from '@/components/EventDialog.vue'
 
-/** 操作方向映射 */
-const actionMap: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '观望' }
+/** 操作方向映射（数据字典 + WATCH 兜底） */
+const tradeDirectionOpts = getCachedDictOptions('trade_direction')
+function getActionLabel(action: string): string {
+  if (action === 'WATCH') return '观望'
+  return getDictLabelByValue(tradeDirectionOpts, action) || action
+}
 /** 计划状态映射 */
 const planStatusMap: Record<string, string> = { PENDING: '待执行', EXECUTED: '已执行', CANCELLED: '已取消' }
 
 const store = useWeeklyPlanStore()
 const dialogVisible = ref(false)
 const editingPlan = ref<WeeklyPlan | null>(null)
+
+/* 日历事件管理 */
+const eventStore = useCalendarEventStore()
+const eventDialogVisible = ref(false)
+const selectedDate = ref('')
 
 /**
  * 表格列配置：使用 BaseTable 配置化声明
@@ -130,7 +150,7 @@ const tableColumns: ColumnConfig[] = [
     label: '操作',
     width: 70,
     badge: (row: any) => ({
-      text: actionMap[row.action] || row.action,
+      text: getActionLabel(row.action),
       class: row.action === 'BUY' ? 'badge-buy' : row.action === 'SELL' ? 'badge-sell' : '',
     }),
   },
@@ -165,22 +185,20 @@ const tableColumns: ColumnConfig[] = [
   },
 ]
 
-// 日历日期，初始化为当前月份的第一天（确保点击"今天"按钮时日期会变化）
-const now = new Date()
-const calendarDate = ref(new Date(now.getFullYear(), now.getMonth(), 1))
+// 日历日期，默认选中今天
+const calendarDate = ref(new Date())
 
-// 监听日历日期变化，同步更新 store 的月份
+// 监听日历日期变化，同步更新 store 的月份并加载事件
 watch(calendarDate, (newVal) => {
   const year = newVal.getFullYear()
   const month = newVal.getMonth() + 1
   store.setMonth(year, month)
   store.fetchPlans()
+  eventStore.fetchEvents(year, month)
 })
 
-/* 根据日期获取计划数量（预留扩展） */
-function getPlanCountByDate(_dateStr: string): number {
-  return 0
-}
+/* 生成日历角标映射（预留扩展，后续可按日期统计计划数量） */
+const badgeMap = computed<Record<string, number>>(() => ({}))
 
 /* 点击日历日期 */
 function handleDateClick(dateStr: string) {
@@ -242,7 +260,7 @@ function handleExportCsv() {
   ]
   const data = store.plans.map(p => ({
     ...p,
-    action: actionMap[p.action] || p.action,
+    action: getActionLabel(p.action),
     status: planStatusMap[p.status] || p.status,
     targetPrice: p.targetPrice ? p.targetPrice.toFixed(2) : '-',
   }))
@@ -258,7 +276,27 @@ function handleExportCsv() {
   URL.revokeObjectURL(url)
 }
 
-onMounted(() => store.fetchPlans())
+onMounted(() => {
+  store.fetchPlans()
+  const now = new Date()
+  eventStore.fetchEvents(now.getFullYear(), now.getMonth() + 1)
+})
+
+/** 双击日历日期：打开事件管理弹窗 */
+function handleDblclickDate(dateStr: string) {
+  selectedDate.value = dateStr
+  eventDialogVisible.value = true
+}
+
+/** 添加日历事件 */
+function handleAddEvent(data: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>) {
+  eventStore.addEvent(data)
+}
+
+/** 删除日历事件 */
+function handleDeleteEvent(id: number) {
+  eventStore.deleteEvent(id)
+}
 
 function prevMonth() {
   const { planYear, planMonth } = store.currentMonth
@@ -288,6 +326,19 @@ function showCreate() {
 function showEdit(row: WeeklyPlan) {
   editingPlan.value = row
   dialogVisible.value = true
+}
+
+/** 计划列表分页切换 */
+function onPlanPageChange(p: number) {
+  store.page = p
+  store.fetchPlans()
+}
+
+/** 每页条数变化：重置第一页后重新查询 */
+function handlePlanSizeChange(size: number) {
+  store.pageSize = size
+  store.page = 1
+  store.fetchPlans()
 }
 
 async function handleConfirm(data: WeeklyPlanDto) {
@@ -357,29 +408,5 @@ function handleReview(row: WeeklyPlan) {
   color: var(--info);
   cursor: pointer;
 }
-/* 日历单元格样式 */
-.calendar-cell {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  padding-top: 4px;
-  cursor: pointer;
-}
-.date-text {
-  font-size: 14px;
-}
-.plan-badge {
-  position: absolute;
-  bottom: 4px;
-  background: var(--info);
-  color: white;
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 10px;
-  min-width: 16px;
-  text-align: center;
-}
+
 </style>

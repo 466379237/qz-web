@@ -22,10 +22,15 @@
     <BaseCard>
       <BaseTable
         :columns="columns"
-        :data="filteredList"
+        :data="currentPageData"
         :loading="loading"
         show-actions
         :action-width="160"
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @page-change="handlePageChange"
+        @size-change="handleSizeChange"
       >
         <!-- 分组列：自定义渲染 -->
         <template #col-configGroup="{ row }">
@@ -82,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSysConfigs, createSysConfig, updateSysConfig, toggleSysConfig, deleteSysConfig } from '@/api/sysConfig'
 import { SearchBar, BaseCard, BaseTable, EditDialog } from '@/components/base'
@@ -113,6 +118,21 @@ const columns: ColumnConfig[] = [
   { prop: 'enabled', label: '状态', width: 100 },
 ]
 
+/** 分页状态 */
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
+function handlePageChange(p: number) {
+  page.value = p
+}
+
+/** 每页条数变化：重置第一页 */
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
 /** 搜索过滤 */
 const filters = ref({ searchQuery: '', keyword: '' })
 
@@ -122,14 +142,27 @@ const filteredList = computed(() => {
   return configs.value.filter((item) => item.configName?.toLowerCase().includes(q))
 })
 
+/** 当前页数据（前端分页） */
+const currentPageData = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredList.value.slice(start, start + pageSize.value)
+})
+
 function handleSearch() {
   filters.value.keyword = filters.value.searchQuery
+  page.value = 1
 }
 
 function handleReset() {
   filters.value.searchQuery = ''
   filters.value.keyword = ''
+  page.value = 1
 }
+
+/** 数据加载后更新总条数 */
+watch(filteredList, (list) => {
+  total.value = list.length
+}, { immediate: true })
 
 async function loadConfigs() {
   loading.value = true

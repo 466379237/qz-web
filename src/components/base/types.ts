@@ -43,6 +43,8 @@ export interface FieldConfig {
   disabled?: boolean
   /** 表单项的 prop（用于校验，默认同 prop） */
   propKey?: string
+  /** 数据字典 key：当 type='select' 时，自动从此 key 加载选项列表 */
+  dictKey?: string
 }
 
 /** 表格列配置 */
@@ -51,9 +53,13 @@ export interface ColumnConfig {
   prop: string
   /** 列标题 */
   label: string
-  /** 列宽 */
+  /**
+   * 列宽
+   * - 默认模式（fixedMode=false）下作为最小宽度，列可自适应拉伸
+   * - 固定模式（fixedMode=true）下为绝对值
+   */
   width?: number | string
-  /** 最小列宽 */
+  /** 最小列宽（固定模式下生效） */
   minWidth?: number | string
   /** 对齐方式 */
   align?: 'left' | 'center' | 'right'
@@ -65,4 +71,6 @@ export interface ColumnConfig {
   fixed?: 'left' | 'right'
   /** 是否超长省略 */
   ellipsis?: boolean
+  /** 数据字典 key：启用字典标签渲染，根据 row[prop] 的值查找对应的 dictLabel 显示 */
+  dictKey?: string
 }

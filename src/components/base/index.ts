@@ -8,5 +8,7 @@ export { default as BaseTable } from './BaseTable.vue'
 export { default as SearchBar } from './SearchBar.vue'
 export { default as ListPage } from './ListPage.vue'
 export { default as EditDialog } from './EditDialog.vue'
+export { default as DictSelect } from './DictSelect.vue'
+export { default as CalendarPanel } from '@/components/CalendarPanel.vue'
 
 export type { FieldConfig, ColumnConfig, SelectOption, FieldType } from './types'

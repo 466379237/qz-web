@@ -1,25 +1,48 @@
 <!--
  * HoldingTable 持仓明细表格组件
- * 展示当前持仓列表
+ * 展示当前持仓列表，支持前端分页、上传快照、查看详情
 -->
 <template>
   <div>
     <!-- 操作栏 -->
-    <div style="padding: 12px 0; display: flex; justify-content: flex-end;">
-      <el-button type="primary" :loading="syncing" @click="handleSyncPrice">
-        <el-icon><Refresh /></el-icon>
-        同步股价
-      </el-button>
+    <div style="padding: 12px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+      <div style="display: flex; gap: 8px;">
+        <el-input
+          v-model="searchKeyword"
+          placeholder="搜索股票代码或名称"
+          clearable
+          style="width: 240px;"
+          @keyup.enter="handleSearch"
+        />
+        <el-button type="primary" @click="handleSearch">查询</el-button>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <el-button type="primary" :loading="uploading" @click="showUploadDialog">
+          <el-icon><Upload /></el-icon>
+          上传持有股票
+        </el-button>
+        <el-button type="success" :loading="aiUploading" @click="showAiDialog">
+          <el-icon><Document /></el-icon>
+          上传AI建议
+        </el-button>
+      </div>
     </div>
 
     <!-- 持仓列表：使用 BaseTable 基础列表组件 -->
     <BaseTable
       :columns="columns"
-      :data="holdings"
+      :data="currentPageData"
       :loading="loading"
       stripe
       show-actions
       :action-width="100"
+      show-selection="false"
+      :total="total"
+      :page="page"
+      :page-size="pageSize"
+      :row-class-name="rowClassName"
+      @page-change="handlePageChange"
+      @size-change="handleSizeChange"
     >
       <!-- 名称列：加粗显示 -->
       <template #col-stockName="{ row }">
@@ -33,6 +56,26 @@
           <span style="font-size: 11px;">({{ formatPercent(row.pnlRatio) }})</span>
         </span>
       </template>
+      <!-- 持股状态列：使用 el-tag -->
+      <template #col-holdingStatus="{ row }">
+        <el-tag :type="statusTagType(row.holdingStatus)" size="small">
+          {{ row.holdingStatus || '持有' }}
+        </el-tag>
+      </template>
+      <!-- 危险状态列 -->
+      <template #col-dangerLevel="{ row }">
+        <el-tag v-if="row.dangerLevel === 'warning'" type="warning" size="small">注意</el-tag>
+        <el-tag v-else-if="row.dangerLevel === 'danger'" type="danger" size="small">危险</el-tag>
+        <span v-else>-</span>
+      </template>
+      <!-- 警戒线列 -->
+      <template #col-warningLine="{ row }">
+        {{ row.warningLine != null ? row.warningLine + '%' : '-' }}
+      </template>
+      <!-- 撤离线列 -->
+      <template #col-withdrawalLine="{ row }">
+        {{ row.withdrawalLine != null ? row.withdrawalLine + '%' : '-' }}
+      </template>
       <!-- 操作列：详情按钮 -->
       <template #action="{ row }">
         <el-button size="small" type="primary" link @click="emit('detail', row.stockCode)">
@@ -40,20 +83,73 @@
         </el-button>
       </template>
     </BaseTable>
+
+    <!-- 上传快照弹窗 -->
+    <el-dialog v-model="uploadDialogVisible" title="上传快照" width="600px" :close-on-click-modal="false">
+      <el-alert type="info" title="请将 data.md 的持仓数据粘贴到下方文本域中，点击提交即可上传" :closable="false" style="margin-bottom: 12px;" />
+      <div style="margin-bottom: 12px;">
+        <span style="display: inline-block; width: 80px; font-size: 14px;">快照日期：</span>
+        <el-date-picker
+          v-model="snapshotDate"
+          type="date"
+          placeholder="选择日期"
+          value-format="YYYY-MM-DD"
+          style="width: 200px;"
+        />
+      </div>
+      <el-input
+        v-model="uploadContent"
+        type="textarea"
+        :rows="12"
+        placeholder="证券代码 | 证券名称 | 持仓数量 | 最新价格（元） | 成本价（元）&#10;000333   | 美的集团 | 300      | 77.010         | 76.456"
+        style="font-family: monospace;"
+      />
+      <template #footer>
+        <el-button @click="uploadDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="uploading" @click="handleUpload">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 上传AI建议弹窗 -->
+    <el-dialog v-model="aiDialogVisible" title="上传AI建议" width="600px" :close-on-click-modal="false">
+      <el-alert type="info" title="格式：股票代码 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
+      <div style="margin-bottom: 12px;">
+        <span style="display: inline-block; width: 80px; font-size: 14px;">评估日期：</span>
+        <el-date-picker
+          v-model="aiDate"
+          type="date"
+          placeholder="选择日期"
+          value-format="YYYY-MM-DD"
+          style="width: 200px;"
+        />
+      </div>
+      <el-input
+        v-model="aiContent"
+        type="textarea"
+        :rows="12"
+        placeholder="000333 | 持有 | 业绩稳健 | 7&#10;002460 | 减仓 | 锂价下跌 | 4"
+        style="font-family: monospace;"
+      />
+      <template #footer>
+        <el-button @click="aiDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="aiUploading" @click="handleAiUpload">提交</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
+import { Upload, Document } from '@element-plus/icons-vue'
+import dayjs from 'dayjs'
 import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
-import { syncStockPrices } from '@/api/holding'
+import { uploadSnapshot, batchAiAssessment } from '@/api/holding'
 
-defineProps<{
+const props = defineProps<{
   holdings: HoldingItem[]
   loading?: boolean
 }>()
@@ -63,41 +159,163 @@ const emit = defineEmits<{
   detail: [stockCode: string]
 }>()
 
-const syncing = ref(false)
+const uploading = ref(false)
+const uploadDialogVisible = ref(false)
+const uploadContent = ref('')
+const snapshotDate = ref(dayjs().format('YYYY-MM-DD'))
 
-/* 表格列配置：代码、名称、数量、成本价、现价、市值、盈亏 */
-const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '代码', width: 90 },
-  { prop: 'stockName', label: '名称', width: 120 },
-  { prop: 'holdingQuantity', label: '数量', width: 80, align: 'right' },
-  { prop: 'avgCostPrice', label: '成本价', width: 100, align: 'right', formatter: (row) => formatMoney(row.avgCostPrice) },
-  { prop: 'latestPrice', label: '现价', width: 100, align: 'right', formatter: (row) => formatMoney(row.latestPrice) },
-  { prop: 'marketValue', label: '市值', width: 120, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
-  { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
-]
+const aiUploading = ref(false)
+const aiDialogVisible = ref(false)
+const aiContent = ref('')
+const aiDate = ref(dayjs().format('YYYY-MM-DD'))
 
-/** 同步股价 */
-async function handleSyncPrice() {
-  syncing.value = true
+/** 搜索关键词 */
+const searchKeyword = ref('')
+
+/** 执行搜索（重置到第一页） */
+function handleSearch() {
+  page.value = 1
+}
+
+/** 根据搜索关键词过滤持仓数据 */
+const filteredHoldings = computed(() => {
+  const keyword = searchKeyword.value.trim().toLowerCase()
+  if (!keyword) return props.holdings
+  return props.holdings.filter(h =>
+    h.stockCode.toLowerCase().includes(keyword) ||
+    h.stockName.toLowerCase().includes(keyword)
+  )
+})
+
+/* 上传快照弹窗 */
+function showUploadDialog() {
+  uploadContent.value = ''
+  snapshotDate.value = dayjs().format('YYYY-MM-DD')
+  uploadDialogVisible.value = true
+}
+
+async function handleUpload() {
+  if (!uploadContent.value.trim()) {
+    ElMessage.warning('请输入快照内容')
+    return
+  }
+  uploading.value = true
   try {
-    const res = await syncStockPrices()
+    const res = await uploadSnapshot(uploadContent.value, snapshotDate.value)
     ElMessage.success(res.data.message)
-    // 同步成功后刷新持仓数据
+    uploadDialogVisible.value = false
     emit('refresh')
   } catch {
-    ElMessage.error('同步股价失败')
+    ElMessage.error('上传快照失败，请检查格式')
   } finally {
-    syncing.value = false
+    uploading.value = false
   }
 }
+
+/* 上传AI建议弹窗 */
+function showAiDialog() {
+  aiContent.value = ''
+  aiDate.value = dayjs().format('YYYY-MM-DD')
+  aiDialogVisible.value = true
+}
+
+async function handleAiUpload() {
+  if (!aiContent.value.trim()) {
+    ElMessage.warning('请输入AI建议内容')
+    return
+  }
+  aiUploading.value = true
+  try {
+    const res = await batchAiAssessment(aiContent.value, aiDate.value)
+    ElMessage.success(`成功导入 ${res.data.count} 条AI评估`)
+    aiDialogVisible.value = false
+    emit('refresh')
+  } catch {
+    ElMessage.error('上传AI建议失败，请检查格式')
+  } finally {
+    aiUploading.value = false
+  }
+}
+
+/** 持股状态对应的 el-tag 类型 */
+function statusTagType(status?: string): 'success' | 'warning' | 'danger' | 'info' | '' {
+  switch (status) {
+    case '稳定': return 'success'
+    case '紧急': return 'warning'
+    case '撤离': return 'danger'
+    case '试探': return 'info'
+    default: return '' // 持有 = 蓝色
+  }
+}
+
+/** 危险等级对应的行样式 */
+function rowClassName({ row }: { row: HoldingItem }) {
+  if (row.dangerLevel === 'danger') return 'row-danger'
+  if (row.dangerLevel === 'warning') return 'row-warning'
+  return ''
+}
+
+/** 前端分页状态 */
+const page = ref(1)
+const pageSize = ref(20)
+
+/** 过滤后的总数 */
+const total = computed(() => filteredHoldings.value.length)
+
+/** 当外部 holdings 变化时重置分页并更新总数 */
+watch(() => props.holdings.length, () => {
+  page.value = 1
+}, { immediate: true })
+
+/** 当前页数据（前端分页） */
+const currentPageData = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  const end = start + pageSize.value
+  return filteredHoldings.value.slice(start, end)
+})
+
+/** 分页切换 */
+function handlePageChange(p: number) {
+  page.value = p
+}
+
+/** 每页条数变化：重置第一页 */
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
+/* 表格列配置 */
+const columns: ColumnConfig[] = [
+  { prop: 'stockCode', label: '证券代码', width: 90 },
+  { prop: 'stockName', label: '证券名称', width: 100 },
+  { prop: 'holdingQuantity', label: '数量', width: 70, align: 'right' },
+  { prop: 'avgCostPrice', label: '成本价', width: 90, align: 'right', formatter: (row) => formatMoney(row.avgCostPrice) },
+  { prop: 'latestPrice', label: '现价', width: 90, align: 'right', formatter: (row) => formatMoney(row.latestPrice) },
+  { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
+  { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
+  { prop: 'holdingStatus', label: '持股状态', width: 85 },
+  { prop: 'warningLine', label: '警戒线', width: 80, align: 'right' },
+  { prop: 'withdrawalLine', label: '撤离线', width: 80, align: 'right' },
+  { prop: 'dangerLevel', label: '危险', width: 70 },
+]
 </script>
 
 <style scoped>
-.up { color: var(--success); }
-.down { color: var(--danger); }
+.up { color: var(--danger); }
+.down { color: var(--success); }
 
-/* 持仓表格内边距 */
 .el-table {
   padding: 8px 10px;
+}
+</style>
+
+<style>
+/* 全局样式：危险行背景色 */
+.el-table .row-danger {
+  --el-table-tr-bg-color: #fef2f2;
+}
+.el-table .row-warning {
+  --el-table-tr-bg-color: #fefce8;
 }
 </style>

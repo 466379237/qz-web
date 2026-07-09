@@ -55,6 +55,14 @@ export interface HoldingItem {
   unrealizedPnl: number
   pnlRatio: number
   updatedAt: string
+  /** 警戒线（从 stop_loss_configs 扩展） */
+  warningLine?: number
+  /** 撤离线（从 stop_loss_configs 扩展） */
+  withdrawalLine?: number
+  /** 持股状态（持有/试探/稳定/紧急/撤离） */
+  holdingStatus?: string
+  /** 危险等级 */
+  dangerLevel?: 'safe' | 'warning' | 'danger'
 }
 
 // ---------- 交易 ----------
@@ -79,45 +87,6 @@ export interface TradeDto {
   price: number
   tradeDate: string
   note?: string
-}
-
-// ---------- 信号 ----------
-export interface SignalItem {
-  id: number
-  sourceName: string
-  stockCode: string
-  stockName: string
-  signalType: string
-  status: string
-  triggerPrice?: number
-  createdAt: string
-  expiresAt?: string
-}
-
-// ---------- 信号来源 ----------
-export interface SignalSource {
-  id: number
-  sourceName: string
-  sourcePhone: string
-  keywordPattern: string
-  enabled: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-// ---------- 短信 ----------
-export type SmsParseStatus = 'PENDING' | 'PARSED' | 'FAILED'
-
-export interface SmsRecord {
-  id: number
-  deviceId: string
-  address: string
-  body: string
-  smsDate: string
-  stockCode?: string
-  parseStatus: SmsParseStatus
-  parseResult?: any
-  createdAt: string
 }
 
 // ---------- 计划管理 ----------
@@ -149,52 +118,99 @@ export interface WeeklyPlanDto {
   note?: string
 }
 
-// ---------- 关注列表 ----------
-export type WatchlistSource = 'SIGNAL' | 'MANUAL'
-export type WatchlistStatus = 'WATCHING' | 'HOLDING' | 'PAST_HOLDING'
-
-export interface WatchlistItem {
-  id: number
-  stockCode: string
-  stockName: string
-  source: WatchlistSource
-  sourceChannel?: string
-  note?: string
-  status: WatchlistStatus
-  promotedTradeId?: number
-  createdAt: string
-  updatedAt: string
-}
-
-/** 频道分组（三Tab数据） */
-export interface ChannelGrouped {
-  holding: WatchlistItem[]
-  pastHolding: WatchlistItem[]
-  watching: WatchlistItem[]
-}
-
 // ---------- 仪表盘 ----------
 export interface DashboardSummary {
   holdingCount: number
   todayTradeCount: number
-  activeSignalCount: number
-  watchlistCount: number
   recentTrades: TradeItem[]
   holdings: HoldingItem[]
 }
 
-// ---------- 关注转持有 ----------
-export interface PromoteDto {
-  tradeType: 'BUY' | 'SELL'
+// ---------- 持仓快照 ----------
+/** 历史快照记录 */
+export interface HoldingSnapshot {
+  snapshotDate: string
   quantity: number
-  price: number
-  tradeTime: string
+  costPrice: number
+  latestPrice: number
+  marketValue: number
+  totalCost: number
+  unrealizedPnl: number
+  pnlRatio: number
 }
 
-export interface PromoteResult {
-  tradeId: number
-  watchlistId: number
+/** 上传快照响应 */
+export interface UploadSnapshotResult {
   message: string
+  snapshotDate: string
+  batchId: string
+  count: number
+}
+
+/** 上传批次 */
+export interface SnapshotBatch {
+  batchId: string
+  snapshotDate: string
+  stockCount: number
+}
+
+/** 止损配置（含警戒线/撤离线） */
+export interface StopLossConfig {
+  id?: number
+  stockCode: string
+  stopLossPrice?: number
+  stopLossRatio?: number
+  trailingStopRatio?: number
+  warningLine?: number
+  withdrawalLine?: number
+  holdingStatus?: string
+  isActive: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+/** 保存止损配置请求 */
+export interface SaveStopLossDto {
+  stockCode: string
+  stopLossPrice?: number
+  stopLossRatio?: number
+  trailingStopRatio?: number
+  warningLine?: number
+  withdrawalLine?: number
+  holdingStatus?: string
+  isActive?: boolean
+}
+
+/** 更新持股状态请求 */
+export interface UpdateHoldingStatusDto {
+  holdingStatus: string
+}
+
+// ---------- 评估模块 ----------
+/** 评估数据（来自后端） */
+export interface AssessmentData {
+  hasAssessment: boolean
+  isToday: boolean
+  snapshotDate: string
+  aiScore?: number
+  aiSuggestion?: string
+  aiReason?: string
+  personalScore?: number
+  personalSuggestion?: string
+  personalReason?: string
+  weightedScore?: number
+  assessedStatus?: string
+}
+
+/** 保存评估请求 */
+export interface SaveAssessmentDto {
+  stockCode: string
+  aiScore?: number
+  aiSuggestion?: string
+  aiReason?: string
+  personalScore?: number
+  personalSuggestion?: string
+  personalReason?: string
 }
 
 // ---------- 股票管理 ----------
@@ -231,6 +247,31 @@ export interface DataDict {
   sort: number
   enabled: boolean
   description: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+// ---------- 日历事件 ----------
+/** 日历事件状态 */
+export type CalendarEventStatus = 'todo' | 'done' | 'cancelled'
+
+/** 日历事件 */
+export interface CalendarEvent {
+  id: number
+  /** 日期 YYYY-MM-DD */
+  date: string
+  /** 优先级 1=高 2=中 3=低 */
+  priority: 1 | 2 | 3
+  /** 标题 */
+  title: string
+  /** 事件内容 */
+  content: string
+  /** 状态 */
+  status: CalendarEventStatus
+  /** 颜色 hex */
+  color: string
+  /** 备注 */
+  note: string
   createdAt: string
   updatedAt: string
 }

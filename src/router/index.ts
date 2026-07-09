@@ -8,10 +8,7 @@ import { useAuthStore } from '@/stores/auth'
  *   / (AppLayout)      → 父布局，含侧边栏菜单 + 顶部导航栏
  *     ├── /dashboard   → 持仓看板
  *     ├── /trades      → 交易流水
- *     ├── /signals     → 信号中心
- *     ├── /sms-records → 短信记录
  *     ├── /plans       → 计划管理
- *     ├── /channels    → 订阅频道
  *     └── /settings    → 系统设置
  */
 const routes: RouteRecordRaw[] = [
@@ -26,11 +23,8 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/dashboard/index.vue'), meta: { title: '持仓看板' } },
       { path: 'holding-detail/:stockCode', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情' } },
-      { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '交易流水' } },
-      { path: 'signals', name: 'Signals', component: () => import('@/views/signals/index.vue'), meta: { title: '信号中心' } },
-      { path: 'sms-records', name: 'SmsRecords', component: () => import('@/views/sms-records/index.vue'), meta: { title: '短信记录' } },
+      { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '上传记录' } },
       { path: 'plans', name: 'Plans', component: () => import('@/views/plans/index.vue'), meta: { title: '计划管理' } },
-      { path: 'channels', name: 'Channels', component: () => import('@/views/channels/index.vue'), meta: { title: '订阅频道' } },
       {
         path: 'settings',
         component: () => import('@/views/settings/Layout.vue'),

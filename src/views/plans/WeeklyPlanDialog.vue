@@ -72,12 +72,7 @@ const fields: FieldConfig[] = [
   { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '6位股票代码' },
   { prop: 'stockName', label: '股票名称', type: 'input', placeholder: '股票名称' },
   {
-    prop: 'action', label: '操作方向', type: 'select',
-    options: [
-      { label: '买入', value: 'BUY' },
-      { label: '卖出', value: 'SELL' },
-      { label: '观望', value: 'WATCH' },
-    ],
+    prop: 'action', label: '操作方向', type: 'select', dictKey: 'trade_direction',
   },
   { prop: 'targetPrice', label: '目标价格', type: 'number', min: 0, precision: 3, step: 0.01 },
   { prop: 'planYear', label: '所属月份', type: 'input' },

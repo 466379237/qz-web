@@ -35,6 +35,6 @@ defineProps<{
 .stat-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .stat-value { font-size: 24px; font-weight: 500; }
 .stat-change { font-size: 12px; margin-top: 4px; }
-.up { color: var(--success); }
-.down { color: var(--danger); }
+.up { color: var(--danger); }
+.down { color: var(--success); }
 </style>

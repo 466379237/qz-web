@@ -15,15 +15,18 @@
         :change-type="financialMetrics.totalPnl >= 0 ? 'up' : 'down'"
         :loading="loading"
       />
-      <StatCard title="今日交易" :value="summary?.todayTradeCount ?? 0" :change="'今日交易笔数'" :loading="loading" />
+      <StatCard
+        title="持仓数量"
+        :value="holdings.length"
+        :change="dangerCount > 0 ? `${dangerCount} 只危险` : '全部安全'"
+        :change-type="dangerCount > 0 ? 'down' : 'up'"
+        :loading="loading"
+      />
     </div>
 
-    <!-- 持仓明细：使用 BaseCard 卡片模版包裹 -->
+    <!-- 持仓明细：使用 BaseCard 卡片模版包裹，分页由 HoldingTable 内部管理 -->
     <BaseCard title="持仓明细">
       <HoldingTable :holdings="holdings" @refresh="refreshHoldings" @detail="handleDetail" />
-      <template #footer>
-        <span>显示 1-{{ holdings.length }} / 共 {{ holdings.length }} 条</span>
-      </template>
     </BaseCard>
 
   </div>
@@ -58,6 +61,11 @@ const financialMetrics = computed(() => {
   const totalPnl = list.reduce((s, i) => s + i.unrealizedPnl, 0)
   const pnlRatio = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0
   return { totalMarketValue, totalCost, totalPnl, pnlRatio }
+})
+
+/** 危险股票数量 */
+const dangerCount = computed(() => {
+  return holdings.value.filter(h => h.dangerLevel === 'danger' || h.dangerLevel === 'warning').length
 })
 
 onMounted(async () => {
