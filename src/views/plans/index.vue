@@ -376,7 +376,11 @@ async function handleDelete(row: WeeklyPlan) {
     await deleteWeeklyPlan(row.id)
     ElMessage.success('删除成功')
     await store.fetchPlans()
-  } catch { /* cancelled */ }
+  } catch (err: any) {
+    if (err?.message) {
+      ElMessage.error(err.message || '删除失败')
+    }
+  }
 }
 
 /* 查看交易：跳转到交易流水页面（占位功能） */

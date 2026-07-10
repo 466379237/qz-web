@@ -239,6 +239,40 @@ export interface StockDto {
   tag?: string
 }
 
+// ---------- 股池模块 ----------
+export interface StockPoolItem {
+  id: number
+  stockCode: string
+  stockName: string
+  quantity?: number
+  costPrice?: number
+  latestPrice?: number
+  marketValue?: number
+  unrealizedPnl?: number
+  pnlRatio?: number
+  highestProfit?: number
+  currentDrawdown?: number
+  highestPrice?: number
+  warningLine?: number
+  withdrawalLine?: number
+  stockStatus?: string
+  dangerLevel?: string
+  industry?: string
+  note?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StockPoolDto {
+  stockCode: string
+  stockName: string
+  warningLine?: number
+  withdrawalLine?: number
+  stockStatus?: string
+  industry?: string
+  note?: string
+}
+
 // ---------- 数据字典 ----------
 export interface DataDict {
   id: number

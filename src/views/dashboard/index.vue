@@ -24,6 +24,14 @@
       />
     </div>
 
+    <!-- 操作栏 -->
+    <div class="action-bar">
+      <el-button type="primary" :loading="refreshing" @click="handleRefresh">
+        <el-icon><Refresh /></el-icon>
+        刷新数据
+      </el-button>
+    </div>
+
     <!-- 持仓明细：使用 BaseCard 卡片模版包裹，分页由 HoldingTable 内部管理 -->
     <BaseCard title="持仓明细">
       <HoldingTable :holdings="holdings" @refresh="refreshHoldings" @detail="handleDetail" />
@@ -39,7 +47,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useHoldingStore } from '@/stores/holding'
+import { syncStockPrices } from '@/api/holding'
 import { formatMoney, formatPercent } from '@/utils/format'
+import { Refresh } from '@element-plus/icons-vue'
 import { BaseCard } from '@/components/base'
 import StatCard from './StatCard.vue'
 import HoldingTable from './HoldingTable.vue'
@@ -50,7 +60,7 @@ const router = useRouter()
 const holdingStore = useHoldingStore()
 const loading = ref(true)
 const summary = computed(() => holdingStore.summary)
-const holdings = computed(() => holdingStore.holdings)
+const holdings = computed(() => holdingStore.holdings || [])
 
 /* 从持仓数据汇总财务指标：总市值、总成本、总盈亏、盈亏率 */
 const financialMetrics = computed(() => {
@@ -67,6 +77,21 @@ const financialMetrics = computed(() => {
 const dangerCount = computed(() => {
   return holdings.value.filter(h => h.dangerLevel === 'danger' || h.dangerLevel === 'warning').length
 })
+
+const refreshing = ref(false)
+
+/** 刷新数据：先同步价格并重算持股状态，再重新拉取前端数据 */
+async function handleRefresh() {
+  refreshing.value = true
+  try {
+    await syncStockPrices()
+    await refreshHoldings()
+  } catch {
+    // 同步失败不影响展示
+  } finally {
+    refreshing.value = false
+  }
+}
 
 onMounted(async () => {
   await Promise.all([holdingStore.fetchSummary(), holdingStore.fetchHoldings()])
@@ -91,5 +116,11 @@ function handleDetail(stockCode: string) {
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
   margin-bottom: 20px;
+}
+
+.action-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
 }
 </style>

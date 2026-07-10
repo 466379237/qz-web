@@ -24,6 +24,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/dashboard/index.vue'), meta: { title: '持仓看板' } },
       { path: 'holding-detail/:stockCode', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情' } },
       { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '上传记录' } },
+      { path: 'stock-pool', name: 'StockPool', component: () => import('@/views/stock-pool/index.vue'), meta: { title: '股池管理' } },
       { path: 'plans', name: 'Plans', component: () => import('@/views/plans/index.vue'), meta: { title: '计划管理' } },
       {
         path: 'settings',

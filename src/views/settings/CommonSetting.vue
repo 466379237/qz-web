@@ -298,7 +298,11 @@ async function handleDelete(row: any) {
     await deleteSysConfig(row.id)
     ElMessage.success('删除成功')
     await loadConfigs()
-  } catch { /* 用户取消 */ }
+  } catch (err: any) {
+    if (err?.message) {
+      ElMessage.error(err.message || '删除失败')
+    }
+  }
 }
 
 onMounted(() => loadConfigs())

@@ -141,9 +141,19 @@ async function handleDelete(batch: SnapshotBatch) {
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
     )
     const res = await deleteSnapshotBatch(batch.batchId)
-    ElMessage.success(`已删除 ${res.data.deletedCount} 条记录`)
+    if (res.code === 0 && res.data) {
+      ElMessage.success(`已删除 ${res.data.deletedCount} 条记录`)
+    } else {
+      ElMessage.error(res.message || '删除失败')
+      return
+    }
     await loadBatches()
-  } catch { /* 用户取消 */ }
+  } catch (err: any) {
+    // 用户取消确认框时不提示，API 异常时显示错误
+    if (err?.message) {
+      ElMessage.error(err.message || '删除失败')
+    }
+  }
 }
 
 onMounted(() => {

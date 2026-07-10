@@ -190,7 +190,11 @@ async function handleBatchDelete() {
     ElMessage.success('删除成功')
     selectedKeys.value = []
     await loadData()
-  } catch { /* 用户取消 */ }
+  } catch (err: any) {
+    if (err?.message) {
+      ElMessage.error(err.message || '删除失败')
+    }
+  }
 }
 
 /** 跳转详情页 */

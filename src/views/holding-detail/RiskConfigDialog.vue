@@ -91,8 +91,8 @@ const visible = computed({
 /** 表单数据 */
 const form = reactive({
   holdingStatus: '持有',
-  warningLine: undefined as number | undefined,
-  withdrawalLine: undefined as number | undefined,
+  warningLine: 4 as number | undefined,
+  withdrawalLine: 8 as number | undefined,
 })
 
 const riskSaving = ref(false)
@@ -102,8 +102,8 @@ const statusSaving = ref(false)
 watch(() => props.modelValue, (val) => {
   if (val) {
     form.holdingStatus = props.holdingStatus || '持有'
-    form.warningLine = props.warningLine
-    form.withdrawalLine = props.withdrawalLine
+    form.warningLine = props.warningLine ?? 4
+    form.withdrawalLine = props.withdrawalLine ?? 8
   }
 })
 

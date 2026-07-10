@@ -71,6 +71,8 @@ export interface ColumnConfig {
   fixed?: 'left' | 'right'
   /** 是否超长省略 */
   ellipsis?: boolean
+  /** 是否可排序，'custom' 表示服务端排序 */
+  sortable?: boolean | 'custom'
   /** 数据字典 key：启用字典标签渲染，根据 row[prop] 的值查找对应的 dictLabel 显示 */
   dictKey?: string
 }

@@ -256,7 +256,11 @@ async function handleDelete(row: DataDictItem) {
     await deleteDataDict(row.id)
     ElMessage.success('删除成功')
     await loadData()
-  } catch { /* 用户取消 */ }
+  } catch (err: any) {
+    if (err?.message) {
+      ElMessage.error(err.message || '删除失败')
+    }
+  }
 }
 
 /** 切换启用状态 */

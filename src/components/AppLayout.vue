@@ -19,6 +19,7 @@
       >
         <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
         <el-menu-item index="/trades"><el-icon><Upload /></el-icon><span>上传记录</span></el-menu-item>
+        <el-menu-item index="/stock-pool"><el-icon><Collection /></el-icon><span>股池管理</span></el-menu-item>
         <!-- 核心功能与管理功能之间的分隔线 -->
         <el-menu-item index="" disabled style="height: 1px; padding: 0; background: var(--sidebar-divider); cursor: default; opacity: 1;" />
         <el-menu-item index="/plans"><el-icon><Calendar /></el-icon><span>计划管理</span></el-menu-item>
@@ -67,7 +68,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
   Grid, Upload,
-  Calendar, Setting, Fold,
+  Calendar, Setting, Fold, Collection,
 } from '@element-plus/icons-vue'
 
 const route = useRoute()

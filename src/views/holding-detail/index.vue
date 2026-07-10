@@ -20,8 +20,8 @@
       <BaseCard title="当前状况" body-padding="20px" class="info-card">
         <div class="stats-grid">
           <StatCard
-            title="持股状态"
-            :value="computedStatus === '未评估' ? '持有' : computedStatus"
+            title="股票评估"
+            :value="detail?.holdingStatus || '持有'"
             :change="statusTagLabel(detail?.dangerLevel)"
             :change-type="detail?.dangerLevel === 'danger' ? 'down' : detail?.dangerLevel === 'warning' ? 'down' : 'up'"
             :loading="loading"
@@ -41,7 +41,7 @@
           />
           <StatCard
             title="当前跌落"
-            :value="formatPercent(detail?.currentDrawdown || 0)"
+            :value="formatPercent(-(detail?.currentDrawdown || 0))"
             change="从最高点"
             change-type="down"
             :loading="loading"
@@ -295,7 +295,7 @@ function statusTagLabel(dangerLevel?: string): string {
 const holdingStore = useHoldingStore()
 
 /** 快照历史记录 */
-const snapshotHistory = computed(() => holdingStore.snapshotHistory)
+const snapshotHistory = computed(() => holdingStore.snapshotHistory || [])
 const snapshotHistoryLoading = computed(() => holdingStore.snapshotHistoryLoading)
 
 /* ========== 评估操作 ========== */

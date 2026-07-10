@@ -56,7 +56,7 @@
           <span style="font-size: 11px;">({{ formatPercent(row.pnlRatio) }})</span>
         </span>
       </template>
-      <!-- 持股状态列：使用 el-tag -->
+      <!-- 股票评估列：使用 el-tag -->
       <template #col-holdingStatus="{ row }">
         <el-tag :type="statusTagType(row.holdingStatus)" size="small">
           {{ row.holdingStatus || '持有' }}
@@ -112,7 +112,7 @@
 
     <!-- 上传AI建议弹窗 -->
     <el-dialog v-model="aiDialogVisible" title="上传AI建议" width="600px" :close-on-click-modal="false">
-      <el-alert type="info" title="格式：股票代码 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
+      <el-alert type="info" title="格式：证券代码 | 证券名称 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
       <div style="margin-bottom: 12px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">评估日期：</span>
         <el-date-picker
@@ -127,7 +127,7 @@
         v-model="aiContent"
         type="textarea"
         :rows="12"
-        placeholder="000333 | 持有 | 业绩稳健 | 7&#10;002460 | 减仓 | 锂价下跌 | 4"
+        placeholder="000333 | 美的集团 | 持有 | 业绩稳健 | 7&#10;002460 | 赣锋锂业 | 减仓 | 锂价下跌 | 4"
         style="font-family: monospace;"
       />
       <template #footer>
@@ -294,7 +294,7 @@ const columns: ColumnConfig[] = [
   { prop: 'latestPrice', label: '现价', width: 90, align: 'right', formatter: (row) => formatMoney(row.latestPrice) },
   { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
   { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
-  { prop: 'holdingStatus', label: '持股状态', width: 85 },
+  { prop: 'holdingStatus', label: '股票评估', width: 85 },
   { prop: 'warningLine', label: '警戒线', width: 80, align: 'right' },
   { prop: 'withdrawalLine', label: '撤离线', width: 80, align: 'right' },
   { prop: 'dangerLevel', label: '危险', width: 70 },

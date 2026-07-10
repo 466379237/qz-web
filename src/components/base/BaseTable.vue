@@ -14,6 +14,7 @@
       :style="{ width: '100%', fontSize: '13px' }"
       @row-click="handleRowClick"
       @selection-change="handleSelectionChange"
+      @sort-change="handleSortChange"
     >
       <!-- 多选列 -->
       <el-table-column
@@ -32,6 +33,7 @@
         :min-width="fixedMode ? col.minWidth : (col.width ?? col.minWidth)"
         :align="col.align"
         :fixed="col.fixed"
+        :sortable="col.sortable"
       >
         <template #default="{ row }">
           <!-- 单元格插槽覆盖 -->
@@ -152,10 +154,11 @@ const props = withDefaults(defineProps<{
   pageSizes: () => [20, 50, 100],
 })
 
-defineEmits<{
+const emit = defineEmits<{
   'page-change': [page: number]
   'size-change': [size: number]
   'selection-change': [rows: any[]]
+  'sort-change': [sort: { prop: string; order: string | null }]
 }>()
 
 /**
@@ -192,6 +195,11 @@ function handleRowClick(row: any) {
 /** 选择项变化 */
 function handleSelectionChange(rows: any[]) {
   props.selectionChange?.(rows)
+}
+
+/** 排序变化 */
+function handleSortChange(sort: { prop: string; order: string | null }) {
+  emit('sort-change', sort)
 }
 </script>
 
