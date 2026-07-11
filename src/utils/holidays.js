@@ -1,0 +1,70 @@
+/**
+ * 中国法定节假日数据（2025-2027）
+ * 数据来源：基于国务院办公厅放假安排规律推算
+ * 仅包含休假日，不包含调休上班的周末
+ */
+
+/** 节假日定义：名称 + 日期范围 */
+const HOLIDAYS = [
+  // ==== 2025 年 ====
+  { name: '元旦', dates: ['2025-01-01'] },
+  { name: '春节', dates: generateDateRange('2025-01-28', '2025-02-04') },
+  { name: '清明节', dates: generateDateRange('2025-04-04', '2025-04-06') },
+  { name: '劳动节', dates: generateDateRange('2025-05-01', '2025-05-05') },
+  { name: '端午节', dates: generateDateRange('2025-05-31', '2025-06-02') },
+  { name: '中秋节', dates: generateDateRange('2025-10-01', '2025-10-08') },
+
+  // ==== 2026 年 ====
+  { name: '元旦', dates: generateDateRange('2026-01-01', '2026-01-03') },
+  { name: '春节', dates: generateDateRange('2026-02-17', '2026-02-23') },
+  { name: '清明节', dates: generateDateRange('2026-04-05', '2026-04-07') },
+  { name: '劳动节', dates: generateDateRange('2026-05-01', '2026-05-05') },
+  { name: '端午节', dates: generateDateRange('2026-06-19', '2026-06-21') },
+  { name: '中秋节', dates: generateDateRange('2026-10-01', '2026-10-08') },
+
+  // ==== 2027 年 ====
+  { name: '元旦', dates: generateDateRange('2027-01-01', '2027-01-03') },
+  { name: '春节', dates: generateDateRange('2027-02-06', '2027-02-12') },
+  { name: '清明节', dates: generateDateRange('2027-04-05', '2027-04-07') },
+  { name: '劳动节', dates: generateDateRange('2027-05-01', '2027-05-05') },
+  { name: '端午节', dates: generateDateRange('2027-06-09', '2027-06-11') },
+  { name: '中秋节', dates: generateDateRange('2027-09-15', '2027-09-17') },
+  { name: '国庆节', dates: generateDateRange('2027-10-01', '2027-10-07') },
+]
+
+/** 生成日期范围数组（含起止日） */
+function generateDateRange(start, end) {
+  const result = []
+  const startDate = new Date(start)
+  const endDate = new Date(end)
+  const current = new Date(startDate)
+  while (current <= endDate) {
+    result.push(formatDate(current))
+    current.setDate(current.getDate() + 1)
+  }
+  return result
+}
+
+/** 格式化日期为 YYYY-MM-DD */
+function formatDate(date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+/** 获取指定年份范围的节假日 Map（key: YYYY-MM-DD, value: 节假日名称） */
+export function getHolidayMap(startYear, endYear) {
+  const map = new Map()
+  const startStr = String(startYear)
+  const endStr = String(endYear)
+  for (const holiday of HOLIDAYS) {
+    for (const dateStr of holiday.dates) {
+      const year = dateStr.substring(0, 4)
+      if (year >= startStr && year <= endStr) {
+        map.set(dateStr, holiday.name)
+      }
+    }
+  }
+  return map
+}

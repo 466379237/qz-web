@@ -17,7 +17,18 @@
             class="calendar-cell"
             @dblclick.stop="handleDblclick(data.day)"
           >
-            <span class="date-text">{{ data.day.split('-')[2] }}</span>
+            <!-- 交割日/节假日标签：交割日优先，日期上、文字下 -->
+            <template v-if="deliveryMap?.has(data.day)">
+              <span class="date-num date-num--delivery">{{ data.day.split('-')[2] }}</span>
+              <span class="date-label date-label--delivery">{{ deliveryMap.get(data.day) }}</span>
+            </template>
+            <template v-else-if="holidayMap?.has(data.day)">
+              <span class="date-num date-num--holiday">{{ data.day.split('-')[2] }}</span>
+              <span class="date-label date-label--holiday">{{ holidayMap.get(data.day) }}</span>
+            </template>
+            <template v-else>
+              <span class="date-num">{{ data.day.split('-')[2] }}</span>
+            </template>
             <!-- 事件列表（按优先级排序，最多显示2条） -->
             <div v-if="dateEvents[data.day]?.length" class="event-list">
               <el-tooltip
@@ -68,6 +79,10 @@ const props = withDefaults(defineProps<{
   modelValue: Date
   dateBadges?: Record<string, number>
   events?: Record<string, CalendarEvent[]>
+  /** 交割日 Map：key=YYYY-MM-DD, value=交割类型名称 */
+  deliveryMap?: Map<string, string>
+  /** 法定节假日 Map：key=YYYY-MM-DD, value=节假日名称 */
+  holidayMap?: Map<string, string>
 }>(), {
   dateBadges: () => ({}),
   events: () => ({}),
@@ -123,9 +138,35 @@ function handleDblclick(dateStr: string) {
   padding-top: 4px;
   cursor: pointer;
 }
-.date-text {
+/* 日期数字 */
+.date-num {
   font-size: 14px;
   font-weight: 500;
+}
+.date-num--delivery {
+  color: var(--danger);
+  font-weight: 700;
+}
+.date-num--holiday {
+  color: var(--warning);
+  font-weight: 700;
+}
+/* 交割日/节假日名称标签 */
+.date-label {
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.date-label--delivery {
+  color: var(--danger);
+  font-weight: 600;
+}
+.date-label--holiday {
+  color: var(--warning);
+  font-weight: 600;
 }
 .plan-badge {
   position: absolute;

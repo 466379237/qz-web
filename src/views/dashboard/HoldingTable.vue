@@ -14,6 +14,21 @@
           style="width: 240px;"
           @keyup.enter="handleSearch"
         />
+        <el-select
+          v-model="assessmentFilter"
+          placeholder="股票评估"
+          clearable
+          style="width: 130px;"
+          @change="handleSearch"
+        >
+          <el-option label="全部" value="" />
+          <el-option
+            v-for="opt in holdingStatusOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
         <el-button type="primary" @click="handleSearch">查询</el-button>
       </div>
       <div style="display: flex; gap: 8px;">
@@ -139,7 +154,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Upload, Document } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
@@ -148,6 +163,7 @@ import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { uploadSnapshot, batchAiAssessment } from '@/api/holding'
+import { getDataDicts } from '@/api/dataDict'
 
 const props = defineProps<{
   holdings: HoldingItem[]
@@ -177,14 +193,45 @@ function handleSearch() {
   page.value = 1
 }
 
-/** 根据搜索关键词过滤持仓数据 */
+/** 股票评估筛选项（从数据字典加载） */
+const assessmentFilter = ref('')
+
+interface DictOption { label: string; value: string }
+const holdingStatusOptions = ref<DictOption[]>([])
+
+// 加载持股状态数据字典
+onMounted(async () => {
+  try {
+    const res = await getDataDicts('holding_status')
+    holdingStatusOptions.value = (res.data || [])
+      .filter((item: any) => item.dictLabel)
+      .sort((a: any, b: any) => (a.sort || 0) - (b.sort || 0))
+      .map((item: any) => ({ label: item.dictLabel, value: item.dictValue }))
+  } catch {
+    holdingStatusOptions.value = [
+      { label: '持有', value: '持有' },
+      { label: '试探', value: '试探' },
+      { label: '稳定', value: '稳定' },
+      { label: '紧急', value: '紧急' },
+      { label: '撤离', value: '撤离' },
+    ]
+  }
+})
+
+/** 根据搜索关键词和评估筛选过滤持仓数据 */
 const filteredHoldings = computed(() => {
+  let result = props.holdings
   const keyword = searchKeyword.value.trim().toLowerCase()
-  if (!keyword) return props.holdings
-  return props.holdings.filter(h =>
-    h.stockCode.toLowerCase().includes(keyword) ||
-    h.stockName.toLowerCase().includes(keyword)
-  )
+  if (keyword) {
+    result = result.filter(h =>
+      h.stockCode.toLowerCase().includes(keyword) ||
+      h.stockName.toLowerCase().includes(keyword)
+    )
+  }
+  if (assessmentFilter.value) {
+    result = result.filter(h => h.holdingStatus === assessmentFilter.value)
+  }
+  return result
 })
 
 /* 上传快照弹窗 */
@@ -248,16 +295,21 @@ function statusTagType(status?: string): 'success' | 'warning' | 'danger' | 'inf
   }
 }
 
-/** 危险等级对应的行样式 */
+/** 根据股票评估状态设置行背景色 */
 function rowClassName({ row }: { row: HoldingItem }) {
-  if (row.dangerLevel === 'danger') return 'row-danger'
-  if (row.dangerLevel === 'warning') return 'row-warning'
-  return ''
+  switch (row.holdingStatus) {
+    case '稳定': return 'row-stable'
+    case '注意': return 'row-urgent'
+    case '紧急': return 'row-urgent'
+    case '撤离': return 'row-exit'
+    case '试探': return 'row-probe'
+    default: return ''
+  }
 }
 
 /** 前端分页状态 */
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 
 /** 过滤后的总数 */
 const total = computed(() => filteredHoldings.value.length)
@@ -311,11 +363,17 @@ const columns: ColumnConfig[] = [
 </style>
 
 <style>
-/* 全局样式：危险行背景色 */
-.el-table .row-danger {
-  --el-table-tr-bg-color: #fef2f2;
+/* 股票评估行背景色 */
+.el-table .row-stable {
+  --el-table-tr-bg-color: var(--success-light);
 }
-.el-table .row-warning {
-  --el-table-tr-bg-color: #fefce8;
+.el-table .row-urgent {
+  --el-table-tr-bg-color: var(--warning-light);
+}
+.el-table .row-exit {
+  --el-table-tr-bg-color: var(--danger-light);
+}
+.el-table .row-probe {
+  --el-table-tr-bg-color: var(--info-light);
 }
 </style>
