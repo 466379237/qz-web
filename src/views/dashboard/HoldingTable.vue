@@ -29,6 +29,21 @@
             :value="opt.value"
           />
         </el-select>
+        <el-select
+          v-model="stockSourceFilter"
+          placeholder="股票来源"
+          clearable
+          style="width: 130px;"
+          @change="handleSearch"
+        >
+          <el-option label="全部" value="" />
+          <el-option
+            v-for="opt in stockSourceOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
         <el-button type="primary" @click="handleSearch">查询</el-button>
       </div>
       <div style="display: flex; gap: 8px;">
@@ -199,7 +214,11 @@ const assessmentFilter = ref('')
 interface DictOption { label: string; value: string }
 const holdingStatusOptions = ref<DictOption[]>([])
 
-// 加载持股状态数据字典
+/** 股票来源筛选项 */
+const stockSourceFilter = ref('')
+const stockSourceOptions = ref<DictOption[]>([])
+
+// 加载持股状态数据字典 & 股票来源数据字典
 onMounted(async () => {
   try {
     const res = await getDataDicts('holding_status')
@@ -216,6 +235,15 @@ onMounted(async () => {
       { label: '撤离', value: '撤离' },
     ]
   }
+  try {
+    const res = await getDataDicts('stock_source')
+    stockSourceOptions.value = (res.data || [])
+      .filter((item: any) => item.dictLabel)
+      .sort((a: any, b: any) => (a.sort || 0) - (b.sort || 0))
+      .map((item: any) => ({ label: item.dictLabel, value: item.dictValue }))
+  } catch {
+    stockSourceOptions.value = []
+  }
 })
 
 /** 根据搜索关键词和评估筛选过滤持仓数据 */
@@ -230,6 +258,9 @@ const filteredHoldings = computed(() => {
   }
   if (assessmentFilter.value) {
     result = result.filter(h => h.holdingStatus === assessmentFilter.value)
+  }
+  if (stockSourceFilter.value) {
+    result = result.filter(h => h.stockSource === stockSourceFilter.value)
   }
   return result
 })
@@ -347,6 +378,14 @@ const columns: ColumnConfig[] = [
   { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
   { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
   { prop: 'holdingStatus', label: '股票评估', width: 85 },
+  {
+    prop: 'stockSource', label: '股票来源', width: 90,
+    formatter: (row) => {
+      if (!row.stockSource) return '-'
+      const found = stockSourceOptions.value.find(o => o.value === row.stockSource)
+      return found ? found.label : row.stockSource
+    }
+  },
   { prop: 'warningLine', label: '警戒线', width: 80, align: 'right' },
   { prop: 'withdrawalLine', label: '撤离线', width: 80, align: 'right' },
   { prop: 'dangerLevel', label: '危险', width: 70 },

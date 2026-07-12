@@ -16,7 +16,7 @@
 
     <div v-loading="loading">
 
-         <!-- 当前状况：4个关键指标 -->
+         <!-- 当前状况：关键指标 -->
       <BaseCard title="当前状况" body-padding="20px" class="info-card">
         <div class="stats-grid">
           <StatCard
@@ -46,7 +46,27 @@
             change-type="down"
             :loading="loading"
           />
+          <StatCard
+            title="轮回次数"
+            :value="`第 ${detail?.currentRound?.roundNumber || '-'} 轮 / 共 ${detail?.roundCount || '-'} 轮`"
+            change="总轮回次数"
+            :loading="loading"
+          />
         </div>
+      </BaseCard>
+
+      <!-- 本轮原因和备注 -->
+      <BaseCard title="本轮原因和备注" body-padding="20px" class="info-card">
+        <el-table
+          v-if="currentRoundRecords.length > 0"
+          :data="currentRoundRecords" stripe size="small" style="width: 100%;" max-height="250"
+        >
+          <el-table-column prop="roundNumber" label="轮次" width="70" align="center" />
+          <el-table-column prop="reason" label="原因" min-width="180" />
+          <el-table-column prop="note" label="备注" min-width="180" />
+          <el-table-column prop="createdAt" label="记录时间" width="160" :formatter="(row) => formatDate(row.createdAt)" />
+        </el-table>
+        <el-empty v-else description="暂无本轮记录" :image-size="60" />
       </BaseCard>
 
 
@@ -76,6 +96,10 @@
           <div class="info-item" v-if="detail?.currentRound">
             <span class="label">开仓时间</span>
             <span class="value">{{ formatDate(detail.currentRound.openDate) }}</span>
+          </div>
+          <div class="info-item">
+            <span class="label">股票来源</span>
+            <span class="value">{{ detail?.stockSource || '-' }}</span>
           </div>
         </div>
       </BaseCard>
@@ -238,6 +262,8 @@ const loading = ref(true)
 const detail = ref<any>(null)
 const stockCode = route.params.stockCode as string
 const stockName = ref('')
+/** 当前轮次原因和备注记录（从后端加载详情时一并返回） */
+const currentRoundRecords = ref<any[]>([])
 
 /** 预警设置弹窗显隐 */
 const riskDialogVisible = ref(false)
@@ -397,6 +423,8 @@ async function loadDetail() {
     const res = await getHoldingDetail(stockCode)
     detail.value = res.data
     stockName.value = res.data.stockName || ''
+    // 从后端取当前轮次记录
+    currentRoundRecords.value = res.data.currentRoundRecords || []
   } catch (error) {
     console.error('加载持仓详情失败:', error)
   } finally {

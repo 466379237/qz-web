@@ -39,40 +39,85 @@
         </template>
         <!-- 操作列 -->
         <template #action="{ row }">
-          <el-button size="small" type="primary" link @click="handleEdit(row)">编辑</el-button>
+          <el-button size="small" type="primary" link @click="handleDetail(row)">详情</el-button>
           <el-button size="small" type="danger" link @click="handleDelete(row)">删除</el-button>
         </template>
       </BaseTable>
     </template>
-
-    <!-- 编辑弹窗 -->
-    <template #dialog>
-      <EditStockPoolDialog v-model="dialogVisible" :record="editingRecord" @confirm="handleConfirm" />
-    </template>
   </ListPage>
+
+  <!-- 删除股池确认弹窗 -->
+  <ConfirmDialog
+    v-model="deleteDialogVisible"
+    title="确认删除"
+    :message="deleteMessage"
+    confirm-text="删除"
+    @confirm="handleDeleteConfirm"
+  />
+
+  <!-- 新增股池弹窗 -->
+  <el-dialog v-model="createDialogVisible" title="新增股池" width="500px" destroy-on-close>
+    <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px" size="small">
+      <el-form-item label="证券代码" prop="stockCode">
+        <el-input v-model="createForm.stockCode" placeholder="股票代码" />
+      </el-form-item>
+      <el-form-item label="证券名称" prop="stockName">
+        <el-input v-model="createForm.stockName" placeholder="股票名称" />
+      </el-form-item>
+      <el-form-item label="警戒线(%)" prop="warningLine">
+        <el-input-number v-model="createForm.warningLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
+      </el-form-item>
+      <el-form-item label="撤离线(%)" prop="withdrawalLine">
+        <el-input-number v-model="createForm.withdrawalLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
+      </el-form-item>
+      <el-form-item label="持股状态" prop="stockStatus">
+        <el-select v-model="createForm.stockStatus" style="width: 140px;">
+          <el-option label="持有" value="持有" />
+          <el-option label="试探" value="试探" />
+          <el-option label="稳定" value="稳定" />
+          <el-option label="紧急" value="紧急" />
+          <el-option label="撤离" value="撤离" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="行业" prop="industry">
+        <el-input v-model="createForm.industry" placeholder="所属行业" />
+      </el-form-item>
+      <el-form-item label="股票来源" prop="stockSource">
+        <DictSelect dictKey="stock_source" v-model="createForm.stockSource" placeholder="选择股票来源" />
+      </el-form-item>
+      <el-form-item label="备注" prop="note">
+        <el-input v-model="createForm.note" placeholder="备注信息" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button size="small" @click="createDialogVisible = false">取消</el-button>
+      <el-button size="small" type="primary" @click="handleCreateConfirm" :loading="createSaving">确定</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
-import { ListPage, SearchBar, BaseTable } from '@/components/base'
+import { ListPage, SearchBar, BaseTable, ConfirmDialog } from '@/components/base'
+import DictSelect from '@/components/base/DictSelect.vue'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
-import type { StockPoolItem, StockPoolDto } from '@/types'
+import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
-import EditStockPoolDialog from './EditStockPoolDialog.vue'
+import { getCachedDictOptions } from '@/composables/useDataDict'
+
+const router = useRouter()
 
 const store = useStockPoolStore()
-
-/** 编辑弹窗 */
-const dialogVisible = ref(false)
-const editingRecord = ref<StockPoolItem | null>(null)
 
 /** 查询栏字段配置 */
 const searchFields: FieldConfig[] = [
   { prop: 'stockCode', label: '证券代码', type: 'input', width: '150px', placeholder: '股票代码' },
   { prop: 'stockName', label: '证券名称', type: 'input', width: '150px', placeholder: '股票名称' },
   { prop: 'industry', label: '行业', type: 'input', width: '150px', placeholder: '所属行业' },
+  { prop: 'stockSource', label: '股票来源', type: 'select', width: '140px', placeholder: '股票来源', dictKey: 'stock_source' },
 ]
 
 /** 查询条件 */
@@ -80,6 +125,7 @@ const filters = reactive({
   stockCode: '',
   stockName: '',
   industry: '',
+  stockSource: '',
 })
 
 /** 持股状态 tag 类型映射 */
@@ -98,6 +144,8 @@ const columns: ColumnConfig[] = [
   // --- 基本信息 ---
   { prop: 'stockCode', label: '证券代码', width: 100, fixed: true, sortable: 'custom' },
   { prop: 'stockName', label: '证券名称', minWidth: 120, fixed: true, sortable: 'custom' },
+  { prop: 'version', label: '本轮次数', width: 90, align: 'center',
+    formatter: (row) => (row.version ?? 0) + 1 },
 
   // --- 持仓数据 ---
   { prop: 'quantity', label: '持仓数量', width: 90, align: 'right',
@@ -133,6 +181,14 @@ const columns: ColumnConfig[] = [
     formatter: (row) => row.withdrawalLine ? `${row.withdrawalLine}%` : '-', sortable: 'custom' },
 
   // --- 状态 & 元数据 ---
+  { prop: 'stockSource', label: '股票来源', width: 100,
+    formatter: (row) => {
+      if (!row.stockSource) return '-'
+      const opts = getCachedDictOptions('stock_source')
+      const found = opts.find(o => o.value === row.stockSource)
+      return found ? found.label : row.stockSource
+    }
+  },
   { prop: 'stockStatus', label: '股票评估', width: 90, sortable: 'custom' },
   {
     prop: 'dangerLevel', label: '危险等级', width: 90, sortable: 'custom',
@@ -153,6 +209,7 @@ function handleSearch() {
     stockCode: filters.stockCode || undefined,
     stockName: filters.stockName || undefined,
     industry: filters.industry || undefined,
+    stockSource: filters.stockSource || undefined,
   })
 }
 
@@ -161,6 +218,7 @@ function handleReset() {
   filters.stockCode = ''
   filters.stockName = ''
   filters.industry = ''
+  filters.stockSource = ''
   store.page = 1
   store.fetchList()
 }
@@ -173,43 +231,86 @@ function handleSizeChange(size: number) {
 }
 
 /** 新增 */
-function handleAdd() {
-  editingRecord.value = null
-  dialogVisible.value = true
+const createDialogVisible = ref(false)
+const createForm = reactive({
+  stockCode: '',
+  stockName: '',
+  warningLine: undefined as number | undefined,
+  withdrawalLine: undefined as number | undefined,
+  stockStatus: '持有',
+  industry: '',
+  stockSource: '',
+  note: '',
+})
+const createSaving = ref(false)
+const createFormRef = ref()
+
+const createRules = {
+  stockCode: [{ required: true, message: '请输入证券代码', trigger: 'blur' }],
+  stockName: [{ required: true, message: '请输入证券名称', trigger: 'blur' }],
 }
 
-/** 编辑 */
-function handleEdit(row: StockPoolItem) {
-  editingRecord.value = row
-  dialogVisible.value = true
+function handleAdd() {
+  createForm.stockCode = ''
+  createForm.stockName = ''
+  createForm.warningLine = undefined
+  createForm.withdrawalLine = undefined
+  createForm.stockStatus = '持有'
+  createForm.industry = ''
+  createForm.stockSource = ''
+  createForm.note = ''
+  createDialogVisible.value = true
+}
+
+async function handleCreateConfirm() {
+  const valid = await createFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  createSaving.value = true
+  try {
+    await store.createItem({
+      stockCode: createForm.stockCode,
+      stockName: createForm.stockName,
+      warningLine: createForm.warningLine,
+      withdrawalLine: createForm.withdrawalLine,
+      stockStatus: createForm.stockStatus,
+      industry: createForm.industry || undefined,
+      stockSource: createForm.stockSource || undefined,
+      note: createForm.note || undefined,
+    })
+    ElMessage.success('创建成功')
+    createDialogVisible.value = false
+  } catch {
+    ElMessage.error('创建失败')
+  } finally {
+    createSaving.value = false
+  }
+}
+
+/** 详情跳转 */
+function handleDetail(row: StockPoolItem) {
+  router.push({ name: 'StockPoolDetail', params: { stockCode: row.stockCode } })
 }
 
 /** 删除 */
-async function handleDelete(row: StockPoolItem) {
+const deleteDialogVisible = ref(false)
+const deleteTarget = ref<StockPoolItem | null>(null)
+const deleteMessage = ref('')
+
+function handleDelete(row: StockPoolItem) {
+  deleteTarget.value = row
+  deleteMessage.value = `确定从股池中删除「${row.stockName}」吗？`
+  deleteDialogVisible.value = true
+}
+
+async function handleDeleteConfirm() {
+  if (!deleteTarget.value) return
   try {
-    await ElMessageBox.confirm(`确定从股池中删除「${row.stockName}」吗？`, '确认删除', { type: 'warning' })
-    await store.deleteItem(row.id)
+    await store.deleteItem(deleteTarget.value.id)
     ElMessage.success('已删除')
   } catch (err: any) {
     if (err?.message) {
       ElMessage.error(err.message || '删除失败')
     }
-  }
-}
-
-/** 弹窗确认 */
-async function handleConfirm(data: StockPoolDto) {
-  try {
-    if (editingRecord.value) {
-      await store.updateItem(editingRecord.value.id, data)
-      ElMessage.success('更新成功')
-    } else {
-      await store.createItem(data)
-      ElMessage.success('创建成功')
-    }
-    dialogVisible.value = false
-  } catch {
-    ElMessage.error('操作失败')
   }
 }
 

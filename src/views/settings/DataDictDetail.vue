@@ -229,7 +229,9 @@ async function handleSave() {
   saving.value = true
   try {
     if (isEditing.value && editingId.value !== null) {
-      const res = await updateDataDict(editingId.value, form.value)
+      // 编辑时不发送 dictValue（后端不允许修改字典值）
+      const { dictValue: _dv, ...rest } = form.value
+      const res = await updateDataDict(editingId.value, rest)
       if (res.code !== 0) { ElMessage.error(res.message || '更新失败'); return }
       ElMessage.success('更新成功')
     } else {

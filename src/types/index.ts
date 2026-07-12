@@ -63,6 +63,8 @@ export interface HoldingItem {
   holdingStatus?: string
   /** 危险等级 */
   dangerLevel?: 'safe' | 'warning' | 'danger'
+  /** 股票来源（数据字典：stock_source） */
+  stockSource?: string
 }
 
 // ---------- 交易 ----------
@@ -259,10 +261,15 @@ export interface StockPoolItem {
   dangerLevel?: string
   industry?: string
   note?: string
+  /** 本轮次数（持有轮次版本号，每次归零时自增） */
+  version?: number
+  /** 股票来源（数据字典：stock_source） */
+  stockSource?: string
   createdAt: string
   updatedAt: string
 }
 
+/** 创建/更新股池请求 */
 export interface StockPoolDto {
   stockCode: string
   stockName: string
@@ -270,6 +277,26 @@ export interface StockPoolDto {
   withdrawalLine?: number
   stockStatus?: string
   industry?: string
+  note?: string
+  /** 股票来源（数据字典：stock_source） */
+  stockSource?: string
+}
+
+// ---------- 股池轮次记录 ----------
+export interface StockRoundRecord {
+  id: number
+  stockCode: string
+  stockName: string
+  roundNumber: number
+  reason?: string | null
+  note?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SaveStockRoundRecordDto {
+  roundNumber: number
+  reason?: string
   note?: string
 }
 

@@ -12,6 +12,7 @@ declare module 'vue' {
     BaseForm: typeof import('./src/components/base/BaseForm.vue')['default']
     BaseTable: typeof import('./src/components/base/BaseTable.vue')['default']
     CalendarPanel: typeof import('./src/components/CalendarPanel.vue')['default']
+    ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
     DictSelect: typeof import('./src/components/base/DictSelect.vue')['default']
     EditDialog: typeof import('./src/components/base/EditDialog.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
