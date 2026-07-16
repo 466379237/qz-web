@@ -4,47 +4,58 @@
 -->
 <template>
   <div>
-    <!-- 操作栏 -->
-    <div style="padding: 12px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-      <div style="display: flex; gap: 8px;">
-        <el-input
-          v-model="searchKeyword"
-          placeholder="搜索股票代码或名称"
-          clearable
-          style="width: 240px;"
-          @keyup.enter="handleSearch"
+    <!-- 第一行：搜索/筛选 -->
+    <div style="padding: 12px 0 8px; display: flex; gap: 8px;">
+      <el-input
+        v-model="searchKeyword"
+        placeholder="搜索股票代码或名称"
+        clearable
+        style="width: 240px;"
+        @keyup.enter="handleSearch"
+      />
+      <el-select
+        v-model="assessmentFilter"
+        placeholder="股票评估"
+        clearable
+        style="width: 130px;"
+        @change="handleSearch"
+      >
+        <el-option label="全部" value="" />
+        <el-option
+          v-for="opt in holdingStatusOptions"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
         />
-        <el-select
-          v-model="assessmentFilter"
-          placeholder="股票评估"
-          clearable
-          style="width: 130px;"
-          @change="handleSearch"
-        >
-          <el-option label="全部" value="" />
-          <el-option
-            v-for="opt in holdingStatusOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-        <el-select
-          v-model="stockSourceFilter"
-          placeholder="股票来源"
-          clearable
-          style="width: 130px;"
-          @change="handleSearch"
-        >
-          <el-option label="全部" value="" />
-          <el-option
-            v-for="opt in stockSourceOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-        <el-button type="primary" @click="handleSearch">查询</el-button>
+      </el-select>
+      <el-select
+        v-model="stockSourceFilter"
+        placeholder="股票来源"
+        clearable
+        style="width: 130px;"
+        @change="handleSearch"
+      >
+        <el-option label="全部" value="" />
+        <el-option
+          v-for="opt in stockSourceOptions"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
+      </el-select>
+      <el-button type="primary" @click="handleSearch">查询</el-button>
+    </div>
+
+    <!-- 第二行：总盈亏汇总 + 上传按钮 -->
+    <div style="padding: 0 0 12px; display: flex; justify-content: space-between; align-items: center;">
+      <div style="display: flex; align-items: center; gap: 16px;">
+        <span style="font-size: 14px; color: var(--text-secondary);">总盈亏</span>
+        <span :class="totalPnl >= 0 ? 'up' : 'down'" style="font-size: 18px; font-weight: 600;">
+          {{ totalPnl >= 0 ? '+' : '' }}{{ formatMoney(totalPnl) }}
+        </span>
+        <span :class="totalPnl >= 0 ? 'up' : 'down'" style="font-size: 13px;">
+          ({{ formatPercent(totalPnlRatio) }})
+        </span>
       </div>
       <div style="display: flex; gap: 8px;">
         <el-button type="primary" :loading="uploading" @click="showUploadDialog">
@@ -55,12 +66,17 @@
           <el-icon><Document /></el-icon>
           上传AI建议
         </el-button>
+        <el-button type="primary" :loading="refreshing" @click="handleRefresh">
+          <el-icon><Refresh /></el-icon>
+          刷新数据
+        </el-button>
       </div>
     </div>
 
     <!-- 持仓列表：使用 BaseTable 基础列表组件 -->
     <BaseTable
-      :columns="columns"
+      show-index
+      :columns="visibleColumnConfig"
       :data="currentPageData"
       :loading="loading"
       stripe
@@ -106,13 +122,56 @@
       <template #col-withdrawalLine="{ row }">
         {{ row.withdrawalLine != null ? row.withdrawalLine + '%' : '-' }}
       </template>
+      <!-- 股票来源列：双击编辑 -->
+      <template #col-stockSource="{ row }">
+        <span
+          style="cursor: pointer; border-bottom: 1px dashed var(--text-secondary);"
+          @dblclick="handleEditStockSource(row)"
+        >
+          {{ stockSourceOptions.find(o => o.value === row.stockSource)?.label || row.stockSource || '-' }}
+        </span>
+      </template>
       <!-- 操作列：详情按钮 -->
       <template #action="{ row }">
         <el-button size="small" type="primary" link @click="emit('detail', row.stockCode)">
           详情
         </el-button>
       </template>
+      <!-- 底部左侧：列设置按钮 -->
+      <template #footer-prepend>
+        <el-popover trigger="click" placement="top" :width="180">
+          <template #reference>
+            <el-button size="small">
+              <el-icon><Setting /></el-icon>
+              列设置
+            </el-button>
+          </template>
+          <div style="display: flex; flex-direction: column; gap: 6px;">
+            <el-checkbox
+              v-for="col in allColumnOptions"
+              :key="col.prop"
+              v-model="col.checked"
+              :disabled="visibleCount === 1 && col.checked"
+              @change="handleColumnChange"
+            >
+              {{ col.label }}
+            </el-checkbox>
+            <el-divider style="margin: 4px 0;" />
+            <el-button size="small" type="danger" link @click="handleResetColumns">
+              重置为默认
+            </el-button>
+          </div>
+        </el-popover>
+      </template>
     </BaseTable>
+
+    <!-- 编辑股票来源弹窗 -->
+    <EditStockSourceDialog
+      ref="stockSourceDialogRef"
+      v-model="stockSourceDialogVisible"
+      :row="editingStockRow"
+      @confirm="handleStockSourceConfirm"
+    />
 
     <!-- 上传快照弹窗 -->
     <el-dialog v-model="uploadDialogVisible" title="上传快照" width="600px" :close-on-click-modal="false">
@@ -169,16 +228,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Upload, Document } from '@element-plus/icons-vue'
+import { Upload, Document, Setting, Refresh } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
-import { uploadSnapshot, batchAiAssessment } from '@/api/holding'
+import { uploadSnapshot, batchAiAssessment, updateStockSource, syncStockPrices } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
+import EditStockSourceDialog from './EditStockSourceDialog.vue'
 
 const props = defineProps<{
   holdings: HoldingItem[]
@@ -200,6 +260,20 @@ const aiDialogVisible = ref(false)
 const aiContent = ref('')
 const aiDate = ref(dayjs().format('YYYY-MM-DD'))
 
+/** 刷新数据：先同步股价，再通知父组件重新拉取 */
+const refreshing = ref(false)
+async function handleRefresh() {
+  refreshing.value = true
+  try {
+    await syncStockPrices()
+    emit('refresh')
+  } catch {
+    // 同步失败不影响展示
+  } finally {
+    refreshing.value = false
+  }
+}
+
 /** 搜索关键词 */
 const searchKeyword = ref('')
 
@@ -218,8 +292,96 @@ const holdingStatusOptions = ref<DictOption[]>([])
 const stockSourceFilter = ref('')
 const stockSourceOptions = ref<DictOption[]>([])
 
+/** 从持仓数据汇总总盈亏 */
+const totalPnl = computed(() => {
+  return props.holdings.reduce((sum, h) => sum + (h.unrealizedPnl || 0), 0)
+})
+
+/** 总盈亏率 */
+const totalPnlRatio = computed(() => {
+  const totalCost = props.holdings.reduce((sum, h) => sum + (h.totalCost || 0), 0)
+  if (totalCost <= 0) return 0
+  return (totalPnl.value / totalCost) * 100
+})
+
+/* ────────── 自定义显示字段 ────────── */
+/** localStorage key */
+const STORAGE_KEY = 'holding-table-columns-visibility'
+
+/** 所有可选列（prop + label + checked） */
+const allColumnOptions = ref<{ prop: string; label: string; checked: boolean }[]>([])
+
+/** 可见列数量 */
+const visibleCount = computed(() => allColumnOptions.value.filter(c => c.checked).length)
+
+/** 可见列配置（传给 BaseTable） */
+const visibleColumnConfig = computed(() => {
+  return columns.filter(col => {
+    const opt = allColumnOptions.value.find(o => o.prop === col.prop)
+    return opt ? opt.checked : true
+  })
+})
+
+/** 初始化列选项（从 localStorage 恢复，无则全选） */
+function initColumnOptions() {
+  const allProps = columns.map(c => c.prop)
+  const saved: string[] = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+  // 合并：已保存的列 + 新增的列（默认可见）
+  const merged = saved ? [...new Set([...saved, ...allProps])] : allProps
+  allColumnOptions.value = columns.map(col => ({
+    prop: col.prop,
+    label: col.label,
+    checked: merged.includes(col.prop),
+  }))
+}
+
+/** 列选择变更：保存到 localStorage */
+function handleColumnChange() {
+  const checkedProps = allColumnOptions.value.filter(c => c.checked).map(c => c.prop)
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(checkedProps))
+}
+/** 重置列显示为默认（全部可见） */
+function handleResetColumns() {
+  localStorage.removeItem(STORAGE_KEY)
+  allColumnOptions.value.forEach(col => { col.checked = true })
+}
+
+/* ========== 编辑股票来源 ========== */
+
+const stockSourceDialogVisible = ref(false)
+const editingStockRow = ref<HoldingItem | null>(null)
+const stockSourceDialogRef = ref<InstanceType<typeof EditStockSourceDialog>>()
+
+function handleEditStockSource(row: HoldingItem) {
+  editingStockRow.value = row
+  stockSourceDialogVisible.value = true
+  nextTick(() => {
+    stockSourceDialogRef.value?.open(row.stockSource)
+  })
+}
+
+async function handleStockSourceConfirm(stockCode: string, stockSource: string) {
+  try {
+    await updateStockSource(stockCode, stockSource)
+    ElMessage.success('股票来源更新成功')
+    stockSourceDialogVisible.value = false
+    emit('refresh')
+  } catch {
+    ElMessage.error('更新失败')
+  }
+}
+
+/** 加载数据字典选项 */
+/** 初始化列选项（在 onMounted 中执行，因 columns 定义在下方） */
+let columnsInitialized = false
+
 // 加载持股状态数据字典 & 股票来源数据字典
 onMounted(async () => {
+  // 初始化列选项（确保 columns 已定义）
+  if (!columnsInitialized) {
+    initColumnOptions()
+    columnsInitialized = true
+  }
   try {
     const res = await getDataDicts('holding_status')
     holdingStatusOptions.value = (res.data || [])
@@ -246,7 +408,7 @@ onMounted(async () => {
   }
 })
 
-/** 根据搜索关键词和评估筛选过滤持仓数据 */
+/** 根据搜索关键词、评估筛选过滤持仓数据，并按股票评估优先级排序 */
 const filteredHoldings = computed(() => {
   let result = props.holdings
   const keyword = searchKeyword.value.trim().toLowerCase()
@@ -262,7 +424,13 @@ const filteredHoldings = computed(() => {
   if (stockSourceFilter.value) {
     result = result.filter(h => h.stockSource === stockSourceFilter.value)
   }
-  return result
+  // 按股票评估优先级排序：撤离(最高) > 紧急 > 稳定 > 试探 > 持有
+  const statusPriority = { '撤离': 0, '紧急': 1, '稳定': 2, '试探': 3, '持有': 4 }
+  return [...result].sort((a, b) => {
+    const pa = statusPriority[a.holdingStatus] ?? 99
+    const pb = statusPriority[b.holdingStatus] ?? 99
+    return pa - pb
+  })
 })
 
 /* 上传快照弹窗 */
@@ -378,14 +546,7 @@ const columns: ColumnConfig[] = [
   { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
   { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
   { prop: 'holdingStatus', label: '股票评估', width: 85 },
-  {
-    prop: 'stockSource', label: '股票来源', width: 90,
-    formatter: (row) => {
-      if (!row.stockSource) return '-'
-      const found = stockSourceOptions.value.find(o => o.value === row.stockSource)
-      return found ? found.label : row.stockSource
-    }
-  },
+  { prop: 'stockSource', label: '股票来源', width: 90 },
   { prop: 'warningLine', label: '警戒线', width: 80, align: 'right' },
   { prop: 'withdrawalLine', label: '撤离线', width: 80, align: 'right' },
   { prop: 'dangerLevel', label: '危险', width: 70 },

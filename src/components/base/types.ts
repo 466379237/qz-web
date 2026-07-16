@@ -75,4 +75,6 @@ export interface ColumnConfig {
   sortable?: boolean | 'custom'
   /** 数据字典 key：启用字典标签渲染，根据 row[prop] 的值查找对应的 dictLabel 显示 */
   dictKey?: string
+  /** 是否默认可见（仅用于自定义显示字段功能，默认 true） */
+  visible?: boolean
 }

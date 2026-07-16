@@ -7,12 +7,14 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AddConditionDialog: typeof import('./src/components/stock/AddConditionDialog.vue')['default']
     AppLayout: typeof import('./src/components/AppLayout.vue')['default']
     BaseCard: typeof import('./src/components/base/BaseCard.vue')['default']
     BaseForm: typeof import('./src/components/base/BaseForm.vue')['default']
     BaseTable: typeof import('./src/components/base/BaseTable.vue')['default']
     CalendarPanel: typeof import('./src/components/CalendarPanel.vue')['default']
     ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
+    DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
     DictSelect: typeof import('./src/components/base/DictSelect.vue')['default']
     EditDialog: typeof import('./src/components/base/EditDialog.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
@@ -27,6 +29,7 @@ declare module 'vue' {
     ElContainer: typeof import('element-plus/es')['ElContainer']
     ElDatePicker: typeof import('element-plus/es')['ElDatePicker']
     ElDialog: typeof import('element-plus/es')['ElDialog']
+    ElDivider: typeof import('element-plus/es')['ElDivider']
     ElDropdown: typeof import('element-plus/es')['ElDropdown']
     ElDropdownItem: typeof import('element-plus/es')['ElDropdownItem']
     ElDropdownMenu: typeof import('element-plus/es')['ElDropdownMenu']
@@ -43,6 +46,7 @@ declare module 'vue' {
     ElMenuItem: typeof import('element-plus/es')['ElMenuItem']
     ElOption: typeof import('element-plus/es')['ElOption']
     ElPagination: typeof import('element-plus/es')['ElPagination']
+    ElPopover: typeof import('element-plus/es')['ElPopover']
     ElRow: typeof import('element-plus/es')['ElRow']
     ElSelect: typeof import('element-plus/es')['ElSelect']
     ElSkeleton: typeof import('element-plus/es')['ElSkeleton']
@@ -54,12 +58,14 @@ declare module 'vue' {
     ElTabs: typeof import('element-plus/es')['ElTabs']
     ElTag: typeof import('element-plus/es')['ElTag']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
+    ElTransfer: typeof import('element-plus/es')['ElTransfer']
     EventDialog: typeof import('./src/components/EventDialog.vue')['default']
     EventFormDialog: typeof import('./src/components/EventFormDialog.vue')['default']
     ListPage: typeof import('./src/components/base/ListPage.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SearchBar: typeof import('./src/components/base/SearchBar.vue')['default']
+    StockAssessment: typeof import('./src/components/stock/StockAssessment.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

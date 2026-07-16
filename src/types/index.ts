@@ -188,31 +188,12 @@ export interface UpdateHoldingStatusDto {
   holdingStatus: string
 }
 
-// ---------- 评估模块 ----------
-/** 评估数据（来自后端） */
-export interface AssessmentData {
-  hasAssessment: boolean
-  isToday: boolean
-  snapshotDate: string
-  aiScore?: number
-  aiSuggestion?: string
-  aiReason?: string
-  personalScore?: number
-  personalSuggestion?: string
-  personalReason?: string
-  weightedScore?: number
-  assessedStatus?: string
-}
+// ---------- 评估条件模块 ----------
 
-/** 保存评估请求 */
-export interface SaveAssessmentDto {
-  stockCode: string
-  aiScore?: number
-  aiSuggestion?: string
-  aiReason?: string
-  personalScore?: number
-  personalSuggestion?: string
-  personalReason?: string
+/** 评估条件项 */
+export interface AssessmentConditionItem {
+  conditionValue: string
+  isMet: boolean
 }
 
 // ---------- 股票管理 ----------
@@ -265,6 +246,16 @@ export interface StockPoolItem {
   version?: number
   /** 股票来源（数据字典：stock_source） */
   stockSource?: string
+  /** 网格交易策略值（数据字典：grid_trading） */
+  gridTrading?: string
+  /** 交易策略值（数据字典：trading_strategy） */
+  tradingStrategy?: string
+  /** 股票锁定数量（与金额锁定二选一） */
+  stockLock?: number
+  /** 金额锁定（与股票锁定二选一） */
+  amountLock?: number
+  /** 欠缺备注（上传后自动生成） */
+  remark?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -280,6 +271,14 @@ export interface StockPoolDto {
   note?: string
   /** 股票来源（数据字典：stock_source） */
   stockSource?: string
+  /** 网格交易策略值（数据字典：grid_trading） */
+  gridTrading?: string
+  /** 交易策略值（数据字典：trading_strategy） */
+  tradingStrategy?: string
+  /** 股票锁定数量（与金额锁定二选一） */
+  stockLock?: number
+  /** 金额锁定（与股票锁定二选一） */
+  amountLock?: number
 }
 
 // ---------- 股池轮次记录 ----------

@@ -65,12 +65,13 @@
     </BaseCard>
 
     <!-- 新增/编辑类目弹窗 -->
-    <EditDialog
+    <div class="dict-edit-dialog">
+      <EditDialog
       v-model="dialogVisible"
       :is-edit="isEditing"
       edit-title="编辑类目"
       create-title="新增类目"
-      width="420px"
+      width="60%"
       :fields="formFields"
       :model="form"
       :rules="formRules"
@@ -79,6 +80,7 @@
       @confirm="handleFormSave"
       @close="handleFormDialogClosed"
     />
+    </div>
   </div>
 </template>
 
@@ -253,3 +255,10 @@ async function handleFormSave() {
 
 onMounted(() => loadData())
 </script>
+
+<style scoped>
+/* 编辑弹窗输入框最小宽度，防止列宽过窄 */
+.dict-edit-dialog :deep(.el-input__wrapper) {
+  min-width: 100px;
+}
+</style>

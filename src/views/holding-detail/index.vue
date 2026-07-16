@@ -55,21 +55,6 @@
         </div>
       </BaseCard>
 
-      <!-- 本轮原因和备注 -->
-      <BaseCard title="本轮原因和备注" body-padding="20px" class="info-card">
-        <el-table
-          v-if="currentRoundRecords.length > 0"
-          :data="currentRoundRecords" stripe size="small" style="width: 100%;" max-height="250"
-        >
-          <el-table-column prop="roundNumber" label="轮次" width="70" align="center" />
-          <el-table-column prop="reason" label="原因" min-width="180" />
-          <el-table-column prop="note" label="备注" min-width="180" />
-          <el-table-column prop="createdAt" label="记录时间" width="160" :formatter="(row) => formatDate(row.createdAt)" />
-        </el-table>
-        <el-empty v-else description="暂无本轮记录" :image-size="60" />
-      </BaseCard>
-
-
       <!-- 持仓基础信息 -->
       <BaseCard title="持仓信息" body-padding="20px" class="info-card">
         <div class="info-grid">
@@ -104,111 +89,19 @@
         </div>
       </BaseCard>
 
-   
-      <!-- 股票评估 -->
-      <BaseCard title="股票评估" class="info-card">
-        <template #header>
-          <el-button size="small" type="primary" @click="handleSaveAssessment" :loading="assessmentSaving">
-            保存评估
-          </el-button>
-        </template>
-        <div v-loading="assessmentLoading" class="assessment-layout">
-          <!-- AI 评估 -->
-          <div class="assessment-section">
-            <h4 class="assessment-title">AI 评估</h4>
-            <div class="assessment-row">
-              <span class="assessment-label">评分</span>
-              <el-input-number
-                v-model="aiForm.score"
-                :min="1"
-                :max="10"
-                :precision="1"
-                :step="0.5"
-                size="small"
-                style="width: 130px;"
-                disabled
-              />
-            </div>
-            <div class="assessment-row">
-              <span class="assessment-label">建议</span>
-              <el-select v-model="aiForm.suggestion" placeholder="选择建议" size="small" style="width: 130px;" disabled>
-                <el-option label="持有" value="持有" />
-                <el-option label="加仓" value="加仓" />
-                <el-option label="减仓" value="减仓" />
-                <el-option label="观望" value="观望" />
-              </el-select>
-            </div>
-            <div class="assessment-row">
-              <span class="assessment-label">理由</span>
-              <el-input
-                v-model="aiForm.reason"
-                type="textarea"
-                :rows="3"
-                size="small"
-                style="flex: 1;"
-                disabled
-              />
-            </div>
-          </div>
-          <!-- 个人评估 -->
-          <div class="assessment-section">
-            <h4 class="assessment-title">个人评估</h4>
-            <div class="assessment-row">
-              <span class="assessment-label">评分</span>
-              <el-input-number
-                v-model="personalForm.score"
-                :min="1"
-                :max="10"
-                :precision="1"
-                :step="0.5"
-                size="small"
-                style="width: 130px;"
-                :disabled="isReadonly"
-              />
-            </div>
-            <div class="assessment-row">
-              <span class="assessment-label">建议</span>
-              <el-select v-model="personalForm.suggestion" placeholder="选择建议" size="small" style="width: 130px;" :disabled="isReadonly">
-                <el-option label="持有" value="持有" />
-                <el-option label="加仓" value="加仓" />
-                <el-option label="减仓" value="减仓" />
-                <el-option label="观望" value="观望" />
-              </el-select>
-            </div>
-            <div class="assessment-row">
-              <span class="assessment-label">理由</span>
-              <el-input
-                v-model="personalForm.reason"
-                type="textarea"
-                :rows="3"
-                size="small"
-                style="flex: 1;"
-                :disabled="isReadonly"
-              />
-            </div>
-          </div>
-          <!-- 加权平均结果 -->
-          <div class="assessment-result">
-            <span>加权平均：AI(60%) + 个人(40%) = </span>
-            <strong>{{ computedWeighted }}</strong>
-            <span> 分 → </span>
-            <el-tag :type="computedStatusTag" size="small">
-              {{ computedStatus }}
-            </el-tag>
-          </div>
-        </div>
-      </BaseCard>
+      <!-- 股票评估：条件穿梭框 -->
+      <StockAssessment :stock-code="stockCode" @saved="handleAssessmentSaved" />
 
       <!-- 上传记录（快照历史） -->
-      <BaseCard title="上传记录" body-padding="20px" class="info-card">
+      <BaseCard :title="`上传记录（本轮第 ${currentRound?.roundNumber || '-'} 轮）`" body-padding="20px" class="info-card">
         <BaseTable
           :columns="snapshotColumns"
-          :data="snapshotHistory"
+          :data="currentRoundSnapshots"
           :loading="snapshotHistoryLoading"
           stripe
-          :total="snapshotHistory.length"
+          :total="currentRoundSnapshots.length"
           :page="1"
-          :page-size="snapshotHistory.length"
+          :page-size="currentRoundSnapshots.length"
           show-selection="false"
         >
           <template #col-unrealizedPnl="{ row }">
@@ -243,15 +136,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { ArrowLeft, WarningFilled } from '@element-plus/icons-vue'
-import { getHoldingDetail, saveAssessment, getAssessment } from '@/api/holding'
+import { getHoldingDetail } from '@/api/holding'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useHoldingStore } from '@/stores/holding'
 import StatCard from '@/views/dashboard/StatCard.vue'
 import RiskConfigDialog from './RiskConfigDialog.vue'
+import { StockAssessment } from '@/components/stock'
 import { BaseCard, BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 
@@ -262,54 +155,11 @@ const loading = ref(true)
 const detail = ref<any>(null)
 const stockCode = route.params.stockCode as string
 const stockName = ref('')
-/** 当前轮次原因和备注记录（从后端加载详情时一并返回） */
-const currentRoundRecords = ref<any[]>([])
+/** 当前轮次信息（含 roundNumber、openDate），用于过滤快照 */
+const currentRound = ref<{ roundNumber: number; openDate: string } | null>(null)
 
 /** 预警设置弹窗显隐 */
 const riskDialogVisible = ref(false)
-
-/** 评估相关 */
-const assessmentLoading = ref(false)
-const assessmentSaving = ref(false)
-const isReadonly = ref(false) // 当天已有评估则只读
-
-/** AI 评估表单 */
-const aiForm = reactive({ score: undefined as number | undefined, suggestion: '', reason: '' })
-/** 个人评估表单 */
-const personalForm = reactive({ score: undefined as number | undefined, suggestion: '', reason: '' })
-
-/** 加权平均分（前端实时计算） */
-const computedWeighted = computed(() => {
-  const ai = aiForm.score ?? 0
-  const personal = personalForm.score ?? 0
-  if (ai === 0 && personal === 0) return '-'
-  return Math.round((ai * 0.6 + personal * 0.4) * 10) / 10
-})
-
-/** 映射状态 */
-function scoreToStatus(score: number): string {
-  if (score >= 9) return '持有'
-  if (score >= 7) return '稳定'
-  if (score >= 5) return '试探'
-  if (score >= 3) return '紧急'
-  return '撤离'
-}
-
-const computedStatus = computed(() => {
-  const w = computedWeighted.value
-  if (w === '-') return '未评估'
-  return scoreToStatus(w as number)
-})
-
-const computedStatusTag = computed(() => {
-  switch (computedStatus.value) {
-    case '稳定': return 'success'
-    case '紧急': return 'warning'
-    case '撤离': return 'danger'
-    case '试探': return 'info'
-    default: return ''
-  }
-})
 
 function statusTagLabel(dangerLevel?: string): string {
   if (dangerLevel === 'danger') return '危险⚠'
@@ -324,65 +174,17 @@ const holdingStore = useHoldingStore()
 const snapshotHistory = computed(() => holdingStore.snapshotHistory || [])
 const snapshotHistoryLoading = computed(() => holdingStore.snapshotHistoryLoading)
 
-/* ========== 评估操作 ========== */
-
-/** 保存评估 */
-async function handleSaveAssessment() {
-  assessmentSaving.value = true
-  try {
-    await saveAssessment({
-      stockCode,
-      aiScore: aiForm.score,
-      aiSuggestion: aiForm.suggestion,
-      aiReason: aiForm.reason,
-      personalScore: personalForm.score,
-      personalSuggestion: personalForm.suggestion,
-      personalReason: personalForm.reason,
-    })
-    ElMessage.success('评估保存成功')
-    isReadonly.value = true
-    await Promise.all([loadAssessment(), loadDetail()])
-  } catch {
-    ElMessage.error('保存评估失败')
-  } finally {
-    assessmentSaving.value = false
-  }
-}
-
-/** 加载评估数据 — 总是回显最新数据，仅当天已评估时设为只读 */
-async function loadAssessment() {
-  assessmentLoading.value = true
-  try {
-    const res = await getAssessment(stockCode)
-    const data = res.data
-    console.log('评估 API 返回数据:', data)
-
-    // 有评估就回显，无评估则清空
-    if (data.hasAssessment) {
-      aiForm.score = data.aiScore
-      aiForm.suggestion = data.aiSuggestion || ''
-      aiForm.reason = data.aiReason || ''
-      personalForm.score = data.personalScore
-      personalForm.suggestion = data.personalSuggestion || ''
-      personalForm.reason = data.personalReason || ''
-    } else {
-      aiForm.score = undefined
-      aiForm.suggestion = ''
-      aiForm.reason = ''
-      personalForm.score = undefined
-      personalForm.suggestion = ''
-      personalForm.reason = ''
-    }
-
-    // 只有当天已评估才设为只读（不允许覆盖当天已保存的评估）
-    isReadonly.value = data.hasAssessment && data.isToday
-  } catch (error) {
-    console.error('加载评估数据失败:', error)
-    isReadonly.value = false
-  } finally {
-    assessmentLoading.value = false
-  }
-}
+/** 过滤出本轮（当前轮次开仓后）的快照记录
+ * 注意：snapshotDate 是 YYYY-MM-DD 格式（本地日期），
+ * openDate 是完整 ISO 时间戳，需要截取日期部分做字符串比较，
+ * 避免时间部分导致同一天被过滤掉 */
+const currentRoundSnapshots = computed(() => {
+  const round = currentRound.value
+  if (!round?.openDate) return snapshotHistory.value
+  // 截取日期部分 "YYYY-MM-DD"，与 snapshotDate 做字符串比较
+  const openDateStr = round.openDate.split('T')[0]
+  return snapshotHistory.value.filter(s => s.snapshotDate >= openDateStr)
+})
 
 /** 快照历史表格列配置 */
 const snapshotColumns: ColumnConfig[] = [
@@ -423,8 +225,8 @@ async function loadDetail() {
     const res = await getHoldingDetail(stockCode)
     detail.value = res.data
     stockName.value = res.data.stockName || ''
-    // 从后端取当前轮次记录
-    currentRoundRecords.value = res.data.currentRoundRecords || []
+    // 保存当前轮次信息用于过滤快照
+    currentRound.value = res.data.currentRound || null
   } catch (error) {
     console.error('加载持仓详情失败:', error)
   } finally {
@@ -432,9 +234,13 @@ async function loadDetail() {
   }
 }
 
+/** StockAssessment 保存评估后的回调：重新加载详情 */
+function handleAssessmentSaved() {
+  loadDetail()
+}
+
 onMounted(() => {
   loadDetail()
-  loadAssessment()
   // 加载快照历史记录
   holdingStore.fetchSnapshotHistory(stockCode)
 })
@@ -450,14 +256,6 @@ onMounted(() => {
 .info-item { display: flex; flex-direction: column; gap: 4px; }
 .info-item .label { font-size: 13px; color: var(--text-secondary); }
 .info-item .value { font-size: 15px; font-weight: 500; }
-
-/* 评估布局 */
-.assessment-layout { display: flex; flex-direction: column; gap: 16px; }
-.assessment-section { border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
-.assessment-title { margin: 0 0 8px 0; font-size: 14px; font-weight: 600; }
-.assessment-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.assessment-label { width: 50px; font-size: 13px; color: var(--text-secondary); flex-shrink: 0; }
-.assessment-result { padding: 8px 0; font-size: 14px; }
 
 .up { color: var(--danger); }
 .down { color: var(--success); }

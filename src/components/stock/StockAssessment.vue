@@ -1,0 +1,203 @@
+<!--
+ * StockAssessment 股票评估可复用组件
+ * 封装 el-transfer 穿梭框 + 条件管理，支持加载/保存评估条件
+ * 依赖 AddConditionDialog 子组件
+-->
+<template>
+  <BaseCard title="股票评估" class="info-card">
+    <template #header>
+      <template v-if="editable !== false">
+        <el-button size="small" type="primary" @click="addConditionDialogVisible = true">
+          添加条件
+        </el-button>
+        <el-button size="small" type="success" @click="handleSaveAssessment" :loading="assessmentSaving">
+          保存评估
+        </el-button>
+      </template>
+    </template>
+    <div v-loading="assessmentLoading" class="assessment-transfer">
+      <el-transfer
+        v-model="metValues"
+        :data="transferData"
+        :titles="['符合', '不符合']"
+        :button-texts="['', '']"
+        :props="{ key: 'key', label: 'label' }"
+        style="width: 100%;"
+      />
+    </div>
+
+    <!-- 添加条件弹窗 -->
+    <DictPickerDialog
+      v-model="addConditionDialogVisible"
+      dict-key="assessment_condition"
+      title="选择评估条件"
+      :multiple="true"
+      @confirm="handleAddConditionConfirm"
+    />
+  </BaseCard>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { getAssessmentConditions, saveAssessmentConditions } from '@/api/holding'
+import { getDataDicts } from '@/api/dataDict'
+import { BaseCard, DictPickerDialog } from '@/components/base'
+import type { AssessmentConditionItem } from '@/types'
+
+const props = defineProps<{
+  /** 股票代码（必传） */
+  stockCode: string
+  /** 是否可编辑（控制内部按钮显隐），默认 true */
+  editable?: boolean
+}>()
+
+const emit = defineEmits<{
+  /** 保存评估成功后触发 */
+  saved: []
+}>()
+
+/* ========== 评估条件（Transfer 穿梭框） ========== */
+
+const assessmentLoading = ref(false)
+const assessmentSaving = ref(false)
+
+/** el-transfer 左侧"符合"栏已选中的 key 列表 */
+const metValues = ref<string[]>([])
+/** 所有已添加的条件（含符合和不符合），key 为 dictValue */
+const allConditionKeys = ref<string[]>([])
+
+/** Transfer 的全部可选数据项 */
+const transferData = computed(() => {
+  return allConditionKeys.value.map(key => ({
+    key,
+    label: conditionLabelMap[key] || key,
+  }))
+})
+
+/** dictValue → dictLabel 映射 */
+const conditionLabelMap = reactive<Record<string, string>>({})
+
+/* ---------- 添加条件弹窗 ---------- */
+
+const addConditionDialogVisible = ref(false)
+const availableConditions = ref<any[]>([])
+
+/** 添加条件弹窗确认回调：将选中条件添加到"符合"栏 */
+function handleAddConditionConfirm(selectedDictValues: string | string[]) {
+  const values = Array.isArray(selectedDictValues) ? selectedDictValues : [selectedDictValues]
+  for (const dictValue of values) {
+    if (!allConditionKeys.value.includes(dictValue)) {
+      allConditionKeys.value.push(dictValue)
+    }
+    const item = availableConditions.value.find(c => c.dictValue === dictValue)
+    if (item) {
+      conditionLabelMap[dictValue] = item.dictLabel
+    }
+  }
+}
+
+/* ---------- 保存 / 加载 ---------- */
+
+/** 纯保存逻辑（不弹消息），供组件内部和父组件统一调用 */
+async function doSaveAssessment(): Promise<void> {
+  const conditions: AssessmentConditionItem[] = allConditionKeys.value.map(key => ({
+    conditionValue: key,
+    isMet: metValues.value.includes(key),
+  }))
+  await saveAssessmentConditions(props.stockCode, conditions)
+}
+
+/** 保存评估：将 Transfer 当前状态持久化（弹成功消息 + 发事件） */
+async function handleSaveAssessment() {
+  assessmentSaving.value = true
+  try {
+    await doSaveAssessment()
+    ElMessage.success('评估条件保存成功')
+    emit('saved')
+  } catch {
+    ElMessage.error('保存评估条件失败')
+  } finally {
+    assessmentSaving.value = false
+  }
+}
+
+/** 暴露不弹窗的保存方法，供父组件统一保存时调用 */
+defineExpose({ saveAssessment: doSaveAssessment })
+
+/** 加载评估条件：从后端回填 Transfer */
+async function loadAssessmentConditions() {
+  assessmentLoading.value = true
+  try {
+    const res = await getAssessmentConditions(props.stockCode)
+    const { met, unmatched } = res.data
+
+    // 重建映射
+    allConditionKeys.value = []
+    metValues.value = []
+
+    for (const item of met) {
+      allConditionKeys.value.push(item.conditionValue)
+      metValues.value.push(item.conditionValue)
+    }
+    for (const item of unmatched) {
+      if (!allConditionKeys.value.includes(item.conditionValue)) {
+        allConditionKeys.value.push(item.conditionValue)
+      }
+    }
+
+    // 如果没有本地标签映射，从数据字典加载
+    await loadConditionLabels()
+  } catch {
+    // 无数据时静默处理
+  } finally {
+    assessmentLoading.value = false
+  }
+}
+
+/** 从数据字典加载评估条件列表（用于弹窗选择） */
+async function loadAvailableConditions() {
+  try {
+    const res = await getDataDicts('assessment_condition')
+    availableConditions.value = res.data || []
+  } catch {
+    availableConditions.value = []
+  }
+}
+
+/** 补全条件标签映射（从数据字典获取） */
+async function loadConditionLabels() {
+  // 优先从 availableConditions 构建映射
+  if (availableConditions.value.length > 0) {
+    for (const item of availableConditions.value) {
+      if (!conditionLabelMap[item.dictValue]) {
+        conditionLabelMap[item.dictValue] = item.dictLabel
+      }
+    }
+  }
+
+  // 仍有缺失的从数据字典重新拉取
+  const missingKeys = allConditionKeys.value.filter(k => !conditionLabelMap[k])
+  if (missingKeys.length === 0) return
+
+  try {
+    const res = await getDataDicts('assessment_condition')
+    for (const item of (res.data || [])) {
+      if (missingKeys.includes(item.dictValue)) {
+        conditionLabelMap[item.dictValue] = item.dictLabel
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+onMounted(() => {
+  loadAvailableConditions()
+  loadAssessmentConditions()
+})
+</script>
+
+<style scoped>
+.assessment-transfer {
+  padding: 10px 0;
+}
+</style>

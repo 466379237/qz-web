@@ -1,9 +1,16 @@
 import { get, post, put, del, patch } from './request'
+import type { ApiResponse, PaginatedData } from '@/types'
 
-/** 查询数据字典列表，可按 dictKey 筛选 */
-export function getDataDicts(dictKey?: string) {
-  const params = dictKey ? { dictKey } : {}
-  return get<any[]>('/data-dicts', params)
+/** 查询数据字典列表（全量），按 dictKey 筛选 */
+export function getDataDicts(dictKey: string): Promise<ApiResponse<any[]>>
+/** 查询数据字典列表（分页），支持 dictKey 筛选 + keyword 模糊搜索 */
+export function getDataDicts(params: { dictKey?: string; page?: number; pageSize?: number; keyword?: string }): Promise<ApiResponse<PaginatedData<any>>>
+/** 查询数据字典列表 */
+export function getDataDicts(params?: any): any {
+  if (typeof params === 'string') {
+    return get<any[]>('/data-dicts', { dictKey: params })
+  }
+  return get<PaginatedData<any>>('/data-dicts', params)
 }
 
 /** 获取所有字典 Key 列表 */

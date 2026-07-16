@@ -1,5 +1,5 @@
 import { get, post, patch, del } from './request'
-import type { HoldingItem, DashboardSummary, UploadSnapshotResult, HoldingSnapshot, AssessmentData, SaveAssessmentDto, SnapshotBatch } from '@/types'
+import type { HoldingItem, DashboardSummary, UploadSnapshotResult, HoldingSnapshot, SnapshotBatch, AssessmentConditionItem } from '@/types'
 
 /** 查询当前持仓列表 */
 export function getHoldings() {
@@ -43,19 +43,26 @@ export function updateHoldingStatus(stockCode: string, holdingStatus: string) {
   return patch(`/holdings/holding-status/${stockCode}`, { holdingStatus })
 }
 
-/** 保存当天评估（AI + 个人） */
-export function saveAssessment(data: SaveAssessmentDto) {
-  return post<AssessmentData>('/holdings/save-assessment', data)
+/** 获取股票评估条件 */
+export function getAssessmentConditions(stockCode: string) {
+  return get<{ met: AssessmentConditionItem[]; unmatched: AssessmentConditionItem[] }>(
+    `/holdings/assessment-conditions/${stockCode}`
+  )
 }
 
-/** 获取某只股票的最新评估数据 */
-export function getAssessment(stockCode: string) {
-  return get<AssessmentData>(`/holdings/assessments/${stockCode}`)
-}
-
-/** 批量 AI 评估 */
+/** 批量导入AI评估（内容 + 日期） */
 export function batchAiAssessment(content: string, snapshotDate?: string) {
-  return post<{ count: number }>('/holdings/batch-ai-assessment', { content, snapshotDate })
+  return post<{ count: number }>('/holdings/ai-assessment', { content, snapshotDate })
+}
+
+/** 保存股票评估条件（全量替换） */
+export function saveAssessmentConditions(stockCode: string, conditions: AssessmentConditionItem[]) {
+  return post<void>(`/holdings/assessment-conditions/${stockCode}`, { conditions })
+}
+
+/** 更新股票来源 */
+export function updateStockSource(stockCode: string, stockSource: string) {
+  return patch(`/holdings/stock-source/${stockCode}`, { stockSource })
 }
 
 /** 获取上传批次列表 */

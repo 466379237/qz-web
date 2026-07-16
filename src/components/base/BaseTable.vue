@@ -2,7 +2,7 @@
  * BaseTable 基础列表
  * 配置化表格：通过 columns 数组声明列，支持 formatter/badge 渲染
  * 支持操作列插槽 #action、单元格插槽 #col-${prop}
- * 内置分页：通过 total/page/pageSize 控制，默认每页 20 条
+ * 内置分页：通过 total/page/pageSize 控制，默认每页 10 条
  * 内置多选列：通过 showSelection 控制，默认开启
 -->
 <template>
@@ -23,6 +23,9 @@
         width="40"
         :selectable="selectable"
       />
+
+      <!-- 序号列 -->
+      <el-table-column v-if="showIndex" type="index" width="50" label="序号" align="center" />
 
       <el-table-column
         v-for="col in columns"
@@ -81,9 +84,10 @@
 
     <!-- 分页 footer -->
     <div v-if="showPagination && total !== undefined" class="base-table__footer">
+      <slot name="footer-prepend" />
       <el-pagination
         :current-page="page ?? 1"
-        :page-size="pageSize ?? 20"
+        :page-size="pageSize ?? 10"
         :total="total"
         :page-sizes="pageSizes"
         layout="total, sizes, prev, pager, next"
@@ -114,9 +118,9 @@ import { useDictData, getDictLabelByValue } from '@/composables/useDataDict'
  * @prop showPagination - 是否显示分页，默认 true
  * @prop total - 总条数（分页）
  * @prop page - 当前页（分页）
- * @prop pageSize - 每页条数（分页），默认 20
+ * @prop pageSize - 每页条数（分页），默认 10
  * @prop showSelection - 是否显示多选列，默认 true
- * @prop pageSizes - 每页条数切换选项，默认 [20, 50, 100]
+ * @prop pageSizes - 每页条数切换选项，默认 [10, 20, 50, 100] 
  * @prop selectable - 行是否可勾选，返回 false 禁用该行勾选
  * @prop selectionChange - 选择项变化回调
  * @emit page-change - 分页切换事件
@@ -141,6 +145,7 @@ const props = withDefaults(defineProps<{
   pageSizes?: number[]
   selectable?: (row: any) => boolean
   selectionChange?: (rows: any[]) => void
+  showIndex?: boolean
 }>(), {
   loading: false,
   stripe: true,
@@ -149,9 +154,10 @@ const props = withDefaults(defineProps<{
   actionLabel: '操作',
   fixedMode: false,
   showPagination: true,
-  pageSize: 20,
+  pageSize: 10,
   showSelection: false,
-  pageSizes: () => [20, 50, 100],
+  pageSizes: () => [10,20, 50, 100],
+  showIndex: false,
 })
 
 const emit = defineEmits<{
@@ -195,6 +201,7 @@ function handleRowClick(row: any) {
 /** 选择项变化 */
 function handleSelectionChange(rows: any[]) {
   props.selectionChange?.(rows)
+  emit('selection-change', rows)
 }
 
 /** 排序变化 */
@@ -206,7 +213,7 @@ function handleSortChange(sort: { prop: string; order: string | null }) {
 <style scoped>
 .base-table__footer {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
   padding: 12px 0;
   font-size: 12px;

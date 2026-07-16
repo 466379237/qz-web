@@ -9,6 +9,7 @@ export { default as SearchBar } from './SearchBar.vue'
 export { default as ListPage } from './ListPage.vue'
 export { default as EditDialog } from './EditDialog.vue'
 export { default as DictSelect } from './DictSelect.vue'
+export { default as DictPickerDialog } from './DictPickerDialog.vue'
 export { default as ConfirmDialog } from './ConfirmDialog.vue'
 export { default as CalendarPanel } from '@/components/CalendarPanel.vue'
 

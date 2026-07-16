@@ -88,6 +88,18 @@
       <el-form-item label="备注" prop="note">
         <el-input v-model="createForm.note" placeholder="备注信息" />
       </el-form-item>
+      <el-form-item label="网格交易" prop="gridTrading">
+        <DictSelect dictKey="grid_trading" v-model="createForm.gridTrading" placeholder="选择网格交易策略" />
+      </el-form-item>
+      <el-form-item label="交易策略" prop="tradingStrategy">
+        <DictSelect dictKey="trading_strategy" v-model="createForm.tradingStrategy" placeholder="选择交易策略" />
+      </el-form-item>
+      <el-form-item label="股票锁定" prop="stockLock">
+        <el-input-number v-model="createForm.stockLock" :min="0" style="width: 160px;" placeholder="与金额锁定二选一" />
+      </el-form-item>
+      <el-form-item label="金额锁定" prop="amountLock">
+        <el-input-number v-model="createForm.amountLock" :min="0" :precision="2" :step="100" style="width: 160px;" placeholder="与股票锁定二选一" />
+      </el-form-item>
     </el-form>
     <template #footer>
       <el-button size="small" @click="createDialogVisible = false">取消</el-button>
@@ -97,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
@@ -134,6 +146,7 @@ function statusTagType(status: string): 'success' | 'warning' | 'danger' | 'info
     case '稳定': return 'success'
     case '紧急': return 'warning'
     case '撤离': return 'danger'
+    case '欠缺': return 'danger'
     case '试探': return 'info'
     default: return ''
   }
@@ -199,7 +212,10 @@ const columns: ColumnConfig[] = [
     }
   },
   { prop: 'industry', label: '行业', width: 100, sortable: 'custom' },
-  { prop: 'note', label: '备注', minWidth: 150, formatter: (row) => row.note || '-' },
+  { prop: 'note', label: '备注', minWidth: 150, formatter: (row) => row.remark || row.note || '-' },
+  // --- 交易策略 ---
+  { prop: 'gridTrading', label: '网格交易', width: 90, dictKey: 'grid_trading' },
+  { prop: 'tradingStrategy', label: '交易策略', width: 90, dictKey: 'trading_strategy' },
 ]
 
 /** 查询 */
@@ -241,7 +257,24 @@ const createForm = reactive({
   industry: '',
   stockSource: '',
   note: '',
+  gridTrading: '',
+  tradingStrategy: '',
+  stockLock: undefined as number | undefined,
+  amountLock: undefined as number | undefined,
 })
+
+/* 股票锁定与金额锁定互斥（新增弹窗） */
+watch(() => createForm.stockLock, (val) => {
+  if (val && val > 0) {
+    createForm.amountLock = undefined
+  }
+})
+watch(() => createForm.amountLock, (val) => {
+  if (val && val > 0) {
+    createForm.stockLock = undefined
+  }
+})
+
 const createSaving = ref(false)
 const createFormRef = ref()
 
@@ -259,6 +292,10 @@ function handleAdd() {
   createForm.industry = ''
   createForm.stockSource = ''
   createForm.note = ''
+  createForm.gridTrading = ''
+  createForm.tradingStrategy = ''
+  createForm.stockLock = undefined
+  createForm.amountLock = undefined
   createDialogVisible.value = true
 }
 
@@ -276,6 +313,10 @@ async function handleCreateConfirm() {
       industry: createForm.industry || undefined,
       stockSource: createForm.stockSource || undefined,
       note: createForm.note || undefined,
+      gridTrading: createForm.gridTrading || undefined,
+      tradingStrategy: createForm.tradingStrategy || undefined,
+      stockLock: createForm.stockLock,
+      amountLock: createForm.amountLock,
     })
     ElMessage.success('创建成功')
     createDialogVisible.value = false

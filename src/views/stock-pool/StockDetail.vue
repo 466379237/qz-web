@@ -8,6 +8,13 @@
     <div class="page-header">
       <el-button @click="goBack" :icon="ArrowLeft">返回</el-button>
       <h2 class="page-title">{{ stockName }} ({{ stockCode }})</h2>
+      <div class="header-actions">
+        <el-button v-if="!isEditing" type="primary" @click="enterEditMode">编辑</el-button>
+        <template v-else>
+          <el-button type="primary" @click="handleSaveAll" :loading="editSaving">保存</el-button>
+          <el-button @click="cancelEdit">取消</el-button>
+        </template>
+      </div>
     </div>
 
     <div v-loading="loading" class="collapse-group">
@@ -70,7 +77,52 @@
 
       <!-- 编辑信息 -->
       <BaseCard title="编辑信息" body-padding="20px" class="collapse-group__item">
+        <!-- 查看模式 -->
+        <div v-if="!isEditing" class="detail-grid">
+          <div class="detail-item">
+            <span class="label">警戒线(%)</span>
+            <span class="value">{{ item?.warningLine ? `${item.warningLine}%` : '-' }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">撤离线(%)</span>
+            <span class="value">{{ item?.withdrawalLine ? `${item.withdrawalLine}%` : '-' }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">持股状态</span>
+            <span class="value">{{ item?.stockStatus || '持有' }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">行业</span>
+            <span class="value">{{ item?.industry || '-' }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">股票来源</span>
+            <span class="value">{{ stockSourceLabel }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">备注</span>
+            <span class="value">{{ item?.remark || item?.note || '-' }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">网格交易</span>
+            <span class="value">{{ gridTradingLabel }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">交易策略</span>
+            <span class="value">{{ tradingStrategyLabel }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">股票锁定</span>
+            <span class="value">{{ item?.stockLock ?? '-' }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="label">金额锁定</span>
+            <span class="value">{{ item?.amountLock ? formatMoney(item.amountLock) : '-' }}</span>
+          </div>
+        </div>
+        <!-- 编辑模式 -->
         <BaseForm
+          v-else
           ref="formRef"
           :fields="editFields"
           :model="editForm"
@@ -78,9 +130,6 @@
           label-width="100px"
           size="small"
         />
-        <div style="margin-top: 12px;">
-          <el-button type="primary" @click="handleSaveEdit" :loading="editSaving">保存</el-button>
-        </div>
       </BaseCard>
 
       <!-- 轮次记录 -->
@@ -122,6 +171,9 @@
       </BaseCard>
     </div>
 
+    <!-- 股票评估：条件穿梭框 -->
+    <StockAssessment ref="assessmentRef" :stock-code="stockCode" :editable="isEditing" />
+
     <!-- 添加轮次记录弹窗 -->
     <AddRoundRecordDialog
       v-model="addDialogVisible"
@@ -142,12 +194,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { BaseCard, BaseForm, ConfirmDialog } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
+import { getCachedDictOptions } from '@/composables/useDataDict'
 import type { StockPoolItem, StockRoundRecord } from '@/types'
 import {
   getStockPoolByCode,
@@ -157,6 +210,7 @@ import {
   deleteRoundRecord,
 } from '@/api/stockPool'
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
+import { StockAssessment } from '@/components/stock'
 
 const route = useRoute()
 const router = useRouter()
@@ -165,6 +219,12 @@ const stockCode = route.params.stockCode as string
 const loading = ref(true)
 const item = ref<StockPoolItem | null>(null)
 const stockName = ref('')
+
+/** 编辑模式：false=查看模式（默认），true=编辑模式 */
+const isEditing = ref(false)
+
+/** 股票评估组件 ref */
+const assessmentRef = ref()
 
 /* ========== 加载数据 ========== */
 
@@ -209,6 +269,29 @@ const dangerLabel = computed(() => {
   return '安全'
 })
 
+/* ========== 查看模式字典标签 ========== */
+
+const stockSourceLabel = computed(() => {
+  if (!item.value?.stockSource) return '-'
+  const opts = getCachedDictOptions('stock_source')
+  const found = opts.find(o => o.value === item.value!.stockSource)
+  return found ? found.label : item.value!.stockSource
+})
+
+const gridTradingLabel = computed(() => {
+  if (!item.value?.gridTrading) return '-'
+  const opts = getCachedDictOptions('grid_trading')
+  const found = opts.find(o => o.value === item.value!.gridTrading)
+  return found ? found.label : item.value!.gridTrading
+})
+
+const tradingStrategyLabel = computed(() => {
+  if (!item.value?.tradingStrategy) return '-'
+  const opts = getCachedDictOptions('trading_strategy')
+  const found = opts.find(o => o.value === item.value!.tradingStrategy)
+  return found ? found.label : item.value!.tradingStrategy
+})
+
 /* ========== 编辑表单 ========== */
 
 const editForm = reactive({
@@ -218,6 +301,10 @@ const editForm = reactive({
   industry: '',
   stockSource: '',
   note: '',
+  gridTrading: '',
+  tradingStrategy: '',
+  stockLock: undefined as number | undefined,
+  amountLock: undefined as number | undefined,
 })
 const formRef = ref()
 
@@ -232,11 +319,18 @@ const editFields = [
       { label: '稳定', value: '稳定' },
       { label: '紧急', value: '紧急' },
       { label: '撤离', value: '撤离' },
+      { label: '欠缺', value: '欠缺' },
     ],
   },
   { prop: 'industry', label: '行业', type: 'input', placeholder: '所属行业' },
   { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源' },
-  { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息' },
+  { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息（上传后将自动生成锁检查备注）' },
+  // --- 交易策略 ---
+  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: 'grid_trading', placeholder: '选择网格交易策略' },
+  { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略' },
+  // --- 锁定设置（二选一） ---
+  { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量（与金额锁定二选一）' },
+  { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额（与股票锁定二选一）' },
 ]
 const editSaving = ref(false)
 
@@ -248,10 +342,28 @@ function syncEditForm(data: StockPoolItem) {
   editForm.stockStatus = data.stockStatus || '持有'
   editForm.industry = data.industry || ''
   editForm.stockSource = data.stockSource || ''
-  editForm.note = data.note || ''
+  // remark 优先（锁检查自动生成），无 remark 时回退到手动 note
+  editForm.note = data.remark || data.note || ''
+  editForm.gridTrading = data.gridTrading || ''
+  editForm.tradingStrategy = data.tradingStrategy || ''
+  editForm.stockLock = data.stockLock
+  editForm.amountLock = data.amountLock
 }
 
-async function handleSaveEdit() {
+/* 股票锁定与金额锁定互斥 */
+watch(() => editForm.stockLock, (val) => {
+  if (val && val > 0) {
+    editForm.amountLock = undefined
+  }
+})
+watch(() => editForm.amountLock, (val) => {
+  if (val && val > 0) {
+    editForm.stockLock = undefined
+  }
+})
+
+/** 统一保存：同时保存编辑信息和股票评估 */
+async function handleSaveAll() {
   editSaving.value = true
   try {
     await updateStockPool(item.value!.id, {
@@ -261,14 +373,34 @@ async function handleSaveEdit() {
       industry: editForm.industry || undefined,
       stockSource: editForm.stockSource || undefined,
       note: editForm.note || undefined,
+      gridTrading: editForm.gridTrading || undefined,
+      tradingStrategy: editForm.tradingStrategy || undefined,
+      stockLock: editForm.stockLock,
+      amountLock: editForm.amountLock,
     })
-    ElMessage.success('保存成功')
+    // 同时保存股票评估
+    if (assessmentRef.value?.saveAssessment) {
+      await assessmentRef.value.saveAssessment()
+    }
+    ElMessage.success('全部保存成功')
+    isEditing.value = false
     await loadData()
   } catch {
     ElMessage.error('保存失败')
   } finally {
     editSaving.value = false
   }
+}
+
+/** 进入编辑模式 */
+function enterEditMode() {
+  if (item.value) syncEditForm(item.value)
+  isEditing.value = true
+}
+
+/** 取消编辑，切回查看模式 */
+function cancelEdit() {
+  isEditing.value = false
 }
 
 /* ========== 轮次记录 ========== */
@@ -366,8 +498,9 @@ function goBack() {
 
 <style scoped>
 .stock-detail { padding: 16px; }
-.page-header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-.page-title { font-size: 20px; font-weight: 600; margin: 0; }
+.page-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.page-title { flex: 1; font-size: 20px; font-weight: 600; margin: 0; }
+.header-actions { display: flex; gap: 8px; }
 
 /* collapse 堆叠组：整个组带一个外边框 + 圆角 */
 .collapse-group {

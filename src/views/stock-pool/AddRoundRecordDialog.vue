@@ -48,16 +48,17 @@ const visible = computed({
   set: (val) => emit('update:modelValue', val),
 })
 
-const form = ref({
-  roundNumber: 0,
-  reason: '',
-  note: '',
-})
+function getDefaultForm() {
+  const maxRound = props.roundOptions.length > 0 ? Math.max(...props.roundOptions) : 0
+  return { roundNumber: maxRound, reason: '', note: '' }
+}
+
+const form = ref(getDefaultForm())
 const saving = ref(false)
 
 /** 关闭弹窗时重置表单 */
 function handleClosed() {
-  form.value = { roundNumber: 0, reason: '', note: '' }
+  form.value = getDefaultForm()
 }
 
 /** 确定添加 */

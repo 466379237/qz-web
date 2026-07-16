@@ -69,6 +69,7 @@
       :fields="formFields"
       :model="form"
       :rules="formRules"
+      columns="1"
       :submitting="saving"
       label-width="100px"
       @confirm="handleSave"
@@ -131,7 +132,7 @@ const formRules = {
   dictLabel: [{ required: true, message: '字典标签不能为空', trigger: 'blur' }],
   dictValue: [
     { required: true, message: '字典值不能为空', trigger: 'blur' },
-    { pattern: /^[a-zA-Z0-9]+$/, message: '字典值只能包含英文和数字', trigger: 'blur' },
+    { pattern: /^[a-zA-Z0-9_]+$/, message: '字典值只能包含英文、数字和下划线', trigger: 'blur' },
   ],
 }
 

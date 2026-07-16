@@ -18,6 +18,7 @@
         :model="model"
         :rules="rules"
         :label-width="labelWidth"
+        :columns="columns"
         :size="size"
       >
         <!-- 透传字段插槽 -->
@@ -79,6 +80,8 @@ const props = withDefaults(defineProps<{
   labelWidth?: string
   size?: 'small' | 'default' | 'large'
   submitText?: string
+  /** 每行列数，默认 4（透传给 BaseForm） */
+  columns?: number
 }>(), {
   width: '500px',
   labelWidth: '100px',

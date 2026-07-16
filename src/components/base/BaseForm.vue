@@ -29,7 +29,7 @@
                 v-if="field.type === 'input'"
                 v-model="model[field.prop]"
                 :placeholder="field.placeholder"
-                :style="field.width ? { width: field.width } : {}"
+                :style="field.width ? { width: field.width } : { width: '100%' }"
                 :disabled="field.disabled"
               />
               <!-- select - 数据字典选项 -->
