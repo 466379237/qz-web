@@ -17,162 +17,199 @@
       </div>
     </div>
 
-    <div v-loading="loading" class="collapse-group">
-      <!-- 股票信息 -->
-      <BaseCard title="股票信息" body-padding="20px" class="collapse-group__item">
-        <div class="detail-grid">
-          <div class="detail-item">
-            <span class="label">证券代码</span>
-            <span class="value">{{ item?.stockCode || '-' }}</span>
+    <div v-loading="loading">
+      <!-- 合并的主面板 -->
+      <div class="main-panel">
+        <!-- 股票信息 -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('info')">
+            <span class="section-title">股票信息</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.info" /><ArrowDown v-else /></el-icon>
+            </el-button>
           </div>
-          <div class="detail-item">
-            <span class="label">证券名称</span>
-            <span class="value">{{ item?.stockName || '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">本轮次数</span>
-            <span class="value">{{ (item?.version ?? 0) + 1 }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">持仓数量</span>
-            <span class="value">{{ item?.quantity ?? '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">成本价</span>
-            <span class="value">{{ formatMoney(item?.costPrice) }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">最新价</span>
-            <span class="value">{{ formatMoney(item?.latestPrice) }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">市值</span>
-            <span class="value">{{ formatMoney(item?.marketValue) }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">盈亏</span>
-            <span class="value" :class="pnlClass">
-              {{ formatMoney(item?.unrealizedPnl) }}
-              <span v-if="item?.pnlRatio != null">({{ formatPercent(item.pnlRatio) }})</span>
-            </span>
-          </div>
-          <div class="detail-item">
-            <span class="label">最高盈利</span>
-            <span class="value">{{ formatMoney(item?.highestProfit) }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">最高价</span>
-            <span class="value">{{ formatMoney(item?.highestPrice) }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">当前跌落</span>
-            <span class="value down">{{ item?.currentDrawdown != null ? `${item.currentDrawdown}%` : '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">危险等级</span>
-            <el-tag :type="dangerTagType" size="small">{{ dangerLabel }}</el-tag>
-          </div>
-        </div>
-      </BaseCard>
-
-      <!-- 编辑信息 -->
-      <BaseCard title="编辑信息" body-padding="20px" class="collapse-group__item">
-        <!-- 查看模式 -->
-        <div v-if="!isEditing" class="detail-grid">
-          <div class="detail-item">
-            <span class="label">警戒线(%)</span>
-            <span class="value">{{ item?.warningLine ? `${item.warningLine}%` : '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">撤离线(%)</span>
-            <span class="value">{{ item?.withdrawalLine ? `${item.withdrawalLine}%` : '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">持股状态</span>
-            <span class="value">{{ item?.stockStatus || '持有' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">行业</span>
-            <span class="value">{{ item?.industry || '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">股票来源</span>
-            <span class="value">{{ stockSourceLabel }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">备注</span>
-            <span class="value">{{ item?.remark || item?.note || '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">网格交易</span>
-            <span class="value">{{ gridTradingLabel }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">交易策略</span>
-            <span class="value">{{ tradingStrategyLabel }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">股票锁定</span>
-            <span class="value">{{ item?.stockLock ?? '-' }}</span>
-          </div>
-          <div class="detail-item">
-            <span class="label">金额锁定</span>
-            <span class="value">{{ item?.amountLock ? formatMoney(item.amountLock) : '-' }}</span>
+          <div v-show="expandedSections.info" class="section-content">
+            <div class="detail-grid">
+              <div class="detail-item">
+                <span class="label">证券代码</span>
+                <span class="value">{{ item?.stockCode || '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">证券名称</span>
+                <span class="value">{{ item?.stockName || '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">本轮次数</span>
+                <span class="value">{{ (item?.version ?? 0) + 1 }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">持仓数量</span>
+                <span class="value">{{ item?.quantity ?? '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">成本价</span>
+                <span class="value">{{ formatMoney(item?.costPrice) }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">最新价</span>
+                <span class="value">{{ formatMoney(item?.latestPrice) }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">市值</span>
+                <span class="value">{{ formatMoney(item?.marketValue) }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">盈亏</span>
+                <span class="value" :class="pnlClass">
+                  {{ formatMoney(item?.unrealizedPnl) }}
+                  <span v-if="item?.pnlRatio != null">({{ formatPercent(item.pnlRatio) }})</span>
+                </span>
+              </div>
+              <div class="detail-item">
+                <span class="label">最高盈利</span>
+                <span class="value">{{ formatMoney(item?.highestProfit) }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">最高价</span>
+                <span class="value">{{ formatMoney(item?.highestPrice) }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">当前跌落</span>
+                <span class="value down">{{ item?.currentDrawdown != null ? `${item.currentDrawdown}%` : '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">危险等级</span>
+                <el-tag :type="dangerTagType" size="small">{{ dangerLabel }}</el-tag>
+              </div>
+            </div>
           </div>
         </div>
-        <!-- 编辑模式 -->
-        <BaseForm
-          v-else
-          ref="formRef"
-          :fields="editFields"
-          :model="editForm"
-          :rules="editRules"
-          label-width="100px"
-          size="small"
-        />
-      </BaseCard>
 
-      <!-- 轮次记录 -->
-      <BaseCard title="轮次记录" body-padding="20px" class="collapse-group__item">
-        <template #header>
-          <el-button size="small" type="primary" @click="addDialogVisible = true">+ 添加记录</el-button>
-        </template>
-        <el-table :data="roundRecords" stripe size="small" style="width: 100%; margin-bottom: 16px;" max-height="300">
-          <el-table-column prop="roundNumber" label="轮次" width="80" align="center">
-            <template #default="{ row }">
-              第{{ row.roundNumber }}轮
-            </template>
-          </el-table-column>
-          <el-table-column prop="reason" label="原因" min-width="160">
-            <template #default="{ row }">
-              <span v-if="!editingRecord || editingRecord.id !== row.id">{{ row.reason || '-' }}</span>
-              <el-input v-else v-model="editRoundForm.reason" size="small" placeholder="输入原因" />
-            </template>
-          </el-table-column>
-          <el-table-column prop="note" label="备注" min-width="160">
-            <template #default="{ row }">
-              <span v-if="!editingRecord || editingRecord.id !== row.id">{{ row.note || '-' }}</span>
-              <el-input v-else v-model="editRoundForm.note" size="small" placeholder="输入备注" />
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="140" align="center">
-            <template #default="{ row }">
-              <template v-if="editingRecord?.id !== row.id">
-                <el-button size="small" type="primary" link @click="startEditRound(row)">编辑</el-button>
-                <el-button size="small" type="danger" link @click="handleDeleteRound(row)">删除</el-button>
-              </template>
-              <template v-else>
-                <el-button size="small" type="primary" link @click="confirmEditRound" :loading="roundSaving">保存</el-button>
-                <el-button size="small" link @click="cancelEditRound">取消</el-button>
-              </template>
-            </template>
-          </el-table-column>
-        </el-table>
-      </BaseCard>
+        <!-- 编辑信息 -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('edit')">
+            <span class="section-title">编辑信息</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.edit" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.edit" class="section-content">
+            <!-- 查看模式 -->
+            <div v-if="!isEditing" class="detail-grid">
+              <div class="detail-item">
+                <span class="label">警戒线(%)</span>
+                <span class="value">{{ item?.warningLine ? `${item.warningLine}%` : '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">撤离线(%)</span>
+                <span class="value">{{ item?.withdrawalLine ? `${item.withdrawalLine}%` : '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">持股状态</span>
+                <span class="value">{{ item?.stockStatus || '持有' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">行业</span>
+                <span class="value">{{ item?.industry || '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">股票来源</span>
+                <span class="value">{{ stockSourceLabel }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">备注</span>
+                <span class="value">{{ item?.remark || item?.note || '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">网格交易</span>
+                <span class="value">{{ gridTradingLabel }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">交易策略</span>
+                <span class="value">{{ tradingStrategyLabel }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">股票锁定</span>
+                <span class="value">{{ item?.stockLock ?? '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">金额锁定</span>
+                <span class="value">{{ item?.amountLock ? formatMoney(item.amountLock) : '-' }}</span>
+              </div>
+            </div>
+            <!-- 编辑模式 -->
+            <BaseForm
+              v-else
+              ref="formRef"
+              :fields="editFields"
+              :model="editForm"
+              :rules="editRules"
+              label-width="100px"
+              size="small"
+            />
+          </div>
+        </div>
+
+        <!-- 轮次记录 -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('round')">
+            <span class="section-title">轮次记录</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.round" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.round" class="section-content">
+            <div style="margin-bottom: 16px;">
+              <el-button size="small" type="primary" @click="addDialogVisible = true">+ 添加记录</el-button>
+            </div>
+            <el-table :data="roundRecords" stripe size="small" style="width: 100%; margin-bottom: 16px;" max-height="300">
+              <el-table-column prop="roundNumber" label="轮次" width="80" align="center">
+                <template #default="{ row }">
+                  第{{ row.roundNumber }}轮
+                </template>
+              </el-table-column>
+              <el-table-column prop="reason" label="原因" min-width="160">
+                <template #default="{ row }">
+                  <span v-if="!editingRecord || editingRecord.id !== row.id">{{ row.reason || '-' }}</span>
+                  <el-input v-else v-model="editRoundForm.reason" size="small" placeholder="输入原因" />
+                </template>
+              </el-table-column>
+              <el-table-column prop="note" label="备注" min-width="160">
+                <template #default="{ row }">
+                  <span v-if="!editingRecord || editingRecord.id !== row.id">{{ row.note || '-' }}</span>
+                  <el-input v-else v-model="editRoundForm.note" size="small" placeholder="输入备注" />
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="140" align="center">
+                <template #default="{ row }">
+                  <template v-if="editingRecord?.id !== row.id">
+                    <el-button size="small" type="primary" link @click="startEditRound(row)">编辑</el-button>
+                    <el-button size="small" type="danger" link @click="handleDeleteRound(row)">删除</el-button>
+                  </template>
+                  <template v-else>
+                    <el-button size="small" type="primary" link @click="confirmEditRound" :loading="roundSaving">保存</el-button>
+                    <el-button size="small" link @click="cancelEditRound">取消</el-button>
+                  </template>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </div>
+
+        <!-- 股票评估：条件穿梭框 -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('assessment')">
+            <span class="section-title">股票评估</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.assessment" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.assessment" class="section-content">
+            <StockAssessment ref="assessmentRef" :stock-code="stockCode" :editable="isEditing" />
+          </div>
+        </div>
+      </div>
     </div>
-
-    <!-- 股票评估：条件穿梭框 -->
-    <StockAssessment ref="assessmentRef" :stock-code="stockCode" :editable="isEditing" />
 
     <!-- 添加轮次记录弹窗 -->
     <AddRoundRecordDialog
@@ -197,7 +234,7 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { BaseCard, BaseForm, ConfirmDialog } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { getCachedDictOptions } from '@/composables/useDataDict'
@@ -214,7 +251,7 @@ import { StockAssessment } from '@/components/stock'
 
 const route = useRoute()
 const router = useRouter()
-const stockCode = route.params.stockCode as string
+const stockCode = route.query.stockCode as string
 
 const loading = ref(true)
 const item = ref<StockPoolItem | null>(null)
@@ -222,6 +259,19 @@ const stockName = ref('')
 
 /** 编辑模式：false=查看模式（默认），true=编辑模式 */
 const isEditing = ref(false)
+
+/** 各模块展开/收起状态 */
+const expandedSections = ref({
+  info: true,
+  edit: true,
+  round: true,
+  assessment: true,
+})
+
+/** 切换模块展开/收起 */
+function toggleSection(section: keyof typeof expandedSections.value) {
+  expandedSections.value[section] = !expandedSections.value[section]
+}
 
 /** 股票评估组件 ref */
 const assessmentRef = ref()
@@ -480,6 +530,7 @@ async function handleDeleteRoundConfirm() {
   try {
     await deleteRoundRecord(deleteTarget.value.id)
     ElMessage.success('已删除')
+    deleteDialogVisible.value = false
     const res = await getRoundRecords(stockCode)
     roundRecords.value = res.data || []
   } catch (err: any) {
@@ -497,33 +548,129 @@ function goBack() {
 </script>
 
 <style scoped>
-.stock-detail { padding: 16px; }
-.page-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-title { flex: 1; font-size: 20px; font-weight: 600; margin: 0; }
+.stock-detail { padding: 20px; }
+
+/* 页面头部优化 */
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid var(--el-border-color-lighter);
+}
+
+.page-title {
+  font-size: 24px;
+  font-weight: 700;
+  margin: 0;
+  flex: 1;
+  color: var(--el-text-color-primary);
+}
+
 .header-actions { display: flex; gap: 8px; }
 
-/* collapse 堆叠组：整个组带一个外边框 + 圆角 */
-.collapse-group {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-card);
-}
-/* 每个 BaseCard 去掉自身的 el-card 边框和圆角 */
-.collapse-group__item { margin-bottom: 0; }
-.collapse-group__item:deep(.el-card) {
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-/* 相邻项之间用 border-top 做分割线 */
-.collapse-group__item + .collapse-group__item {
-  border-top: 1px solid var(--border);
+/* 合并的主面板 */
+.main-panel {
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
-.detail-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.detail-item { display: flex; flex-direction: column; gap: 4px; }
-.detail-item .label { font-size: 13px; color: var(--text-secondary); }
-.detail-item .value { font-size: 15px; font-weight: 500; }
-.up { color: var(--danger); }
-.down { color: var(--success); }
+/* 面板分区 */
+.panel-section {
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.panel-section:last-child {
+  border-bottom: none;
+}
+
+/* 分区头部 */
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: #fff;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.section-header:hover {
+  background: #fafafa;
+}
+
+.section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+/* 分区内容 */
+.section-content {
+  padding: 20px;
+}
+
+/* 详情网格：自适应布局 */
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+/* 详情项样式优化 */
+.detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
+  transition: background 0.2s ease;
+}
+
+.detail-item:hover {
+  background: var(--el-fill-color);
+}
+
+.detail-item .label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-weight: 500;
+}
+
+.detail-item .value {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+/* 涨跌颜色 */
+.up {
+  color: #f56c6c;
+  font-weight: 600;
+}
+
+.down {
+  color: #67c23a;
+  font-weight: 600;
+}
+
+/* 表格样式优化 */
+:deep(.el-table) {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+:deep(.el-table th) {
+  background: var(--el-fill-color-light);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+:deep(.el-table td) {
+  font-size: 13px;
+}
 </style>

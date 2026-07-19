@@ -122,6 +122,12 @@
       <template #col-withdrawalLine="{ row }">
         {{ row.withdrawalLine != null ? row.withdrawalLine + '%' : '-' }}
       </template>
+      <!-- 回跌率列：始终以负数显示（回跌即亏损） -->
+      <template #col-currentDrawdown="{ row }">
+        <span :class="(row.currentDrawdown || 0) !== 0 ? 'down' : ''">
+          {{ row.currentDrawdown != null ? -Math.abs(row.currentDrawdown) + '%' : '-' }}
+        </span>
+      </template>
       <!-- 股票来源列：双击编辑 -->
       <template #col-stockSource="{ row }">
         <span
@@ -184,6 +190,14 @@
           placeholder="选择日期"
           value-format="YYYY-MM-DD"
           style="width: 200px;"
+        />
+      </div>
+      <div style="margin-bottom: 12px;">
+        <span style="display: inline-block; width: 80px; font-size: 14px;">标题：</span>
+        <el-input
+          v-model="uploadTitle"
+          placeholder="可选，输入批次标题"
+          style="width: 400px;"
         />
       </div>
       <el-input
@@ -252,6 +266,7 @@ const emit = defineEmits<{
 
 const uploading = ref(false)
 const uploadDialogVisible = ref(false)
+const uploadTitle = ref('')
 const uploadContent = ref('')
 const snapshotDate = ref(dayjs().format('YYYY-MM-DD'))
 
@@ -436,6 +451,7 @@ const filteredHoldings = computed(() => {
 /* 上传快照弹窗 */
 function showUploadDialog() {
   uploadContent.value = ''
+  uploadTitle.value = ''
   snapshotDate.value = dayjs().format('YYYY-MM-DD')
   uploadDialogVisible.value = true
 }
@@ -447,7 +463,7 @@ async function handleUpload() {
   }
   uploading.value = true
   try {
-    const res = await uploadSnapshot(uploadContent.value, snapshotDate.value)
+    const res = await uploadSnapshot(uploadContent.value, snapshotDate.value, uploadTitle.value || undefined)
     ElMessage.success(res.data.message)
     uploadDialogVisible.value = false
     emit('refresh')
@@ -549,6 +565,7 @@ const columns: ColumnConfig[] = [
   { prop: 'stockSource', label: '股票来源', width: 90 },
   { prop: 'warningLine', label: '警戒线', width: 80, align: 'right' },
   { prop: 'withdrawalLine', label: '撤离线', width: 80, align: 'right' },
+  { prop: 'currentDrawdown', label: '回跌率', width: 100, align: 'right' },
   { prop: 'dangerLevel', label: '危险', width: 70 },
 ]
 </script>

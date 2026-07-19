@@ -1,19 +1,19 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getWeeklyPlans, createWeeklyPlan as createPlanApi, updatePlanStatus as updateStatusApi } from '@/api/weeklyPlan'
-import type { WeeklyPlan, WeeklyPlanDto, PaginatedData } from '@/types'
+import { getWeeklyPlans, createWeeklyPlan as createPlanApi, updatePlanStatus as updateStatusApi, reviewWeeklyPlan as reviewPlanApi, deleteWeeklyPlan as deletePlanApi, updateWeeklyPlan as updatePlanApi } from '@/api/weeklyPlan'
+import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, PaginatedData } from '@/types'
 
 export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
   const plans = ref<WeeklyPlan[]>([])
   const total = ref(0)
   const page = ref(1)
-  const pageSize = ref(20)
+  const pageSize = ref(100)
   const now = new Date()
   const currentMonth = ref({ planYear: now.getFullYear(), planMonth: now.getMonth() + 1 })
   const statusFilter = ref<string>('')
   const loading = ref(false)
 
-  const stats = ref({ total: 0, pending: 0, executed: 0, cancelled: 0 })
+  const stats = ref({ total: 0, pending: 0, executed: 0, cancelled: 0, skipped: 0, reviewed: 0 })
 
   async function fetchPlans() {
     loading.value = true
@@ -26,9 +26,9 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
       }
       if (statusFilter.value) params.status = statusFilter.value
       const res = await getWeeklyPlans(params)
-      plans.value = res.data.list
-      total.value = res.data.total
-      page.value = res.data.page
+      plans.value = res.data?.list ?? []
+      total.value = res.data?.total ?? 0
+      page.value = res.data?.page ?? 1
       updateStats()
     } finally {
       loading.value = false
@@ -40,8 +40,23 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     await fetchPlans()
   }
 
+  async function updatePlan(id: number, dto: Partial<WeeklyPlanDto>) {
+    await updatePlanApi(id, dto)
+    await fetchPlans()
+  }
+
+  async function deletePlan(id: number) {
+    await deletePlanApi(id)
+    await fetchPlans()
+  }
+
   async function updatePlanStatus(id: number, status: string, tradeId?: number) {
     await updateStatusApi(id, status, tradeId)
+    await fetchPlans()
+  }
+
+  async function reviewPlan(id: number, dto: ReviewPlanDto) {
+    await reviewPlanApi(id, dto)
     await fetchPlans()
   }
 
@@ -51,6 +66,8 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
       pending: plans.value.filter(p => p.status === 'PENDING').length,
       executed: plans.value.filter(p => p.status === 'EXECUTED').length,
       cancelled: plans.value.filter(p => p.status === 'CANCELLED').length,
+      skipped: plans.value.filter(p => p.status === 'SKIPPED').length,
+      reviewed: plans.value.filter(p => p.status === 'REVIEWED').length,
     }
   }
 
@@ -58,5 +75,14 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     currentMonth.value = { planYear: year, planMonth: month }
   }
 
-  return { plans, total, page, pageSize, currentMonth, statusFilter, loading, stats, fetchPlans, createPlan, updatePlanStatus, setMonth }
+  /** 根据日期获取计划列表 */
+  function getPlansByDate(dateStr: string) {
+    return plans.value.filter(p => p.planDate === dateStr)
+  }
+
+  return {
+    plans, total, page, pageSize, currentMonth, statusFilter, loading, stats,
+    fetchPlans, createPlan, updatePlan, deletePlan, updatePlanStatus, reviewPlan,
+    setMonth, getPlansByDate, updateStats
+  }
 })

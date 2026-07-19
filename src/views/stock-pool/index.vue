@@ -329,7 +329,7 @@ async function handleCreateConfirm() {
 
 /** 详情跳转 */
 function handleDetail(row: StockPoolItem) {
-  router.push({ name: 'StockPoolDetail', params: { stockCode: row.stockCode } })
+  router.push({ name: 'StockPoolDetail', query: { stockCode: row.stockCode } })
 }
 
 /** 删除 */
@@ -348,6 +348,7 @@ async function handleDeleteConfirm() {
   try {
     await store.deleteItem(deleteTarget.value.id)
     ElMessage.success('已删除')
+    deleteDialogVisible.value = false
   } catch (err: any) {
     if (err?.message) {
       ElMessage.error(err.message || '删除失败')

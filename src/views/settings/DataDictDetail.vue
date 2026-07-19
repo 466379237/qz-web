@@ -102,7 +102,7 @@ interface DataDictItem {
 
 const route = useRoute()
 const router = useRouter()
-const dictKey = ref(decodeURIComponent(route.params.dictKey as string))
+const dictKey = ref(decodeURIComponent(route.query.dictKey as string))
 
 /** 从 query 参数获取 dictName */
 const queryDictName = route.query.dictName as string | undefined
@@ -284,7 +284,7 @@ watch(filteredList, (list) => {
 }, { immediate: true })
 
 /** 监听路由参数变化重新加载数据 */
-watch(() => route.params.dictKey, (newVal) => {
+watch(() => route.query.dictKey, (newVal) => {
   if (newVal) {
     dictKey.value = decodeURIComponent(newVal as string)
     loadData()

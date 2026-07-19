@@ -3,21 +3,21 @@
  * 基于 el-calendar 封装，支持 v-model 双向绑定日期
  * 支持 dateBadges 属性传递日期角标数据
  * 支持 events 属性按优先级显示事件，带颜色和悬浮提示
+ * 支持 plans 属性显示股票计划，支持状态标签和操作提示
  * 支持 #date-cell 插槽自定义日期单元格内容
- * 双击日期触发 dblclick-date 事件
+ * 双击日期触发 dblclick-date 事件，单击触发 click-date 事件
 -->
 <template>
   <el-card shadow="never" style="margin-bottom: 16px;">
     <el-calendar v-model="currentDate">
       <template #date-cell="{ data }">
-        <!-- 优先使用外部插槽 -->
         <slot name="date-cell" :data="data">
-          <!-- 默认渲染：日期数字 + 事件预览 + 角标 -->
           <div
             class="calendar-cell"
+            :class="{ 'calendar-cell--has-plans': datePlans[data.day]?.length }"
+            @click.stop="handleClick(data.day)"
             @dblclick.stop="handleDblclick(data.day)"
           >
-            <!-- 交割日/节假日标签：交割日优先，日期上、文字下 -->
             <template v-if="deliveryMap?.has(data.day)">
               <span class="date-num date-num--delivery">{{ data.day.split('-')[2] }}</span>
               <span class="date-label date-label--delivery">{{ deliveryMap.get(data.day) }}</span>
@@ -29,27 +29,55 @@
             <template v-else>
               <span class="date-num">{{ data.day.split('-')[2] }}</span>
             </template>
-            <!-- 事件列表（按优先级排序，最多显示2条） -->
-            <div v-if="dateEvents[data.day]?.length" class="event-list">
+
+            <div v-if="datePlans[data.day]?.length" class="plan-list">
               <el-tooltip
+                v-for="plan in visiblePlans(data.day)"
+                :key="plan.id"
                 placement="right"
                 :show-after="300"
-                :content="tooltipContent(data.day)"
               >
-                <template v-for="evt in visibleEvents(data.day)" :key="evt.id">
-                  <div
-                    class="event-item"
-                    :style="{ color: evt.color || 'inherit' }"
-                  >
-                    {{ evt.title }}
+                <template #content>
+                  <div class="plan-tooltip">
+                    <div><strong>{{ plan.stockName }}</strong> ({{ plan.stockCode }})</div>
+                    <div>{{ actionLabel(plan.action) }}{{ plan.targetPrice ? ' @ ¥' + plan.targetPrice.toFixed(3) : '' }}</div>
+                    <div>状态：{{ statusLabel(plan.status) }}</div>
+                    <div v-if="plan.note">备注：{{ plan.note }}</div>
                   </div>
                 </template>
+                <div
+                  class="plan-item"
+                  :class="[
+                    `plan-item--${plan.action.toLowerCase()}`,
+                    `plan-item--${plan.status.toLowerCase()}`
+                  ]"
+                >
+                  <span class="plan-action">{{ actionShort(plan.action) }}</span>
+                  <span class="plan-stock">{{ plan.stockName }}</span>
+                </div>
               </el-tooltip>
-              <div v-if="dateEvents[data.day]?.length > MAX_VISIBLE_EVENTS" class="event-more">
-                +{{ dateEvents[data.day].length - MAX_VISIBLE_EVENTS }} 更多
+              <div v-if="datePlans[data.day]?.length > MAX_VISIBLE_PLANS" class="plan-more">
+                +{{ datePlans[data.day].length - MAX_VISIBLE_PLANS }}
               </div>
             </div>
-            <!-- 角标 -->
+
+            <div v-if="dateEvents[data.day]?.length" class="event-list">
+              <el-tooltip
+                v-for="evt in visibleEvents(data.day)"
+                :key="evt.id"
+                placement="right"
+                :show-after="300"
+                :content="evt.title"
+              >
+                <div
+                  class="event-item"
+                  :style="{ color: evt.color || 'inherit' }"
+                >
+                  {{ evt.title }}
+                </div>
+              </el-tooltip>
+            </div>
+
             <span v-if="dateBadges[data.day]" class="plan-badge">
               {{ dateBadges[data.day] }}
             </span>
@@ -61,73 +89,92 @@
 </template>
 
 <script setup lang="ts">
-/**
- * CalendarPanel 公共日历组件
- * @prop modelValue - v-model 绑定值，当前选中日期
- * @prop dateBadges - 日期角标映射，如 { "2026-07-15": 3 }
- * @prop events - 日期 → 事件列表映射
- * @slot date-cell - 完全自定义日期单元格，作用域 { data: { day: string, date: Date } }
- * @emit update:modelValue - 日期变化
- * @emit dblclick-date - 双击日期 (dateStr: string)
- */
 import { computed } from 'vue'
-import type { CalendarEvent } from '@/types'
+import type { CalendarEvent, WeeklyPlan } from '@/types'
 
 const MAX_VISIBLE_EVENTS = 2
+const MAX_VISIBLE_PLANS = 2
 
 const props = withDefaults(defineProps<{
   modelValue: Date
   dateBadges?: Record<string, number>
   events?: Record<string, CalendarEvent[]>
-  /** 交割日 Map：key=YYYY-MM-DD, value=交割类型名称 */
+  plans?: Record<string, WeeklyPlan[]>
   deliveryMap?: Map<string, string>
-  /** 法定节假日 Map：key=YYYY-MM-DD, value=节假日名称 */
   holidayMap?: Map<string, string>
 }>(), {
   dateBadges: () => ({}),
   events: () => ({}),
+  plans: () => ({}),
 })
 
 const emit = defineEmits<{
   'update:modelValue': [date: Date]
+  'click-date': [dateStr: string]
   'dblclick-date': [dateStr: string]
 }>()
 
-// 双向绑定：el-calendar 的 v-model 与外部同步
 const currentDate = computed({
   get: () => props.modelValue,
   set: (val: Date) => emit('update:modelValue', val),
 })
 
-/** 获取日期的事件列表 */
 const dateEvents = computed(() => props.events)
+const datePlans = computed(() => props.plans)
 
-/** 获取某日期的可见事件（前 N 条） */
 function visibleEvents(dateStr: string): CalendarEvent[] {
   const list = dateEvents.value[dateStr]
   if (!list) return []
   return list.slice(0, MAX_VISIBLE_EVENTS)
 }
 
-/** 生成 tooltip 内容：显示该日期的所有事件 */
-function tooltipContent(dateStr: string): string {
-  const list = dateEvents.value[dateStr]
-  if (!list || list.length === 0) return ''
-  return list.map((evt: CalendarEvent) => {
-    const priorityLabel = evt.priority === 1 ? '高' : evt.priority === 2 ? '中' : '低'
-    const statusLabel = evt.status === 'todo' ? '待办' : evt.status === 'done' ? '已完成' : '已取消'
-    return `[${priorityLabel}] ${evt.title}${evt.content ? ': ' + evt.content : ''} (${statusLabel})`
-  }).join('\n')
+function visiblePlans(dateStr: string): WeeklyPlan[] {
+  const list = datePlans.value[dateStr]
+  if (!list) return []
+  return list.slice(0, MAX_VISIBLE_PLANS)
 }
 
-/** 双击日期处理 */
+function actionLabel(action: string) {
+  const map: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '关注' }
+  return map[action] || action
+}
+
+function actionShort(action: string) {
+  const map: Record<string, string> = { BUY: '买', SELL: '卖', WATCH: '看' }
+  return map[action] || action
+}
+
+function statusLabel(status: string) {
+  const map: Record<string, string> = {
+    PENDING: '待执行',
+    EXECUTED: '已执行',
+    CANCELLED: '已取消',
+    SKIPPED: '已跳过',
+    REVIEWED: '已复盘',
+  }
+  return map[status] || status
+}
+
+let clickTimer: ReturnType<typeof setTimeout> | null = null
+
+function handleClick(dateStr: string) {
+  if (clickTimer) clearTimeout(clickTimer)
+  clickTimer = setTimeout(() => {
+    emit('click-date', dateStr)
+    clickTimer = null
+  }, 200)
+}
+
 function handleDblclick(dateStr: string) {
+  if (clickTimer) {
+    clearTimeout(clickTimer)
+    clickTimer = null
+  }
   emit('dblclick-date', dateStr)
 }
 </script>
 
 <style scoped>
-/* 日历单元格样式 */
 .calendar-cell {
   position: relative;
   height: 100%;
@@ -137,8 +184,15 @@ function handleDblclick(dateStr: string) {
   justify-content: flex-start;
   padding-top: 4px;
   cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.2s;
 }
-/* 日期数字 */
+.calendar-cell:hover {
+  background: var(--bg-color-light);
+}
+.calendar-cell--has-plans {
+  background: var(--info-light);
+}
 .date-num {
   font-size: 14px;
   font-weight: 500;
@@ -151,7 +205,6 @@ function handleDblclick(dateStr: string) {
   color: var(--warning);
   font-weight: 700;
 }
-/* 交割日/节假日名称标签 */
 .date-label {
   font-size: 10px;
   line-height: 1.3;
@@ -179,10 +232,63 @@ function handleDblclick(dateStr: string) {
   min-width: 16px;
   text-align: center;
 }
-/* 事件列表 */
+.plan-list {
+  width: 100%;
+  padding: 2px 2px;
+  box-sizing: border-box;
+}
+.plan-item {
+  display: flex;
+  align-items: center;
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 1px 4px;
+  border-radius: 3px;
+  margin-bottom: 1px;
+  overflow: hidden;
+}
+.plan-action {
+  font-weight: 600;
+  margin-right: 3px;
+  flex-shrink: 0;
+}
+.plan-stock {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-item--buy {
+  background: rgba(245, 108, 108, 0.1);
+  color: var(--danger);
+}
+.plan-item--sell {
+  background: rgba(103, 194, 58, 0.1);
+  color: var(--success);
+}
+.plan-item--watch {
+  background: rgba(64, 158, 255, 0.1);
+  color: var(--info);
+}
+.plan-item--executed {
+  opacity: 0.7;
+}
+.plan-item--cancelled,
+.plan-item--skipped {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.plan-item--reviewed {
+  opacity: 0.8;
+}
+.plan-more {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  line-height: 1.4;
+  text-align: center;
+}
 .event-list {
   width: 100%;
-  padding: 2px 4px;
+  padding: 0 4px;
   box-sizing: border-box;
 }
 .event-item {
@@ -193,9 +299,8 @@ function handleDblclick(dateStr: string) {
   white-space: nowrap;
   max-width: 100%;
 }
-.event-more {
-  font-size: 10px;
-  color: var(--text-tertiary);
-  line-height: 1.4;
+.plan-tooltip {
+  font-size: 12px;
+  line-height: 1.6;
 }
 </style>

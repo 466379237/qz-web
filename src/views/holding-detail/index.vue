@@ -15,110 +15,146 @@
     </div>
 
     <div v-loading="loading">
-
-         <!-- 当前状况：关键指标 -->
-      <BaseCard title="当前状况" body-padding="20px" class="info-card">
-        <div class="stats-grid">
-          <StatCard
-            title="股票评估"
-            :value="detail?.holdingStatus || '持有'"
-            :change="statusTagLabel(detail?.dangerLevel)"
-            :change-type="detail?.dangerLevel === 'danger' ? 'down' : detail?.dangerLevel === 'warning' ? 'down' : 'up'"
-            :loading="loading"
-          />
-          <StatCard
-            title="当前盈利"
-            :value="formatMoney(detail?.unrealizedPnl || 0)"
-            :change="formatPercent(detail?.pnlRatio || 0)"
-            :change-type="(detail?.unrealizedPnl || 0) >= 0 ? 'up' : 'down'"
-            :loading="loading"
-          />
-          <StatCard
-            title="最高盈利"
-            :value="formatMoney(detail?.highestProfit || 0)"
-            change="本轮最高"
-            :loading="loading"
-          />
-          <StatCard
-            title="当前跌落"
-            :value="formatPercent(-(detail?.currentDrawdown || 0))"
-            change="从最高点"
-            change-type="down"
-            :loading="loading"
-          />
-          <StatCard
-            title="轮回次数"
-            :value="`第 ${detail?.currentRound?.roundNumber || '-'} 轮 / 共 ${detail?.roundCount || '-'} 轮`"
-            change="总轮回次数"
-            :loading="loading"
-          />
-        </div>
-      </BaseCard>
-
-      <!-- 持仓基础信息 -->
-      <BaseCard title="持仓信息" body-padding="20px" class="info-card">
-        <div class="info-grid">
-          <div class="info-item">
-            <span class="label">持仓数量</span>
-            <span class="value">{{ detail?.holdingQuantity || 0 }} 股</span>
+      <!-- 合并的主面板 -->
+      <div class="main-panel">
+        <!-- 当前状况：关键指标 -->
+        <div class="panel-section">
+          <div class="section-header">
+            <span class="section-title">当前状况</span>
+            <el-button link type="primary" @click="toggleSection('status')">
+              <el-icon><ArrowUp v-if="expandedSections.status" /><ArrowDown v-else /></el-icon>
+            </el-button>
           </div>
-          <div class="info-item">
-            <span class="label">成本价</span>
-            <span class="value">{{ formatMoney(detail?.avgCostPrice || 0) }}</span>
-          </div>
-          <div class="info-item">
-            <span class="label">现价</span>
-            <span class="value">{{ formatMoney(detail?.latestPrice || 0) }}</span>
-          </div>
-          <div class="info-item">
-            <span class="label">市值</span>
-            <span class="value">{{ formatMoney(detail?.marketValue || 0) }}</span>
-          </div>
-          <div class="info-item" v-if="detail?.currentRound">
-            <span class="label">当前轮次</span>
-            <span class="value">第 {{ detail.currentRound.roundNumber }} 轮</span>
-          </div>
-          <div class="info-item" v-if="detail?.currentRound">
-            <span class="label">开仓时间</span>
-            <span class="value">{{ formatDate(detail.currentRound.openDate) }}</span>
-          </div>
-          <div class="info-item">
-            <span class="label">股票来源</span>
-            <span class="value">{{ detail?.stockSource || '-' }}</span>
+          <div v-show="expandedSections.status" class="section-content">
+            <div class="stats-grid">
+              <StatCard
+                title="股票评估"
+                :value="detail?.holdingStatus || '持有'"
+                :change="statusTagLabel(detail?.dangerLevel)"
+                :change-type="detail?.dangerLevel === 'danger' ? 'down' : detail?.dangerLevel === 'warning' ? 'down' : 'up'"
+                :loading="loading"
+              />
+              <StatCard
+                title="当前盈利"
+                :value="formatMoney(detail?.unrealizedPnl || 0)"
+                :change="formatPercent(detail?.pnlRatio || 0)"
+                :change-type="(detail?.unrealizedPnl || 0) >= 0 ? 'up' : 'down'"
+                :loading="loading"
+              />
+              <StatCard
+                title="最高盈利"
+                :value="formatMoney(detail?.highestProfit || 0)"
+                change="本轮最高"
+                :loading="loading"
+              />
+              <StatCard
+                title="当前跌落"
+                :value="formatDrawdown(detail?.highestProfit ?? 0, detail?.currentDrawdown ?? 0, detail?.pnlRatio ?? 0)"
+                change="从最高点"
+                change-type="down"
+                :loading="loading"
+              />
+              <StatCard
+                title="轮回次数"
+                :value="`第 ${detail?.currentRound?.roundNumber || '-'} 轮 / 共 ${detail?.roundCount || '-'} 轮`"
+                change="总轮回次数"
+                :loading="loading"
+              />
+            </div>
           </div>
         </div>
-      </BaseCard>
 
-      <!-- 股票评估：条件穿梭框 -->
-      <StockAssessment :stock-code="stockCode" @saved="handleAssessmentSaved" />
+        <!-- 持仓基础信息 -->
+        <div class="panel-section">
+          <div class="section-header">
+            <span class="section-title">持仓信息</span>
+            <el-button link type="primary" @click="toggleSection('holding')">
+              <el-icon><ArrowUp v-if="expandedSections.holding" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.holding" class="section-content">
+            <div class="info-grid">
+              <div class="info-item">
+                <span class="label">持仓数量</span>
+                <span class="value">{{ detail?.holdingQuantity || 0 }} 股</span>
+              </div>
+              <div class="info-item">
+                <span class="label">成本价</span>
+                <span class="value">{{ formatMoney(detail?.avgCostPrice || 0) }}</span>
+              </div>
+              <div class="info-item">
+                <span class="label">现价</span>
+                <span class="value">{{ formatMoney(detail?.latestPrice || 0) }}</span>
+              </div>
+              <div class="info-item">
+                <span class="label">市值</span>
+                <span class="value">{{ formatMoney(detail?.marketValue || 0) }}</span>
+              </div>
+              <div class="info-item" v-if="detail?.currentRound">
+                <span class="label">当前轮次</span>
+                <span class="value">第 {{ detail.currentRound.roundNumber }} 轮</span>
+              </div>
+              <div class="info-item" v-if="detail?.currentRound">
+                <span class="label">开仓时间</span>
+                <span class="value">{{ formatDate(detail.currentRound.openDate) }}</span>
+              </div>
+              <div class="info-item">
+                <span class="label">股票来源</span>
+                <span class="value">{{ stockSourceLabel }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
 
-      <!-- 上传记录（快照历史） -->
-      <BaseCard :title="`上传记录（本轮第 ${currentRound?.roundNumber || '-'} 轮）`" body-padding="20px" class="info-card">
-        <BaseTable
-          :columns="snapshotColumns"
-          :data="currentRoundSnapshots"
-          :loading="snapshotHistoryLoading"
-          stripe
-          :total="currentRoundSnapshots.length"
-          :page="1"
-          :page-size="currentRoundSnapshots.length"
-          show-selection="false"
-        >
-          <template #col-unrealizedPnl="{ row }">
-            <span :class="row.unrealizedPnl >= 0 ? 'up' : 'down'">
-              {{ formatMoney(row.unrealizedPnl) }}
-              <br />
-              <span style="font-size: 11px;">({{ formatPercent(row.pnlRatio) }})</span>
-            </span>
-          </template>
-          <template #col-assessedStatus="{ row }">
-            <el-tag v-if="row.assessedStatus" :type="snapshotStatusTagType(row.assessedStatus)" size="small">
-              {{ row.assessedStatus }}
-            </el-tag>
-            <span v-else>-</span>
-          </template>
-        </BaseTable>
-      </BaseCard>
+        <!-- 股票评估：条件穿梭框 -->
+        <div class="panel-section">
+          <div class="section-header">
+            <span class="section-title">股票评估</span>
+            <el-button link type="primary" @click="toggleSection('assessment')">
+              <el-icon><ArrowUp v-if="expandedSections.assessment" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.assessment" class="section-content">
+            <StockAssessment :stock-code="stockCode" @saved="handleAssessmentSaved" />
+          </div>
+        </div>
+
+        <!-- 上传记录（快照历史） -->
+        <div class="panel-section">
+          <div class="section-header">
+            <span class="section-title">上传记录（本轮第 {{ currentRound?.roundNumber || '-' }} 轮）</span>
+            <el-button link type="primary" @click="toggleSection('upload')">
+              <el-icon><ArrowUp v-if="expandedSections.upload" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.upload" class="section-content">
+            <BaseTable
+              :columns="snapshotColumns"
+              :data="currentRoundSnapshots"
+              :loading="snapshotHistoryLoading"
+              stripe
+              :total="currentRoundSnapshots.length"
+              :page="1"
+              :page-size="currentRoundSnapshots.length"
+              show-selection="false"
+            >
+              <template #col-unrealizedPnl="{ row }">
+                <span :class="row.unrealizedPnl >= 0 ? 'up' : 'down'">
+                  {{ formatMoney(row.unrealizedPnl) }}
+                  <br />
+                  <span style="font-size: 11px;">({{ formatPercent(row.pnlRatio) }})</span>
+                </span>
+              </template>
+              <template #col-assessedStatus="{ row }">
+                <el-tag v-if="row.assessedStatus" :type="snapshotStatusTagType(row.assessedStatus)" size="small">
+                  {{ row.assessedStatus }}
+                </el-tag>
+                <span v-else>-</span>
+              </template>
+            </BaseTable>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 预警设置弹窗 -->
@@ -138,8 +174,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, WarningFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, WarningFilled, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { getHoldingDetail } from '@/api/holding'
+import { getDataDicts } from '@/api/dataDict'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useHoldingStore } from '@/stores/holding'
 import StatCard from '@/views/dashboard/StatCard.vue'
@@ -153,7 +190,7 @@ const router = useRouter()
 
 const loading = ref(true)
 const detail = ref<any>(null)
-const stockCode = route.params.stockCode as string
+const stockCode = route.query.stockCode as string
 const stockName = ref('')
 /** 当前轮次信息（含 roundNumber、openDate），用于过滤快照 */
 const currentRound = ref<{ roundNumber: number; openDate: string } | null>(null)
@@ -161,10 +198,49 @@ const currentRound = ref<{ roundNumber: number; openDate: string } | null>(null)
 /** 预警设置弹窗显隐 */
 const riskDialogVisible = ref(false)
 
+/** 各模块展开/收起状态 */
+const expandedSections = ref({
+  status: true,
+  holding: true,
+  assessment: true,
+  upload: true,
+})
+
+/** 切换模块展开/收起 */
+function toggleSection(section: keyof typeof expandedSections.value) {
+  expandedSections.value[section] = !expandedSections.value[section]
+}
+
+/** 股票来源数据字典（用于转义显示） */
+const stockSourceOptions = ref<{ label: string; value: string }[]>([])
+
+/** 股票来源转义：将字典值转为中文标签 */
+const stockSourceLabel = computed(() => {
+  if (!detail.value?.stockSource) return '-'
+  const found = stockSourceOptions.value.find(o => o.value === detail.value.stockSource)
+  return found ? found.label : detail.value.stockSource
+})
+
 function statusTagLabel(dangerLevel?: string): string {
   if (dangerLevel === 'danger') return '危险⚠'
   if (dangerLevel === 'warning') return '注意'
   return '安全'
+}
+
+/** 格式化回跌率显示
+ * 当有最高盈利记录时：currentDrawdown 为正数（回撤幅度），取负显示
+ * 当从未盈利且亏损时：currentDrawdown = pnlRatio（已为负数），直接显示
+ * 当从未盈利且未亏损时：显示 0 */
+function formatDrawdown(highestProfit: number, drawdown: number, pnlRatio: number): string {
+  if (highestProfit > 0) {
+    // 有最高盈利记录 → currentDrawdown 为回撤幅度正数 → 取负显示
+    return formatPercent(-Math.abs(drawdown))
+  }
+  // 从未盈利 → currentDrawdown = pnlRatio
+  if (pnlRatio < 0) {
+    return formatPercent(pnlRatio) // 已为负，直接显示
+  }
+  return formatPercent(0) // 未亏损，显示 0
 }
 
 /** holdingStore */
@@ -239,24 +315,164 @@ function handleAssessmentSaved() {
   loadDetail()
 }
 
-onMounted(() => {
+onMounted(async () => {
   loadDetail()
   // 加载快照历史记录
   holdingStore.fetchSnapshotHistory(stockCode)
+  // 加载股票来源数据字典
+  try {
+    const res = await getDataDicts('stock_source')
+    stockSourceOptions.value = (res.data || [])
+      .filter((item: any) => item.dictLabel)
+      .map((item: any) => ({ label: item.dictLabel, value: item.dictValue }))
+  } catch {
+    stockSourceOptions.value = []
+  }
 })
 </script>
 
 <style scoped>
 .holding-detail { padding: 20px; }
-.page-header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
-.page-title { font-size: 20px; font-weight: 600; margin: 0; }
-.stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }
-.info-card { margin-bottom: 20px; }
-.info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.info-item { display: flex; flex-direction: column; gap: 4px; }
-.info-item .label { font-size: 13px; color: var(--text-secondary); }
-.info-item .value { font-size: 15px; font-weight: 500; }
 
-.up { color: var(--danger); }
-.down { color: var(--success); }
+/* 页面头部优化 */
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid var(--el-border-color-lighter);
+}
+
+.page-title {
+  font-size: 24px;
+  font-weight: 700;
+  margin: 0;
+  flex: 1;
+  color: var(--el-text-color-primary);
+}
+
+/* 合并的主面板 */
+.main-panel {
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* 面板分区 */
+.panel-section {
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.panel-section:last-child {
+  border-bottom: none;
+}
+
+/* 分区头部 */
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: #fff;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.section-header:hover {
+  background: #fafafa;
+}
+
+.section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+/* 分区内容 */
+.section-content {
+  padding: 20px;
+}
+
+/* 网格布局优化：5列等分布局 */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
+}
+
+/* 响应式断点 */
+@media (max-width: 1200px) {
+  .stats-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* 持仓信息网格：自适应布局 */
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+/* 信息项样式优化 */
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
+  transition: background 0.2s ease;
+}
+
+.info-item:hover {
+  background: var(--el-fill-color);
+}
+
+.info-item .label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-weight: 500;
+}
+
+.info-item .value {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+/* 表格样式优化 */
+:deep(.el-table) {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+:deep(.el-table th) {
+  background: var(--el-fill-color-light);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+:deep(.el-table td) {
+  font-size: 13px;
+}
+
+/* 涨跌颜色优化 */
+.up {
+  color: #f56c6c;
+  font-weight: 600;
+}
+
+.down {
+  color: #67c23a;
+  font-weight: 600;
+}
 </style>

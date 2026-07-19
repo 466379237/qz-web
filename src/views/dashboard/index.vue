@@ -81,7 +81,7 @@ async function refreshHoldings() {
 // ---------- 持仓详情跳转 ----------
 /** 跳转到持仓详情页 */
 function handleDetail(stockCode: string) {
-  router.push({ name: 'HoldingDetail', params: { stockCode } })
+  router.push({ name: 'HoldingDetail', query: { stockCode } })
 }
 </script>
 

@@ -1,0 +1,399 @@
+<template>
+  <div v-loading="loading">
+    <BaseCard body-padding="20px" style="margin-bottom: 16px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <el-button text @click="goBack">
+            <el-icon><ArrowLeft /></el-icon>
+            返回
+          </el-button>
+          <span style="font-size: 18px; font-weight: 600;">{{ review?.title }}</span>
+          <el-tag v-if="review?.status === 'COMPLETED'" type="success" size="small">AI复盘完成</el-tag>
+          <el-tag v-else-if="review?.status === 'PERSONAL_REVIEWED'" type="primary" size="small">待AI复盘</el-tag>
+          <el-tag v-else-if="review?.status === 'PENDING'" type="warning" size="small">待个人复盘</el-tag>
+          <el-tag v-else type="danger" size="small">失败</el-tag>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <el-button v-if="review?.status === 'PENDING'" type="warning" size="small" @click="goPersonalReview">
+            开始/继续个人复盘
+          </el-button>
+          <el-button v-if="review?.status === 'PERSONAL_REVIEWED'" type="primary" size="small" @click="handleAiReview" :loading="aiLoading">
+            <el-icon><MagicStick /></el-icon>
+            触发AI复盘
+          </el-button>
+          <el-button v-if="review?.status === 'COMPLETED'" type="primary" size="small" @click="handleAiReview" :loading="aiLoading">
+            <el-icon><Refresh /></el-icon>
+            重新生成AI复盘
+          </el-button>
+          <el-button type="danger" size="small" @click="handleDelete">
+            删除
+          </el-button>
+        </div>
+      </div>
+
+      <el-descriptions :column="2" border>
+        <el-descriptions-item label="复盘时间">
+          {{ review ? formatDateTime(review.reviewTime) : '' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="创建时间">
+          {{ review ? formatDateTime(review.createdAt) : '' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="持股数量" :span="2">
+          {{ review?.holdings?.length || 0 }} 只
+        </el-descriptions-item>
+        <el-descriptions-item v-if="review?.content" label="复盘总结" :span="2">
+          {{ review.content }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="review?.note" label="备注" :span="2">
+          {{ review.note }}
+        </el-descriptions-item>
+      </el-descriptions>
+    </BaseCard>
+
+    <BaseCard body-padding="20px" v-if="review?.holdings?.length">
+      <div class="section-title">
+        <span>逐股复盘详情</span>
+        <el-tag v-if="review?.status === 'PERSONAL_REVIEWED'" type="info" size="small">个人复盘已完成，可触发AI复盘获取分析建议</el-tag>
+      </div>
+      <div class="holding-list">
+        <div v-for="(holding, index) in review.holdings" :key="holding.id" class="holding-item">
+          <div class="holding-header">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span class="stock-index">{{ index + 1 }}</span>
+              <span class="stock-name">{{ holding.stockName }}</span>
+              <span class="stock-code">{{ holding.stockCode }}</span>
+            </div>
+            <div v-if="holding.pnlRatio !== undefined && holding.pnlRatio !== null" :class="['pnl-badge', Number(holding.pnlRatio) >= 0 ? 'profit' : 'loss']">
+              {{ Number(holding.pnlRatio) >= 0 ? '+' : '' }}{{ Number(holding.pnlRatio).toFixed(2) }}%
+            </div>
+          </div>
+
+          <div class="holding-grid">
+            <div class="info-item" v-if="holding.quantity !== undefined && holding.quantity !== null">
+              <span class="label">持仓数量</span>
+              <span class="value">{{ holding.quantity }}</span>
+            </div>
+            <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
+              <span class="label">成本价</span>
+              <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
+            </div>
+            <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
+              <span class="label">现价</span>
+              <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
+            </div>
+            <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
+              <span class="label">市值</span>
+              <span class="value">¥{{ Number(holding.marketValue).toFixed(2) }}</span>
+            </div>
+            <div class="info-item" v-if="holding.unrealizedPnl !== undefined && holding.unrealizedPnl !== null">
+              <span class="label">盈亏</span>
+              <span :class="['value', Number(holding.unrealizedPnl) >= 0 ? 'profit-text' : 'loss-text']">
+                {{ Number(holding.unrealizedPnl) >= 0 ? '+' : '' }}¥{{ Number(holding.unrealizedPnl).toFixed(2) }}
+              </span>
+            </div>
+          </div>
+
+          <div class="personal-note-section">
+            <div class="section-label"><el-icon><EditPen /></el-icon> 个人复盘笔记</div>
+            <div v-if="review?.status === 'PENDING'" class="note-edit">
+              <el-input
+                v-model="holding.personalNote"
+                type="textarea"
+                :rows="2"
+                placeholder="记录你对这只股票的复盘想法..."
+                @blur="saveNote(holding)"
+              />
+            </div>
+            <div v-else class="note-view">
+              {{ holding.personalNote || '暂无笔记' }}
+            </div>
+          </div>
+
+          <div v-if="holding.aiAnalysis || holding.aiSuggestion" class="ai-section">
+            <div v-if="holding.aiAnalysis" class="ai-analysis">
+              <div class="section-label"><el-icon><DataAnalysis /></el-icon> AI分析</div>
+              <div class="section-content">{{ holding.aiAnalysis }}</div>
+            </div>
+            <div v-if="holding.aiSuggestion" class="ai-suggestion">
+              <div class="section-label"><el-icon><ChatDotRound /></el-icon> AI建议</div>
+              <div class="section-content suggestion">{{ holding.aiSuggestion }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </BaseCard>
+
+    <BaseCard body-padding="20px" v-else-if="!loading">
+      <el-empty description="暂无持股明细" />
+    </BaseCard>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowLeft, DataAnalysis, ChatDotRound, EditPen, MagicStick, Refresh } from '@element-plus/icons-vue'
+import { BaseCard } from '@/components/base'
+import { getReviewDetail, deleteReview, completeReview, updateHoldingNote } from '@/api/review'
+import type { ReviewRecord, ReviewHolding } from '@/types'
+import { formatDateTime } from '@/utils/format'
+
+const route = useRoute()
+const router = useRouter()
+const loading = ref(false)
+const aiLoading = ref(false)
+const review = ref<ReviewRecord | null>(null)
+
+async function fetchDetail() {
+  const id = Number(route.query.id)
+  if (!id) return
+  loading.value = true
+  try {
+    const res = await getReviewDetail(id)
+    if (res.code === 0) {
+      review.value = res.data
+    }
+  } catch (e) {
+    console.error('获取复盘详情失败', e)
+  } finally {
+    loading.value = false
+  }
+}
+
+function goBack() {
+  router.back()
+}
+
+function goPersonalReview() {
+  if (!review.value) return
+  router.push({ path: '/reviews/personal', query: { id: review.value.id } })
+}
+
+async function handleAiReview() {
+  if (!review.value) return
+  try {
+    await ElMessageBox.confirm(
+      review.value.status === 'COMPLETED' ? '确定要重新生成AI复盘吗？这将覆盖之前的AI分析结果。' : '确定要触发AI复盘吗？AI将基于你的个人笔记进行分析。',
+      '提示',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    aiLoading.value = true
+    const res = await completeReview(review.value.id)
+    if (res.code === 0) {
+      ElMessage.success(review.value.status === 'COMPLETED' ? 'AI复盘已重新生成' : 'AI复盘已完成')
+      review.value = res.data
+    }
+  } catch (e) {
+    if (e !== 'cancel') {
+      console.error('AI复盘失败', e)
+      ElMessage.error('AI复盘失败，请重试')
+    }
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+async function handleDelete() {
+  if (!review.value) return
+  try {
+    await ElMessageBox.confirm('确定要删除这条复盘记录吗？', '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    const res = await deleteReview(review.value.id)
+    if (res.code === 0) {
+      ElMessage.success('删除成功')
+      goBack()
+    }
+  } catch (e) {
+    if (e !== 'cancel') {
+      console.error('删除失败', e)
+    }
+  }
+}
+
+async function saveNote(holding: ReviewHolding) {
+  if (!holding.id) return
+  try {
+    await updateHoldingNote(holding.id, { personalNote: holding.personalNote || '' })
+  } catch (e) {
+    console.error('保存笔记失败', e)
+  }
+}
+
+onMounted(() => {
+  fetchDetail()
+})
+</script>
+
+<style scoped>
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  font-weight: 500;
+  margin-bottom: 16px;
+}
+
+.holding-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+  background: white;
+}
+
+.holding-item:last-child {
+  margin-bottom: 0;
+}
+
+.holding-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.stock-index {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--info-light);
+  color: var(--info);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stock-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stock-code {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pnl-badge {
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pnl-badge.profit {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.pnl-badge.loss {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+.holding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.info-item .label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.info-item .value {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.profit-text {
+  color: var(--success);
+}
+
+.loss-text {
+  color: var(--danger);
+}
+
+.personal-note-section {
+  margin-bottom: 12px;
+  padding: 12px;
+  background: #fef9e7;
+  border-radius: var(--radius);
+}
+
+.personal-note-section .section-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e6a23c;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-view {
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.ai-section {
+  background: #f0f9ff;
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 0;
+}
+
+.ai-analysis,
+.ai-suggestion {
+  margin-bottom: 10px;
+}
+
+.ai-analysis:last-child,
+.ai-suggestion:last-child {
+  margin-bottom: 0;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.section-content {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.section-content.suggestion {
+  color: var(--info);
+}
+</style>

@@ -27,8 +27,8 @@ export function getHoldingDetail(stockCode: string) {
 }
 
 /** 上传快照数据（文本方式） */
-export function uploadSnapshot(content: string, snapshotDate?: string) {
-  return post<UploadSnapshotResult>('/holdings/upload-snapshot', { content, snapshotDate })
+export function uploadSnapshot(content: string, snapshotDate?: string, title?: string) {
+  return post<UploadSnapshotResult>('/holdings/upload-snapshot', { content, snapshotDate, title })
 }
 
 /** 获取单只股票历史快照 */

@@ -1,5 +1,5 @@
 import { get, post, put as putReq, del, patch } from './request'
-import type { WeeklyPlan, WeeklyPlanDto, PaginatedData } from '@/types'
+import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, PaginatedData } from '@/types'
 
 /** 查询计划列表（支持按月筛选） */
 export function getWeeklyPlans(params?: Record<string, any>) {
@@ -24,4 +24,9 @@ export function deleteWeeklyPlan(id: number) {
 /** 更新计划状态 */
 export function updatePlanStatus(id: number, status: string, executedTradeId?: number) {
   return patch<WeeklyPlan>(`/weeklyPlans/${id}/status`, { status, executedTradeId })
+}
+
+/** 复盘计划 */
+export function reviewWeeklyPlan(id: number, data: ReviewPlanDto) {
+  return post<WeeklyPlan>(`/weeklyPlans/${id}/review`, data)
 }

@@ -22,11 +22,15 @@ const routes: RouteRecordRaw[] = [
     redirect: '/dashboard',
     children: [
       { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/dashboard/index.vue'), meta: { title: '持仓看板' } },
-      { path: 'holding-detail/:stockCode', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情' } },
+      { path: 'holding-detail', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情' } },
       { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '上传记录' } },
       { path: 'stock-pool', name: 'StockPool', component: () => import('@/views/stock-pool/index.vue'), meta: { title: '股池管理' } },
-      { path: 'stock-pool/:stockCode', name: 'StockPoolDetail', component: () => import('@/views/stock-pool/StockDetail.vue'), meta: { title: '股池详情' } },
+      { path: 'stock-pool/detail', name: 'StockPoolDetail', component: () => import('@/views/stock-pool/StockDetail.vue'), meta: { title: '股池详情' } },
       { path: 'plans', name: 'Plans', component: () => import('@/views/plans/index.vue'), meta: { title: '计划管理' } },
+      { path: 'reviews', name: 'Reviews', component: () => import('@/views/reviews/index.vue'), meta: { title: '复盘管理' } },
+      { path: 'reviews/create', name: 'ReviewCreate', component: () => import('@/views/reviews/Create.vue'), meta: { title: '新建复盘' } },
+      { path: 'reviews/personal', name: 'ReviewPersonal', component: () => import('@/views/reviews/PersonalReview.vue'), meta: { title: '个人复盘' } },
+      { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情' } },
       {
         path: 'settings',
         component: () => import('@/views/settings/Layout.vue'),
@@ -35,7 +39,7 @@ const routes: RouteRecordRaw[] = [
         children: [
           { path: 'common', name: 'SettingsCommon', component: () => import('@/views/settings/CommonSetting.vue'), meta: { title: '常用设置' } },
           { path: 'data-dict', name: 'SettingsDataDict', component: () => import('@/views/settings/DataDict.vue'), meta: { title: '数据字典' } },
-          { path: 'data-dict/:dictKey', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理' } },
+          { path: 'data-dict/detail', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理' } },
         ],
       },
     ],

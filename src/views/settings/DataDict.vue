@@ -202,8 +202,8 @@ async function handleBatchDelete() {
 /** 跳转详情页 */
 function goToDetail(row: DictTypeSummary) {
   router.push({
-    path: `/settings/data-dict/${encodeURIComponent(row.dictKey || '')}`,
-    query: { dictName: row.dictName || '', dictKey: row.dictKey || '' }
+    path: '/settings/data-dict/detail',
+    query: { dictKey: row.dictKey || '', dictName: row.dictName || '' }
   })
 }
 

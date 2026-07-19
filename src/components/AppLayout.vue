@@ -28,6 +28,9 @@
           <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
           <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
         </el-sub-menu>
+        <!-- 功能与复盘管理之间的分隔线 -->
+        <el-menu-item index="" disabled style="height: 1px; padding: 0; background: var(--sidebar-divider); cursor: default; opacity: 1;" />
+        <el-menu-item index="/reviews"><el-icon><Notebook /></el-icon><span>复盘管理</span></el-menu-item>
       </el-menu>
     </el-aside>
 
@@ -68,7 +71,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
   Grid, Upload,
-  Calendar, Setting, Fold, Collection,
+  Calendar, Setting, Fold, Collection, Notebook,
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -82,6 +85,8 @@ const activeMenu = computed(() => {
   const path = route.path
   // 子菜单路径也能匹配到父级
   if (path.startsWith('/settings')) return '/settings'
+  if (path.startsWith('/reviews')) return '/reviews'
+  if (path.startsWith('/stock-pool')) return '/stock-pool'
   return path
 })
 const pageTitle = computed(() => (route.meta.title as string) || '')

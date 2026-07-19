@@ -6,14 +6,9 @@
 <template>
   <BaseCard title="股票评估" class="info-card">
     <template #header>
-      <template v-if="editable !== false">
-        <el-button size="small" type="primary" @click="addConditionDialogVisible = true">
-          添加条件
-        </el-button>
-        <el-button size="small" type="success" @click="handleSaveAssessment" :loading="assessmentSaving">
-          保存评估
-        </el-button>
-      </template>
+      <el-button size="small" type="primary" @click="addConditionDialogVisible = true">
+        添加条件
+      </el-button>
     </template>
     <div v-loading="assessmentLoading" class="assessment-transfer">
       <el-transfer
@@ -38,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getAssessmentConditions, saveAssessmentConditions } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
@@ -48,8 +43,6 @@ import type { AssessmentConditionItem } from '@/types'
 const props = defineProps<{
   /** 股票代码（必传） */
   stockCode: string
-  /** 是否可编辑（控制内部按钮显隐），默认 true */
-  editable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -191,6 +184,14 @@ async function loadConditionLabels() {
 }
 
 onMounted(() => {
+  loadAvailableConditions()
+  loadAssessmentConditions()
+})
+
+/** 切换股票时重新加载 */
+watch(() => props.stockCode, () => {
+  metValues.value = []
+  allConditionKeys.value = []
   loadAvailableConditions()
   loadAssessmentConditions()
 })

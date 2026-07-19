@@ -22,6 +22,21 @@
       >
         <template #action="{ row }">
           <el-button size="small" type="primary" link @click="handleViewDetail(row)">查看详情</el-button>
+          <el-button
+            v-if="!row.reviewId"
+            size="small"
+            type="success"
+            link
+            :loading="reviewingBatchId === row.batchId"
+            @click="handleStartReview(row)"
+          >复盘</el-button>
+          <el-button
+            v-else
+            size="small"
+            type="warning"
+            link
+            @click="handleViewReview(row)"
+          >复盘详情</el-button>
           <el-button size="small" type="danger" link @click="handleDelete(row)">删除</el-button>
         </template>
       </BaseTable>
@@ -59,14 +74,19 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSnapshotBatches, deleteSnapshotBatch, getSnapshotBatchDetail } from '@/api/holding'
+import { createReview } from '@/api/review'
 import type { SnapshotBatch } from '@/types'
 import { ListPage, SearchBar, BaseTable } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 
+const router = useRouter()
 const loading = ref(false)
 const batches = ref<SnapshotBatch[]>([])
+/** 当前正在创建复盘的 batchId（用于按钮 loading 状态） */
+const reviewingBatchId = ref('')
 
 /** 详情弹窗 */
 const detailVisible = ref(false)
@@ -85,6 +105,7 @@ const filters = reactive({
 /** 表格列配置 */
 const columns: ColumnConfig[] = [
   { prop: 'snapshotDate', label: '上传时间', width: 140 },
+  { prop: 'title', label: '标题', width: 160, formatter: (row) => row.title || '-' },
   { prop: 'stockCount', label: '股票数量', width: 100, align: 'right', formatter: (row) => `${row.stockCount} 只` },
 ]
 
@@ -154,6 +175,32 @@ async function handleDelete(batch: SnapshotBatch) {
       ElMessage.error(err.message || '删除失败')
     }
   }
+}
+
+/** 从上传记录跳转到复盘（无复盘记录时，直接创建并跳转到个人复盘页面） */
+async function handleStartReview(batch: SnapshotBatch) {
+  reviewingBatchId.value = batch.batchId
+  try {
+    // 直接调用 API 创建复盘，数据从 holding_snapshots 读取
+    const reviewTitle = batch.title || `${batch.snapshotDate} 持仓复盘`
+    const res = await createReview({
+      title: reviewTitle,
+      batchId: batch.batchId,
+    })
+    // 跳转到个人复盘页面
+    ElMessage.success('复盘创建成功，请开始个人复盘')
+    router.push({ path: '/reviews/personal', query: { id: res.data.id } })
+  } catch (err: any) {
+    ElMessage.error(err.response?.data?.message || err.message || '创建复盘失败')
+    console.error('创建复盘失败', err)
+  } finally {
+    reviewingBatchId.value = ''
+  }
+}
+
+/** 查看复盘详情（已有复盘记录时） */
+function handleViewReview(batch: SnapshotBatch) {
+  router.push({ path: '/reviews/detail', query: { id: batch.reviewId } })
 }
 
 onMounted(() => {
