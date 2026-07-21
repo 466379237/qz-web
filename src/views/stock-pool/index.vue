@@ -56,56 +56,61 @@
   />
 
   <!-- 新增股池弹窗 -->
-  <el-dialog v-model="createDialogVisible" title="新增股池" width="500px" destroy-on-close>
-    <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px" size="small">
-      <el-form-item label="证券代码" prop="stockCode">
-        <el-input v-model="createForm.stockCode" placeholder="股票代码" />
-      </el-form-item>
-      <el-form-item label="证券名称" prop="stockName">
-        <el-input v-model="createForm.stockName" placeholder="股票名称" />
-      </el-form-item>
-      <el-form-item label="警戒线(%)" prop="warningLine">
-        <el-input-number v-model="createForm.warningLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
-      </el-form-item>
-      <el-form-item label="撤离线(%)" prop="withdrawalLine">
-        <el-input-number v-model="createForm.withdrawalLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
-      </el-form-item>
-      <el-form-item label="持股状态" prop="stockStatus">
-        <el-select v-model="createForm.stockStatus" style="width: 140px;">
-          <el-option label="持有" value="持有" />
-          <el-option label="试探" value="试探" />
-          <el-option label="稳定" value="稳定" />
-          <el-option label="紧急" value="紧急" />
-          <el-option label="撤离" value="撤离" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="行业" prop="industry">
-        <el-input v-model="createForm.industry" placeholder="所属行业" />
-      </el-form-item>
-      <el-form-item label="股票来源" prop="stockSource">
-        <DictSelect dictKey="stock_source" v-model="createForm.stockSource" placeholder="选择股票来源" />
-      </el-form-item>
-      <el-form-item label="备注" prop="note">
-        <el-input v-model="createForm.note" placeholder="备注信息" />
-      </el-form-item>
-      <el-form-item label="网格交易" prop="gridTrading">
-        <DictSelect dictKey="grid_trading" v-model="createForm.gridTrading" placeholder="选择网格交易策略" />
-      </el-form-item>
-      <el-form-item label="交易策略" prop="tradingStrategy">
-        <DictSelect dictKey="trading_strategy" v-model="createForm.tradingStrategy" placeholder="选择交易策略" />
-      </el-form-item>
-      <el-form-item label="股票锁定" prop="stockLock">
-        <el-input-number v-model="createForm.stockLock" :min="0" style="width: 160px;" placeholder="与金额锁定二选一" />
-      </el-form-item>
-      <el-form-item label="金额锁定" prop="amountLock">
-        <el-input-number v-model="createForm.amountLock" :min="0" :precision="2" :step="100" style="width: 160px;" placeholder="与股票锁定二选一" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button size="small" @click="createDialogVisible = false">取消</el-button>
-      <el-button size="small" type="primary" @click="handleCreateConfirm" :loading="createSaving">确定</el-button>
+  <EditDialog
+    v-model="createDialogVisible"
+    title="新增股池"
+    width="500px"
+    submit-text="确定"
+    :submitting="createSaving"
+    @confirm="handleCreateConfirm"
+  >
+    <template #form>
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px" size="small">
+        <el-form-item label="证券代码" prop="stockCode">
+          <el-input v-model="createForm.stockCode" placeholder="股票代码" />
+        </el-form-item>
+        <el-form-item label="证券名称" prop="stockName">
+          <el-input v-model="createForm.stockName" placeholder="股票名称" />
+        </el-form-item>
+        <el-form-item label="警戒线(%)" prop="warningLine">
+          <el-input-number v-model="createForm.warningLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
+        </el-form-item>
+        <el-form-item label="撤离线(%)" prop="withdrawalLine">
+          <el-input-number v-model="createForm.withdrawalLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
+        </el-form-item>
+        <el-form-item label="持股状态" prop="stockStatus">
+          <el-select v-model="createForm.stockStatus" style="width: 140px;">
+            <el-option label="持有" value="持有" />
+            <el-option label="试探" value="试探" />
+            <el-option label="稳定" value="稳定" />
+            <el-option label="紧急" value="紧急" />
+            <el-option label="撤离" value="撤离" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="行业" prop="industry">
+          <el-input v-model="createForm.industry" placeholder="所属行业" />
+        </el-form-item>
+        <el-form-item label="股票来源" prop="stockSource">
+          <DictSelect dictKey="stock_source" v-model="createForm.stockSource" placeholder="选择股票来源" />
+        </el-form-item>
+        <el-form-item label="备注" prop="note">
+          <el-input v-model="createForm.note" placeholder="备注信息" />
+        </el-form-item>
+        <el-form-item label="网格交易" prop="gridTrading">
+          <DictSelect dictKey="grid_trading" v-model="createForm.gridTrading" placeholder="选择网格交易策略" />
+        </el-form-item>
+        <el-form-item label="交易策略" prop="tradingStrategy">
+          <DictSelect dictKey="trading_strategy" v-model="createForm.tradingStrategy" placeholder="选择交易策略" />
+        </el-form-item>
+        <el-form-item label="股票锁定" prop="stockLock">
+          <el-input-number v-model="createForm.stockLock" :min="0" style="width: 160px;" placeholder="与金额锁定二选一" />
+        </el-form-item>
+        <el-form-item label="金额锁定" prop="amountLock">
+          <el-input-number v-model="createForm.amountLock" :min="0" :precision="2" :step="100" style="width: 160px;" placeholder="与股票锁定二选一" />
+        </el-form-item>
+      </el-form>
     </template>
-  </el-dialog>
+  </EditDialog>
 </template>
 
 <script setup lang="ts">
@@ -113,7 +118,7 @@ import { ref, reactive, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
-import { ListPage, SearchBar, BaseTable, ConfirmDialog } from '@/components/base'
+import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/components/base'
 import DictSelect from '@/components/base/DictSelect.vue'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
@@ -192,6 +197,12 @@ const columns: ColumnConfig[] = [
     formatter: (row) => row.warningLine ? `${row.warningLine}%` : '-', sortable: 'custom' },
   { prop: 'withdrawalLine', label: '撤离线(%)', width: 100, align: 'right',
     formatter: (row) => row.withdrawalLine ? `${row.withdrawalLine}%` : '-', sortable: 'custom' },
+
+  // --- 风控价格 ---
+  { prop: 'warningPrice', label: '警戒价格', width: 110, align: 'right',
+    formatter: (row) => row.warningPrice ? formatMoney(row.warningPrice) + '/股' : '-', sortable: 'custom' },
+  { prop: 'withdrawalPrice', label: '撤离价格', width: 110, align: 'right',
+    formatter: (row) => row.withdrawalPrice ? formatMoney(row.withdrawalPrice) + '/股' : '-', sortable: 'custom' },
 
   // --- 状态 & 元数据 ---
   { prop: 'stockSource', label: '股票来源', width: 100,

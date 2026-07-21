@@ -10,7 +10,7 @@
  *   />
 -->
 <template>
-  <el-dialog v-model="visible" :title="title" :width="width" destroy-on-close @closed="handleClosed">
+  <el-dialog v-model="visible" :title="title" :width="width" :draggable="true" :resizable="true" destroy-on-close @closed="handleClosed">
     <div class="confirm-body">
       <el-icon class="confirm-icon" :size="24" color="#e6a23c">
         <WarningFilled />

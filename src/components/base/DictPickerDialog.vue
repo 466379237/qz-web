@@ -8,6 +8,8 @@
     :model-value="modelValue"
     :title="title"
     :width="width"
+    :draggable="true"
+    :resizable="true"
     :close-on-click-modal="false"
     destroy-on-close
     @close="handleCancel"

@@ -23,6 +23,7 @@ export type PaginatedResponse<T> = ApiResponse<PaginatedData<T>>
 // ---------- 认证 ----------
 export interface User {
   id: number
+  uuid: string
   username: string
   displayName: string
   role: string
@@ -72,6 +73,7 @@ export interface HoldingItem {
 // ---------- 交易 ----------
 export interface TradeItem {
   id: number
+  uuid: string
   stockCode: string
   stockName: string
   direction: 'BUY' | 'SELL'
@@ -99,6 +101,7 @@ export type WeeklyPlanStatus = 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'SKIPPED' 
 
 export interface WeeklyPlan {
   id: number
+  uuid: string
   stockCode: string
   stockName: string
   action: WeeklyPlanAction
@@ -190,6 +193,7 @@ export interface SnapshotBatch {
 /** 止损配置（含警戒线/撤离线） */
 export interface StopLossConfig {
   id?: number
+  uuid?: string
   stockCode: string
   stopLossPrice?: number
   stopLossRatio?: number
@@ -235,6 +239,7 @@ export interface AssessmentConditionItem {
  */
 export interface StockItem {
   id: number
+  uuid: string
   stockCode: string
   stockName: string
   /** 备注 */
@@ -256,6 +261,7 @@ export interface StockDto {
 // ---------- 股池模块 ----------
 export interface StockPoolItem {
   id: number
+  uuid: string
   stockCode: string
   stockName: string
   quantity?: number
@@ -269,6 +275,10 @@ export interface StockPoolItem {
   highestPrice?: number
   warningLine?: number
   withdrawalLine?: number
+  /** 警戒价格（highestPrice * (100 - warningLine) / 100） */
+  warningPrice?: number
+  /** 撤离价格（highestPrice * (100 - withdrawalLine) / 100） */
+  withdrawalPrice?: number
   stockStatus?: string
   dangerLevel?: string
   industry?: string
@@ -315,6 +325,7 @@ export interface StockPoolDto {
 // ---------- 股池轮次记录 ----------
 export interface StockRoundRecord {
   id: number
+  uuid: string
   stockCode: string
   stockName: string
   roundNumber: number
@@ -338,6 +349,7 @@ export type ReviewStatus = 'PENDING' | 'PERSONAL_REVIEWED' | 'COMPLETED' | 'FAIL
 /** 复盘持股明细 */
 export interface ReviewHolding {
   id?: number
+  uuid?: string
   reviewId?: number
   stockCode: string
   stockName: string
@@ -359,6 +371,7 @@ export interface ReviewHolding {
 /** 复盘记录 */
 export interface ReviewRecord {
   id: number
+  uuid: string
   reviewTime: string
   title: string
   content?: string
@@ -405,6 +418,7 @@ export interface UpdateHoldingNoteDto {
 // ---------- 数据字典 ----------
 export interface DataDict {
   id: number
+  uuid: string
   dictLabel: string
   dictValue: string
   sort: number
@@ -421,6 +435,7 @@ export type CalendarEventStatus = 'todo' | 'done' | 'cancelled'
 /** 日历事件 */
 export interface CalendarEvent {
   id: number
+  uuid: string
   /** 日期 YYYY-MM-DD */
   date: string
   /** 优先级 1=高 2=中 3=低 */

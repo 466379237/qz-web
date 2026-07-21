@@ -118,9 +118,9 @@ function goCreate() {
 
 function goRowDetail(row: ReviewRecord) {
   if (row.status === 'PENDING') {
-    router.push({ path: '/reviews/personal', query: { id: row.id } })
+    router.push({ path: '/reviews/personal', query: { uuid: row.uuid } })
   } else {
-    router.push({ path: '/reviews/detail', query: { id: row.id } })
+    router.push({ path: '/reviews/detail', query: { uuid: row.uuid } })
   }
 }
 
@@ -128,7 +128,7 @@ function handleRowClick(row: ReviewRecord) {
   goRowDetail(row)
 }
 
-async function handleDelete(id: number) {
+async function handleDelete(id: number | string) {
   try {
     await ElMessageBox.confirm('确定要删除这条复盘记录吗？', '提示', {
       confirmButtonText: '确定',

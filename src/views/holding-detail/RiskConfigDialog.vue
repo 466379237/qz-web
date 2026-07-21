@@ -3,7 +3,7 @@
  * 持仓详情页 - 配置持股状态、警戒线、撤离线
 -->
 <template>
-  <el-dialog v-model="visible" title="预警设置" width="520px" :close-on-click-modal="false" @close="handleClose">
+  <el-dialog v-model="visible" title="预警设置" width="520px" :close-on-click-modal="false" draggable resizable @close="handleClose">
     <div class="risk-config">
       <div class="risk-row">
         <span class="risk-label">持股状态</span>

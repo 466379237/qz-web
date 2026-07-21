@@ -143,25 +143,32 @@
           详情
         </el-button>
       </template>
-      <!-- 底部左侧：列设置按钮 -->
+      <!-- 底部左侧：列设置按钮（支持拖拽排序） -->
       <template #footer-prepend>
-        <el-popover trigger="click" placement="top" :width="180">
+        <el-popover trigger="click" placement="top" :width="200" @show="initSortable" @hide="destroySortable">
           <template #reference>
             <el-button size="small">
               <el-icon><Setting /></el-icon>
               列设置
             </el-button>
           </template>
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <el-checkbox
+          <!-- 拖拽排序容器 -->
+          <div ref="columnListRef" style="display: flex; flex-direction: column; gap: 2px;">
+            <div
               v-for="col in allColumnOptions"
               :key="col.prop"
-              v-model="col.checked"
-              :disabled="visibleCount === 1 && col.checked"
-              @change="handleColumnChange"
+              :data-prop="col.prop"
+              style="display: flex; align-items: center; gap: 4px; padding: 3px 0;"
             >
-              {{ col.label }}
-            </el-checkbox>
+              <el-icon class="column-drag-handle"><Rank /></el-icon>
+              <el-checkbox
+                v-model="col.checked"
+                :disabled="visibleCount === 1 && col.checked"
+                @change="handleColumnChange"
+              >
+                {{ col.label }}
+              </el-checkbox>
+            </div>
             <el-divider style="margin: 4px 0;" />
             <el-button size="small" type="danger" link @click="handleResetColumns">
               重置为默认
@@ -173,14 +180,13 @@
 
     <!-- 编辑股票来源弹窗 -->
     <EditStockSourceDialog
-      ref="stockSourceDialogRef"
       v-model="stockSourceDialogVisible"
       :row="editingStockRow"
       @confirm="handleStockSourceConfirm"
     />
 
     <!-- 上传快照弹窗 -->
-    <el-dialog v-model="uploadDialogVisible" title="上传快照" width="600px" :close-on-click-modal="false">
+    <el-dialog v-model="uploadDialogVisible" title="上传快照" width="600px" :close-on-click-modal="false" draggable resizable>
       <el-alert type="info" title="请将 data.md 的持仓数据粘贴到下方文本域中，点击提交即可上传" :closable="false" style="margin-bottom: 12px;" />
       <div style="margin-bottom: 12px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">快照日期：</span>
@@ -214,7 +220,7 @@
     </el-dialog>
 
     <!-- 上传AI建议弹窗 -->
-    <el-dialog v-model="aiDialogVisible" title="上传AI建议" width="600px" :close-on-click-modal="false">
+    <el-dialog v-model="aiDialogVisible" title="上传AI建议" width="600px" :close-on-click-modal="false" draggable resizable>
       <el-alert type="info" title="格式：证券代码 | 证券名称 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
       <div style="margin-bottom: 12px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">评估日期：</span>
@@ -242,9 +248,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Upload, Document, Setting, Refresh } from '@element-plus/icons-vue'
+import { Upload, Document, Setting, Refresh, Rank } from '@element-plus/icons-vue'
+import Sortable from 'sortablejs'
 import dayjs from 'dayjs'
 import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
@@ -263,6 +270,10 @@ const emit = defineEmits<{
   refresh: []
   detail: [stockCode: string]
 }>()
+
+/** 拖拽排序实例和容器引用 */
+const columnListRef = ref<HTMLElement | null>(null)
+let sortableInstance: Sortable | null = null
 
 const uploading = ref(false)
 const uploadDialogVisible = ref(false)
@@ -319,60 +330,137 @@ const totalPnlRatio = computed(() => {
   return (totalPnl.value / totalCost) * 100
 })
 
-/* ────────── 自定义显示字段 ────────── */
+/* ────────── 自定义显示字段（支持拖拽排序）────────── */
 /** localStorage key */
 const STORAGE_KEY = 'holding-table-columns-visibility'
 
-/** 所有可选列（prop + label + checked） */
+/** 所有可选列（prop + label + checked，按当前显示顺序排列） */
 const allColumnOptions = ref<{ prop: string; label: string; checked: boolean }[]>([])
 
 /** 可见列数量 */
 const visibleCount = computed(() => allColumnOptions.value.filter(c => c.checked).length)
 
-/** 可见列配置（传给 BaseTable） */
+/**
+ * 可见列配置（传给 BaseTable）
+ * 按 allColumnOptions 的顺序取可见列，确保拖拽排序后表格实时更新
+ */
 const visibleColumnConfig = computed(() => {
-  return columns.filter(col => {
-    const opt = allColumnOptions.value.find(o => o.prop === col.prop)
-    return opt ? opt.checked : true
-  })
+  return allColumnOptions.value
+    .filter(c => c.checked)
+    .map(c => columns.find(col => col.prop === c.prop))
+    .filter(Boolean) as ColumnConfig[]
 })
 
-/** 初始化列选项（从 localStorage 恢复，无则全选） */
-function initColumnOptions() {
-  const allProps = columns.map(c => c.prop)
-  const saved: string[] = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
-  // 合并：已保存的列 + 新增的列（默认可见）
-  const merged = saved ? [...new Set([...saved, ...allProps])] : allProps
-  allColumnOptions.value = columns.map(col => ({
-    prop: col.prop,
-    label: col.label,
-    checked: merged.includes(col.prop),
+/** 保存列配置（顺序 + 可见性）到 localStorage */
+function saveColumnConfig() {
+  const config = allColumnOptions.value.map(c => ({
+    prop: c.prop,
+    checked: c.checked,
   }))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(config))
+}
+
+/**
+ * 初始化列选项
+ * - 从 localStorage 恢复顺序和可见性
+ * - 兼容旧格式（纯字符串数组）
+ * - 新增列自动追加到末尾，默认可见
+ */
+function initColumnOptions() {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
+
+  if (saved && Array.isArray(saved)) {
+    // 兼容旧格式：纯字符串数组 → 升级为新格式
+    if (saved.length > 0 && typeof saved[0] === 'string') {
+      allColumnOptions.value = columns.map(col => ({
+        prop: col.prop,
+        label: col.label,
+        checked: saved.includes(col.prop),
+      }))
+      saveColumnConfig()
+      return
+    }
+    // 新格式：合并保存的顺序，新增列追加到末尾
+    const savedProps = saved.map((s: { prop: string }) => s.prop)
+    const newProps = columns
+      .filter(c => !savedProps.includes(c.prop))
+      .map(c => c.prop)
+    const mergedProps = [...savedProps, ...newProps]
+    allColumnOptions.value = mergedProps
+      .map((prop: string) => {
+        const savedItem = saved.find((s: { prop: string }) => s.prop === prop)
+        const colDef = columns.find(c => c.prop === prop)
+        return {
+          prop,
+          label: colDef?.label || prop,
+          checked: savedItem ? savedItem.checked : true,
+        }
+      })
+      .filter(Boolean)
+  } else {
+    // 无保存记录，按 columns 默认顺序全选
+    allColumnOptions.value = columns.map(col => ({
+      prop: col.prop,
+      label: col.label,
+      checked: true,
+    }))
+  }
 }
 
 /** 列选择变更：保存到 localStorage */
 function handleColumnChange() {
-  const checkedProps = allColumnOptions.value.filter(c => c.checked).map(c => c.prop)
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(checkedProps))
+  saveColumnConfig()
 }
-/** 重置列显示为默认（全部可见） */
+
+/** 重置列显示为默认（全部可见，恢复默认顺序） */
 function handleResetColumns() {
   localStorage.removeItem(STORAGE_KEY)
-  allColumnOptions.value.forEach(col => { col.checked = true })
+  allColumnOptions.value = columns.map(col => ({
+    prop: col.prop,
+    label: col.label,
+    checked: true,
+  }))
 }
+
+/** 初始化 Sortable 拖拽排序实例（popover 弹出时调用） */
+function initSortable() {
+  if (!columnListRef.value || sortableInstance) return
+  sortableInstance = Sortable.create(columnListRef.value, {
+    animation: 200,
+    handle: '.column-drag-handle',
+    ghostClass: 'sortable-ghost',
+    onEnd: () => {
+      // 拖拽完成后，按 DOM 新顺序重排 allColumnOptions 数据源
+      const items = columnListRef.value!.querySelectorAll('[data-prop]')
+      const newOrder = Array.from(items).map(el => el.getAttribute('data-prop'))
+      allColumnOptions.value = newOrder
+        .map(prop => allColumnOptions.value.find(c => c.prop === prop))
+        .filter(Boolean) as { prop: string; label: string; checked: boolean }[]
+      saveColumnConfig()
+    },
+  })
+}
+
+/** 销毁 Sortable 实例（popover 关闭时调用） */
+function destroySortable() {
+  if (sortableInstance) {
+    sortableInstance.destroy()
+    sortableInstance = null
+  }
+}
+
+// 组件卸载时清理拖拽实例
+onUnmounted(() => {
+  destroySortable()
+})
 
 /* ========== 编辑股票来源 ========== */
 
 const stockSourceDialogVisible = ref(false)
 const editingStockRow = ref<HoldingItem | null>(null)
-const stockSourceDialogRef = ref<InstanceType<typeof EditStockSourceDialog>>()
-
 function handleEditStockSource(row: HoldingItem) {
   editingStockRow.value = row
   stockSourceDialogVisible.value = true
-  nextTick(() => {
-    stockSourceDialogRef.value?.open(row.stockSource)
-  })
 }
 
 async function handleStockSourceConfirm(stockCode: string, stockSource: string) {
@@ -577,12 +665,31 @@ const columns: ColumnConfig[] = [
 .el-table {
   padding: 8px 10px;
 }
+
+/* 拖拽手柄样式 */
+.column-drag-handle {
+  cursor: grab;
+  color: var(--text-secondary);
+  font-size: 14px;
+  user-select: none;
+  flex-shrink: 0;
+}
+.column-drag-handle:active {
+  cursor: grabbing;
+}
 </style>
 
 <style>
 /* 股票评估行背景色 */
 .el-table .row-stable {
   --el-table-tr-bg-color: var(--success-light);
+}
+
+/* 列设置拖拽幽灵占位样式 */
+.sortable-ghost {
+  opacity: 0.4;
+  background: var(--el-color-primary-light-9);
+  border-radius: 4px;
 }
 .el-table .row-urgent {
   --el-table-tr-bg-color: var(--warning-light);

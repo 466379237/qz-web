@@ -146,7 +146,8 @@ const aiLoading = ref(false)
 const review = ref<ReviewRecord | null>(null)
 
 async function fetchDetail() {
-  const id = Number(route.query.id)
+  const uuid = route.query.uuid as string | undefined
+  const id = uuid || Number(route.query.id)
   if (!id) return
   loading.value = true
   try {
@@ -167,7 +168,7 @@ function goBack() {
 
 function goPersonalReview() {
   if (!review.value) return
-  router.push({ path: '/reviews/personal', query: { id: review.value.id } })
+  router.push({ path: '/reviews/personal', query: { uuid: review.value.uuid } })
 }
 
 async function handleAiReview() {

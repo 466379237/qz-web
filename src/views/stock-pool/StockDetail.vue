@@ -74,6 +74,14 @@
                 <span class="value">{{ formatMoney(item?.highestPrice) }}</span>
               </div>
               <div class="detail-item">
+                <span class="label">警戒价格</span>
+                <span class="value">{{ item?.warningPrice ? formatMoney(item.warningPrice) + '/股' : '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">撤离价格</span>
+                <span class="value">{{ item?.withdrawalPrice ? formatMoney(item.withdrawalPrice) + '/股' : '-' }}</span>
+              </div>
+              <div class="detail-item">
                 <span class="label">当前跌落</span>
                 <span class="value down">{{ item?.currentDrawdown != null ? `${item.currentDrawdown}%` : '-' }}</span>
               </div>
@@ -362,17 +370,8 @@ const formRef = ref()
 const editFields = [
   { prop: 'warningLine', label: '警戒线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '160px' },
   { prop: 'withdrawalLine', label: '撤离线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '160px' },
-  { prop: 'stockStatus', label: '持股状态', type: 'select', width: '140px',
-    options: [
-      { label: '持有', value: '持有' },
-      { label: '试探', value: '试探' },
-      { label: '稳定', value: '稳定' },
-      { label: '紧急', value: '紧急' },
-      { label: '撤离', value: '撤离' },
-      { label: '欠缺', value: '欠缺' },
-    ],
-  },
-  { prop: 'industry', label: '行业', type: 'input', placeholder: '所属行业' },
+  { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态', width: '140px' },
+  { prop: 'industry', label: '行业', type: 'select', dictKey: 'industry', placeholder: '选择行业' },
   { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源' },
   { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息（上传后将自动生成锁检查备注）' },
   // --- 交易策略 ---

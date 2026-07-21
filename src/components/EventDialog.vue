@@ -8,6 +8,8 @@
     v-model="visible"
     :title="`日期事件 - ${props.date}`"
     width="700px"
+    :draggable="true"
+    :resizable="true"
     @close="handleClose"
   >
     <!-- 事件列表 -->

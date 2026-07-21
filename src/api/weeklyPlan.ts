@@ -30,3 +30,8 @@ export function updatePlanStatus(id: number, status: string, executedTradeId?: n
 export function reviewWeeklyPlan(id: number, data: ReviewPlanDto) {
   return post<WeeklyPlan>(`/weeklyPlans/${id}/review`, data)
 }
+
+/** 生成指定月的交割日提醒计划 */
+export function generateReminderPlans(year: number, month: number) {
+  return post<WeeklyPlan[]>('/weeklyPlans/generate-reminders', { year, month })
+}

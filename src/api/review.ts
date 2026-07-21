@@ -1,14 +1,28 @@
 import { get, post, put as putReq, del } from './request'
 import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData } from '@/types'
+import type { AxiosRequestConfig } from 'axios'
+
+/**
+ * 构建复盘API路径和参数
+ * 若 id 为 uuid（字符串且包含'-'），则 path 传 0 并附加 ?uuid=xxx
+ */
+function buildReviewUrl(id: number | string, suffix = ''): { url: string; params?: Record<string, any> } {
+  const isUuid = typeof id === 'string'
+  return {
+    url: `/reviews/${isUuid ? '0' : id}${suffix}`,
+    params: isUuid ? { uuid: id } : undefined,
+  }
+}
 
 /** 查询复盘列表 */
 export function getReviewList(params?: Record<string, any>) {
   return get<PaginatedData<ReviewRecord>>('/reviews', params)
 }
 
-/** 获取复盘详情 */
-export function getReviewDetail(id: number) {
-  return get<ReviewRecord>(`/reviews/${id}`)
+/** 获取复盘详情（支持 uuid 或数字 id） */
+export function getReviewDetail(id: number | string) {
+  const { url, params } = buildReviewUrl(id)
+  return get<ReviewRecord>(url, params)
 }
 
 /** 创建复盘 */
@@ -16,24 +30,28 @@ export function createReview(data: CreateReviewDto) {
   return post<ReviewRecord>('/reviews', data)
 }
 
-/** 更新复盘 */
-export function updateReview(id: number, data: UpdateReviewDto) {
-  return putReq<ReviewRecord>(`/reviews/${id}`, data)
+/** 更新复盘（支持 uuid 或数字 id） */
+export function updateReview(id: number | string, data: UpdateReviewDto) {
+  const { url, params } = buildReviewUrl(id)
+  return putReq<ReviewRecord>(url, data, params ? { params } as AxiosRequestConfig : undefined)
 }
 
-/** 删除复盘 */
-export function deleteReview(id: number) {
-  return del<{ id: number; deletedAt: string }>(`/reviews/${id}`)
+/** 删除复盘（支持 uuid 或数字 id） */
+export function deleteReview(id: number | string) {
+  const { url, params } = buildReviewUrl(id)
+  return del<{ id: number; deletedAt: string }>(url, params ? { params } as AxiosRequestConfig : undefined)
 }
 
-/** 完成个人复盘，保存所有笔记 */
-export function completePersonalReview(id: number, data: SavePersonalReviewsDto) {
-  return post<ReviewRecord>(`/reviews/${id}/personal-complete`, data)
+/** 完成个人复盘，保存所有笔记（支持 uuid 或数字 id） */
+export function completePersonalReview(id: number | string, data: SavePersonalReviewsDto) {
+  const { url, params } = buildReviewUrl(id, '/personal-complete')
+  return post<ReviewRecord>(url, data, params ? { params } as AxiosRequestConfig : undefined)
 }
 
-/** 触发AI复盘完成 */
-export function completeReview(id: number) {
-  return post<ReviewRecord>(`/reviews/${id}/complete`, {})
+/** 触发AI复盘完成（支持 uuid 或数字 id） */
+export function completeReview(id: number | string) {
+  const { url, params } = buildReviewUrl(id, '/complete')
+  return post<ReviewRecord>(url, {}, params ? { params } as AxiosRequestConfig : undefined)
 }
 
 /** 更新持股明细笔记 */
@@ -46,7 +64,8 @@ export function saveHoldingReview(holdingId: number, data: { personalNote: strin
   return post(`/reviews/holdings/${holdingId}/save-personal-review`, data)
 }
 
-/** 批量完成所有持股复盘（DRAFT → COMPLETED） */
-export function batchCompleteHoldings(reviewId: number) {
-  return putReq(`/reviews/${reviewId}/batch-complete-holdings`, {})
+/** 批量完成所有持股复盘（DRAFT → COMPLETED，支持 uuid 或数字 id） */
+export function batchCompleteHoldings(reviewId: number | string) {
+  const { url, params } = buildReviewUrl(reviewId, '/batch-complete-holdings')
+  return putReq(url, {}, params ? { params } as AxiosRequestConfig : undefined)
 }

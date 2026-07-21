@@ -8,6 +8,8 @@
     v-model="visible"
     :title="dialogTitle"
     :width="width"
+    :draggable="true"
+    :resizable="true"
     @close="handleClose"
   >
     <!-- 完全自定义表单 -->
@@ -73,8 +75,8 @@ const props = withDefaults(defineProps<{
   editTitle?: string
   createTitle?: string
   width?: string
-  fields: FieldConfig[]
-  model: Record<string, any>
+  fields?: FieldConfig[]
+  model?: Record<string, any>
   rules?: FormRules
   submitting?: boolean
   labelWidth?: string
@@ -86,6 +88,8 @@ const props = withDefaults(defineProps<{
   width: '500px',
   labelWidth: '100px',
   submitText: '保存',
+  fields: () => [],
+  model: () => ({}),
 })
 
 const emit = defineEmits<{
@@ -114,9 +118,12 @@ watch(visible, (v) => {
 /** 提交：校验通过后 emit confirm */
 async function handleSubmit() {
   const formRefVal = formRef.value
-  if (!formRefVal) return
-  const valid = await (formRefVal as any).validate?.().catch(() => false)
-  if (!valid) return
+  if (formRefVal) {
+    // 有 BaseForm 时执行校验
+    const valid = await (formRefVal as any).validate?.().catch(() => false)
+    if (!valid) return
+  }
+  // 无 BaseForm 时（自定义表单 slot）跳过校验，由父组件自行处理
   emit('confirm', { ...props.model })
 }
 

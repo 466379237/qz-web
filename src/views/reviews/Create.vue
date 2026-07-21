@@ -175,9 +175,9 @@ async function handleSubmit() {
         batchId: finalBatchId,
       })
 
-      // 跳转到个人复盘页面
+      // 跳转到个人复盘页面（使用uuid）
       ElMessage.success('复盘创建成功，请开始个人复盘')
-      router.push({ path: '/reviews/personal', query: { id: reviewRes.data.id } })
+      router.push({ path: '/reviews/personal', query: { uuid: reviewRes.data.uuid } })
     } catch (e: any) {
       ElMessage.error(e.response?.data?.message || e.message || '创建失败')
       console.error('创建复盘失败', e)

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getWeeklyPlans, createWeeklyPlan as createPlanApi, updatePlanStatus as updateStatusApi, reviewWeeklyPlan as reviewPlanApi, deleteWeeklyPlan as deletePlanApi, updateWeeklyPlan as updatePlanApi } from '@/api/weeklyPlan'
+import { getWeeklyPlans, createWeeklyPlan as createPlanApi, updatePlanStatus as updateStatusApi, reviewWeeklyPlan as reviewPlanApi, deleteWeeklyPlan as deletePlanApi, updateWeeklyPlan as updatePlanApi, generateReminderPlans as generateReminderPlansApi } from '@/api/weeklyPlan'
 import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, PaginatedData } from '@/types'
 
 export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
@@ -75,6 +75,12 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     currentMonth.value = { planYear: year, planMonth: month }
   }
 
+  /** 生成指定月的交割日提醒计划，完成后刷新列表 */
+  async function generateReminders(year: number, month: number) {
+    await generateReminderPlansApi(year, month)
+    await fetchPlans()
+  }
+
   /** 根据日期获取计划列表 */
   function getPlansByDate(dateStr: string) {
     return plans.value.filter(p => p.planDate === dateStr)
@@ -83,6 +89,6 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
   return {
     plans, total, page, pageSize, currentMonth, statusFilter, loading, stats,
     fetchPlans, createPlan, updatePlan, deletePlan, updatePlanStatus, reviewPlan,
-    setMonth, getPlansByDate, updateStats
+    setMonth, getPlansByDate, updateStats, generateReminders
   }
 })

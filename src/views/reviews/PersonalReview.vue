@@ -85,8 +85,10 @@
             <span class="metric-value">{{ currentHolding.latestPrice || '-' }}</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">市值</span>
-            <span class="metric-value">{{ currentHolding.marketValue || '-' }}</span>
+            <span class="metric-label">回跌率</span>
+            <span class="metric-value" :class="currentDrawdownFormatted !== '0.00%' ? 'down' : ''">
+              {{ currentDrawdownFormatted }}
+            </span>
           </div>
         </div>
 
@@ -103,54 +105,14 @@
         <!-- 策略配置（可折叠） -->
         <el-collapse v-model="activeStrategyPanel" style="margin-bottom: 16px;">
           <el-collapse-item title="策略配置" name="strategy">
-            <div class="strategy-form">
-              <div class="form-row">
-                <div class="form-item">
-                  <span class="form-label">交易策略</span>
-                  <DictSelect
-                    dict-key="trading_strategy"
-                    :model-value="currentStrategyForm.tradingStrategy"
-                    @update:model-value="updateStrategyField('tradingStrategy', $event)"
-                    placeholder="选择交易策略"
-                    size="small"
-                  />
-                </div>
-                <div class="form-item">
-                  <span class="form-label">网格交易</span>
-                  <DictSelect
-                    dict-key="grid_trading"
-                    :model-value="currentStrategyForm.gridTrading"
-                    @update:model-value="updateStrategyField('gridTrading', $event)"
-                    placeholder="选择网格交易"
-                    size="small"
-                  />
-                </div>
-              </div>
-              <div class="form-row">
-                <div class="form-item">
-                  <span class="form-label">股票锁定</span>
-                  <el-input-number
-                    :model-value="currentStrategyForm.stockLock"
-                    @update:model-value="handleStrategyLockChange('stockLock', $event)"
-                    :min="0"
-                    size="small"
-                    style="width: 160px;"
-                  />
-                </div>
-                <div class="form-item">
-                  <span class="form-label">金额锁定</span>
-                  <el-input-number
-                    :model-value="currentStrategyForm.amountLock"
-                    @update:model-value="handleStrategyLockChange('amountLock', $event)"
-                    :min="0"
-                    :precision="2"
-                    :step="100"
-                    size="small"
-                    style="width: 160px;"
-                  />
-                </div>
-              </div>
-            </div>
+            <BaseForm
+              ref="strategyFormRef"
+              :fields="strategyFields"
+              :model="strategyForm"
+              :columns="4"
+              label-width="100px"
+              size="small"
+            />
           </el-collapse-item>
         </el-collapse>
 
@@ -202,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Plus } from '@element-plus/icons-vue'
@@ -210,7 +172,7 @@ import { getReviewDetail, completePersonalReview, saveHoldingReview, batchComple
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { createWeeklyPlan } from '@/api/weeklyPlan'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
-import DictSelect from '@/components/base/DictSelect.vue'
+import { BaseForm } from '@/components/base'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
 import type { ReviewRecord, ReviewHolding } from '@/types'
 import type { WeeklyPlanDto } from '@/types'
@@ -234,6 +196,14 @@ const stockPoolDataMap = ref<Record<string, {
   stockLock: number | undefined
   amountLock: number | undefined
   stockPoolId: number | undefined
+  warningLine: number | undefined
+  withdrawalLine: number | undefined
+  industry: string
+  stockSource: string
+  note: string
+  remark: string
+  /** 当前回跌率（从最高盈利点的回撤百分比） */
+  currentDrawdown: number | undefined
 }>>({})
 
 /** 策略表单加载状态 */
@@ -241,6 +211,90 @@ const stockPoolLoading = ref(false)
 
 /** 策略配置折叠面板状态 */
 const activeStrategyPanel = ref(['strategy'])
+
+/** BaseForm 组件 ref */
+const strategyFormRef = ref()
+
+/** BaseForm 数据模型 */
+const strategyForm = reactive({
+  warningLine: undefined as number | undefined,
+  withdrawalLine: undefined as number | undefined,
+  stockStatus: '持有' as string,
+  industry: '',
+  stockSource: '',
+  note: '',
+  remark: '',
+  gridTrading: '',
+  tradingStrategy: '',
+  stockLock: undefined as number | undefined,
+  amountLock: undefined as number | undefined,
+})
+
+/** BaseForm 字段配置（10个字段，与 StockDetail.vue 的编辑表单对齐） */
+const strategyFields = [
+  // 第1行：警戒线 | 撤离线 | 持股状态(dict) | 行业(dict)
+  { prop: 'warningLine', label: '警戒线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '120px' },
+  { prop: 'withdrawalLine', label: '撤离线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '120px' },
+  { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态', width: '120px' },
+  { prop: 'industry', label: '行业', type: 'select', dictKey: 'industry', placeholder: '选择行业', width: '120px' },
+  // 第2行：股票来源 | 备注 | 网格交易 | 交易策略
+  { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源', width: '120px' },
+  { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息', width: '120px' },
+  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: 'grid_trading', placeholder: '选择网格交易策略', width: '120px' },
+  { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略', width: '120px' },
+  // 第3行：股票锁定 | 金额锁定
+  { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量', width: '120px' },
+  { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额', width: '120px' },
+]
+
+/** 股票锁定/金额锁定互斥：一方有值则清除另一方 */
+watch(() => strategyForm.stockLock, (val) => {
+  if (val && val > 0) strategyForm.amountLock = undefined
+})
+watch(() => strategyForm.amountLock, (val) => {
+  if (val && val > 0) strategyForm.stockLock = undefined
+})
+
+/** 将后端股池数据同步到 strategyForm */
+function syncStrategyForm(data: any) {
+  strategyForm.warningLine = data.warningLine
+  strategyForm.withdrawalLine = data.withdrawalLine
+  strategyForm.stockStatus = data.stockStatus || '持有'
+  strategyForm.industry = data.industry || ''
+  strategyForm.stockSource = data.stockSource || ''
+  // remark 优先（自动生成的锁检查备注），无 remark 时回退到手动 note
+  strategyForm.note = data.remark || data.note || ''
+  strategyForm.remark = data.remark || ''
+  strategyForm.gridTrading = data.gridTrading || ''
+  strategyForm.tradingStrategy = data.tradingStrategy || ''
+  strategyForm.stockLock = data.stockLock
+  strategyForm.amountLock = data.amountLock
+}
+
+/** 重置 strategyForm 为默认值 */
+function resetStrategyForm() {
+  strategyForm.warningLine = undefined
+  strategyForm.withdrawalLine = undefined
+  strategyForm.stockStatus = '持有'
+  strategyForm.industry = ''
+  strategyForm.stockSource = ''
+  strategyForm.note = ''
+  strategyForm.remark = ''
+  strategyForm.gridTrading = ''
+  strategyForm.tradingStrategy = ''
+  strategyForm.stockLock = undefined
+  strategyForm.amountLock = undefined
+}
+
+/** 切换股票时同步表单数据 */
+watch(currentIndex, () => {
+  const code = currentHolding.value?.stockCode
+  if (code && stockPoolDataMap.value[code]) {
+    syncStrategyForm(stockPoolDataMap.value[code])
+  } else {
+    resetStrategyForm()
+  }
+})
 
 /** StockAssessment 组件 ref */
 const assessmentRef = ref()
@@ -250,7 +304,12 @@ const showPlanDialog = ref(false)
 /** 添加计划提交中状态 */
 const planSubmitting = ref(false)
 
-const reviewId = computed(() => Number(route.query.id))
+/** 从路由获取 reviewId（优先使用 uuid） */
+const reviewId = computed(() => {
+  const uuid = route.query.uuid as string | undefined
+  if (uuid) return uuid
+  return Number(route.query.id)
+})
 
 const currentHolding = computed(() => {
   return holdings.value[currentIndex.value] || null
@@ -300,7 +359,7 @@ const pnlInfo = computed(() => {
   const isProfit = pnlRatio >= 0
   return {
     isProfit,
-    text: `${isProfit ? '+' : ''}${pnlRatio.toFixed(2)}% (${h.unrealizedPnl || 0})`
+    text: `${isProfit ? '+' : ''} ${h.unrealizedPnl || 0}(${pnlRatio.toFixed(2)}% )`
   }
 })
 
@@ -310,27 +369,14 @@ const currentRiskStatus = computed(() => {
   return stockPoolDataMap.value[currentHolding.value.stockCode] || null
 })
 
-/** 当前股票的策略表单数据（双向绑定） */
-const currentStrategyForm = computed({
-  get: () => {
-    const code = currentHolding.value?.stockCode
-    if (!code) return { tradingStrategy: '', gridTrading: '', stockLock: undefined, amountLock: undefined }
-    const data = stockPoolDataMap.value[code]
-    return {
-      tradingStrategy: data?.tradingStrategy || '',
-      gridTrading: data?.gridTrading || '',
-      stockLock: data?.stockLock,
-      amountLock: data?.amountLock,
-    }
-  },
-  set: (val) => {
-    const code = currentHolding.value?.stockCode
-    if (!code) return
-    if (!stockPoolDataMap.value[code]) {
-      stockPoolDataMap.value[code] = { dangerLevel: '', stockStatus: '', tradingStrategy: '', gridTrading: '', stockLock: undefined, amountLock: undefined, stockPoolId: undefined }
-    }
-    Object.assign(stockPoolDataMap.value[code], val)
-  }
+/** 当前股票的回跌率展示值 */
+const currentDrawdownFormatted = computed(() => {
+  const code = currentHolding.value?.stockCode
+  if (!code || !stockPoolDataMap.value[code]) return '-'
+  const drawdown = stockPoolDataMap.value[code].currentDrawdown
+  if (drawdown == null) return '-'
+  // 回跌率始终以负数显示（回撤幅度）
+  return `-${Math.abs(drawdown).toFixed(2)}%`
 })
 
 const loadReview = async () => {
@@ -388,6 +434,17 @@ async function loadStockPoolData() {
         stockLock: data.stockLock,
         amountLock: data.amountLock,
         stockPoolId: data.id,
+        warningLine: data.warningLine,
+        withdrawalLine: data.withdrawalLine,
+        industry: data.industry || '',
+        stockSource: data.stockSource || '',
+        note: data.remark || data.note || '',
+        remark: data.remark || '',
+        currentDrawdown: data.currentDrawdown,
+      }
+      // 首次加载时同步到当前 strategyForm
+      if (i === currentIndex.value) {
+        syncStrategyForm(data)
       }
     }
   })
@@ -400,11 +457,32 @@ async function saveCurrentStrategy() {
   if (!code) return
   const data = stockPoolDataMap.value[code]
   if (!data?.stockPoolId) return
+
+  // 将 strategyForm 同步到缓存
+  Object.assign(data, {
+    warningLine: strategyForm.warningLine,
+    withdrawalLine: strategyForm.withdrawalLine,
+    stockStatus: strategyForm.stockStatus,
+    industry: strategyForm.industry || undefined,
+    stockSource: strategyForm.stockSource || undefined,
+    note: strategyForm.note || undefined,
+    gridTrading: strategyForm.gridTrading || undefined,
+    tradingStrategy: strategyForm.tradingStrategy || undefined,
+    stockLock: strategyForm.stockLock,
+    amountLock: strategyForm.amountLock,
+  })
+
   await updateStockPool(data.stockPoolId, {
-    tradingStrategy: data.tradingStrategy || undefined,
-    gridTrading: data.gridTrading || undefined,
-    stockLock: data.stockLock,
-    amountLock: data.amountLock,
+    warningLine: strategyForm.warningLine,
+    withdrawalLine: strategyForm.withdrawalLine,
+    stockStatus: strategyForm.stockStatus,
+    industry: strategyForm.industry || undefined,
+    stockSource: strategyForm.stockSource || undefined,
+    note: strategyForm.note || undefined,
+    gridTrading: strategyForm.gridTrading || undefined,
+    tradingStrategy: strategyForm.tradingStrategy || undefined,
+    stockLock: strategyForm.stockLock,
+    amountLock: strategyForm.amountLock,
   })
 }
 
@@ -423,32 +501,6 @@ async function saveCurrentAssessment() {
   }
 }
 
-/** 更新策略表单字段 */
-function updateStrategyField(field: string, val: any) {
-  const code = currentHolding.value?.stockCode
-  if (!code) return
-  if (!stockPoolDataMap.value[code]) {
-    stockPoolDataMap.value[code] = { dangerLevel: '', stockStatus: '', tradingStrategy: '', gridTrading: '', stockLock: undefined, amountLock: undefined, stockPoolId: undefined }
-  }
-  ;(stockPoolDataMap.value[code] as any)[field] = val
-}
-
-/** 股票锁定/金额锁定互斥 */
-function handleStrategyLockChange(field: 'stockLock' | 'amountLock', val: number | undefined) {
-  const code = currentHolding.value?.stockCode
-  if (!code) return
-  if (!stockPoolDataMap.value[code]) {
-    stockPoolDataMap.value[code] = { dangerLevel: '', stockStatus: '', tradingStrategy: '', gridTrading: '', stockLock: undefined, amountLock: undefined, stockPoolId: undefined }
-  }
-  if (field === 'stockLock' && val && val > 0) {
-    stockPoolDataMap.value[code].amountLock = undefined
-  }
-  if (field === 'amountLock' && val && val > 0) {
-    stockPoolDataMap.value[code].stockLock = undefined
-  }
-  stockPoolDataMap.value[code][field] = val
-}
-
 const handlePrev = () => {
   if (currentIndex.value > 0) {
     currentIndex.value--
@@ -459,12 +511,16 @@ const handleNext = async () => {
   // 如果没有未编辑的持股，不执行
   if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
 
-  // 并行保存：策略 + 笔记 + 评估条件，任一失败不阻塞切换
-  await Promise.all([
+  // 仅当笔记非空时才保存笔记并标记 DRAFT，避免空笔记被误判为已复盘
+  const note = currentNote.value?.trim() || ''
+  const tasks: Promise<any>[] = [
     saveCurrentStrategy().catch(() => {}),
-    saveCurrentHoldingReview().catch(() => {}),
     saveCurrentAssessment().catch(() => {}),
-  ])
+  ]
+  if (note) {
+    tasks.push(saveCurrentHoldingReview().catch(() => {}))
+  }
+  await Promise.all(tasks)
   ElMessage.success('已保存')
 
   // 检查当前股票是否有风险，有则弹出确认
@@ -491,8 +547,8 @@ const handleNext = async () => {
     }
   }
 
-  // 更新当前持股的本地状态为 DRAFT
-  if (holdings.value[currentIndex.value]) {
+  // 更新当前持股的本地状态为 DRAFT（仅当笔记非空时）
+  if (holdings.value[currentIndex.value] && note) {
     holdings.value[currentIndex.value].personalReviewStatus = 'DRAFT'
   }
 
@@ -565,6 +621,12 @@ const handleComplete = async () => {
       .filter(([_, data]) => data.stockPoolId)
       .map(([code, data]) =>
         updateStockPool(data.stockPoolId!, {
+          warningLine: data.warningLine,
+          withdrawalLine: data.withdrawalLine,
+          stockStatus: data.stockStatus || undefined,
+          industry: data.industry || undefined,
+          stockSource: data.stockSource || undefined,
+          note: data.note || undefined,
           tradingStrategy: data.tradingStrategy || undefined,
           gridTrading: data.gridTrading || undefined,
           stockLock: data.stockLock,
@@ -577,7 +639,7 @@ const handleComplete = async () => {
     const res = await batchCompleteHoldings(reviewId.value)
     if (res.code === 0) {
       ElMessage.success('所有持股复盘已完成！')
-      router.push({ path: '/reviews/detail', query: { id: reviewId.value } })
+      router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
     } else {
       ElMessage.error(res.message || '保存失败，请重试')
     }
@@ -595,7 +657,7 @@ const handleBack = () => {
 
 /** 跳转到复盘详情页查看已完成复盘 */
 const handleViewHistory = () => {
-  router.push({ path: '/reviews/detail', query: { id: reviewId.value } })
+  router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
 }
 
 /** 点击卡片栏切换股票 */
@@ -747,30 +809,6 @@ onMounted(() => {
 .wizard-actions-right {
   display: flex;
   gap: 8px;
-}
-
-.strategy-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
-.form-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.form-label {
-  font-size: 12px;
-  color: var(--text-secondary, #909399);
-  font-weight: 500;
 }
 
 /* ===== 股票切换卡片栏 ===== */

@@ -8,6 +8,8 @@
     :model-value="modelValue"
     :title="`${date} 计划列表`"
     width="800px"
+    :draggable="true"
+    :resizable="true"
     :close-on-click-modal="false"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -31,10 +33,15 @@
       action-width="290"
       stripe
     >
-      <!-- 股票列：名称 + 代码 -->
+      <!-- 股票列：名称 + 代码，风控提醒计划特殊显示 -->
       <template #col-stockName="{ row }">
-        <span class="stock-name">{{ row.stockName }}</span>
-        <span class="stock-code">{{ row.stockCode }}</span>
+        <span v-if="row.source === 'SYSTEM' && row.stockCode === 'POS_CTRL'" class="stock-name stock-name--risk">
+          仓位控制 (风控提醒)
+        </span>
+        <template v-else>
+          <span class="stock-name">{{ row.stockName }}</span>
+          <span class="stock-code">{{ row.stockCode }}</span>
+        </template>
       </template>
 
       <!-- 优先级列：tag 标签 -->
@@ -71,6 +78,11 @@
           </el-tag>
         </span>
         <span v-else class="empty-value">-</span>
+      </template>
+
+      <!-- 内容列：直接显示 -->
+      <template #col-content="{ row }">
+        <span>{{ row.content || '-' }}</span>
       </template>
 
       <!-- 操作列：根据状态显示不同按钮，删除按钮始终可见 -->
@@ -154,6 +166,7 @@ const columns: ColumnConfig[] = [
   { prop: 'priority', label: '优先', width: 60 },
   { prop: 'action', label: '操作', width: 65 },
   { prop: 'status', label: '状态', width: 70 },
+  { prop: 'content', label: '内容', minWidth: 160 },
   {
     prop: 'targetPrice',
     label: '目标价',
@@ -162,7 +175,6 @@ const columns: ColumnConfig[] = [
     formatter: (row: any) => row.targetPrice != null ? `¥${row.targetPrice.toFixed(3)}` : '-',
   },
   { prop: 'actualPrice', label: '实际价', minWidth: 110 },
-  { prop: 'content', label: '内容', minWidth: 120, ellipsis: true },
   { prop: 'note', label: '备注', minWidth: 90, ellipsis: true },
 ]
 
@@ -258,6 +270,10 @@ function handleViewReview(plan: WeeklyPlan) {
 }
 .stock-name {
   font-weight: 600;
+  font-size: 13px;
+}
+.stock-name--risk {
+  color: #e6a23c;
   font-size: 13px;
 }
 .stock-code {

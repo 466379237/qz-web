@@ -22,8 +22,11 @@
             <el-option label="已跳过" value="SKIPPED" />
           </el-select>
         </div>
-        <el-button type="primary" size="small" @click="openAddDialog()">
-          新增计划
+        <el-button size="small" @click="handleGenerateReminders" :disabled="generatingReminders">
+          {{ generatingReminders ? '生成中...' : '生成提醒计划' }}
+        </el-button>
+        <el-button size="small" @click="handleExportNextWorkday">
+          导出下个工作日计划
         </el-button>
       </div>
     </BaseCard>
@@ -53,7 +56,18 @@
       <span v-for="(w, i) in deliveryWarnings.warnings" :key="i" style="margin-left: 12px;">
         {{ w.date }} {{ w.name }}
       </span>
-      <span style="margin-left: 12px; color: var(--text-secondary);">建议交割日前2天降低仓位</span>
+      <div style="margin-top: 6px; font-size: 12px;">
+        <span v-if="deliveryWarnings.reminderDays.length" style="color: var(--warning);">仓位控制提醒：</span>
+        <template v-for="(rd, i) in deliveryWarnings.reminderDays" :key="i">
+          <el-tag
+            :type="rd.dayOffset === -1 ? 'danger' : 'warning'"
+            size="small"
+            style="margin-left: 6px;"
+          >
+            {{ rd.date }} {{ rd.dayOffset === -1 ? '减仓至70%以下' : '减仓至80%以下' }}
+          </el-tag>
+        </template>
+      </div>
     </div>
 
     <EventDialog
@@ -93,6 +107,8 @@
       v-model="viewReviewVisible"
       title="复盘详情"
       width="450px"
+      draggable
+      resizable
     >
       <div v-if="viewingPlan" class="review-detail">
         <el-descriptions :column="1" border size="small">
@@ -122,6 +138,30 @@
         <el-button type="primary" @click="viewReviewVisible = false">关闭</el-button>
       </template>
     </el-dialog>
+
+    <!-- 导出下个工作日计划弹窗 -->
+    <el-dialog
+      v-model="exportDialogVisible"
+      :title="`下个工作日计划（${exportPlanDate}）`"
+      width="600px"
+      draggable
+      resizable
+    >
+      <el-input
+        v-model="exportPlanText"
+        type="textarea"
+        :rows="12"
+        readonly
+        placeholder="暂无计划"
+        style="font-family: monospace;"
+      />
+      <template #footer>
+        <el-button @click="copyExportText" :disabled="!exportPlanText">
+          复制到剪贴板
+        </el-button>
+        <el-button type="primary" @click="exportDialogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -132,6 +172,7 @@ import { BaseCard, CalendarPanel } from '@/components/base'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, CalendarEvent } from '@/types'
 import { useCalendarEventStore } from '@/stores/calendarEvent'
+import { getWeeklyPlans, generateReminderPlans as generateReminderPlansApi } from '@/api/weeklyPlan'
 import EventDialog from '@/components/EventDialog.vue'
 import WeeklyPlanDialog from './WeeklyPlanDialog.vue'
 import PlanListDialog from './PlanListDialog.vue'
@@ -151,6 +192,14 @@ const selectedDate = ref('')
 const editingPlan = ref<WeeklyPlan | null>(null)
 const reviewingPlan = ref<WeeklyPlan | null>(null)
 const viewingPlan = ref<WeeklyPlan | null>(null)
+
+/** 生成提醒计划加载状态 */
+const generatingReminders = ref(false)
+
+/** 导出下个工作日计划弹窗 */
+const exportDialogVisible = ref(false)
+const exportPlanDate = ref('')
+const exportPlanText = ref('')
 
 const calendarDate = ref(new Date())
 
@@ -200,27 +249,28 @@ const deliveryWarnings = computed(() => {
   const month = store.currentMonth.planMonth - 1
   const warnings: { date: string; name: string }[] = []
   const deliveryMap = new Map<string, string>()
+  const reminderDays: { date: string; dayOffset: number; label: string }[] = []
 
   const indexFutures = getIndexFuturesDate(year, month)
   if (indexFutures) {
     warnings.push({ date: formatDateShort(indexFutures), name: '股指期货交割日' })
-    addDeliveryDates(indexFutures, '股指期货', deliveryMap)
+    addDeliveryDates(indexFutures, '股指期货', deliveryMap, reminderDays)
   }
 
   const etfOptions = getEtfOptionsDate(year, month)
   if (etfOptions) {
     warnings.push({ date: formatDateShort(etfOptions), name: 'ETF期权交割日' })
-    addDeliveryDates(etfOptions, 'ETF期权', deliveryMap)
+    addDeliveryDates(etfOptions, 'ETF期权', deliveryMap, reminderDays)
   }
 
   const a50 = getA50Date(year, month)
   if (a50) {
     warnings.push({ date: formatDateShort(a50), name: '富时A50交割日' })
-    addDeliveryDates(a50, '富时A50', deliveryMap)
+    addDeliveryDates(a50, '富时A50', deliveryMap, reminderDays)
   }
 
   warnings.sort((a, b) => a.date.localeCompare(b.date))
-  return { warnings, deliveryMap }
+  return { warnings, deliveryMap, reminderDays }
 })
 
 function getIndexFuturesDate(year: number, month: number): Date | null {
@@ -252,7 +302,12 @@ function getA50Date(year: number, month: number): Date | null {
   return lastTradeDay
 }
 
-function addDeliveryDates(deliveryDate: Date, name: string, map: Map<string, string>) {
+function addDeliveryDates(
+  deliveryDate: Date,
+  name: string,
+  map: Map<string, string>,
+  reminderDays: { date: string; dayOffset: number; label: string }[]
+) {
   const d = new Date(deliveryDate)
   for (let i = 2; i >= 0; i--) {
     const copy = new Date(d)
@@ -260,7 +315,16 @@ function addDeliveryDates(deliveryDate: Date, name: string, map: Map<string, str
     const y = copy.getFullYear()
     const m = String(copy.getMonth() + 1).padStart(2, '0')
     const day = String(copy.getDate()).padStart(2, '0')
-    map.set(`${y}-${m}-${day}`, name)
+    const dateKey = `${y}-${m}-${day}`
+    if (i === 0) {
+      map.set(dateKey, name) // 交割日本身
+    } else if (i === 1) {
+      map.set(dateKey, '≤70%') // T-1：仓位控制70%以下
+      reminderDays.push({ date: `${m}/${day}`, dayOffset: -1, label: '减仓至70%以下' })
+    } else {
+      map.set(dateKey, '≤80%') // T-2：仓位控制80%以下
+      reminderDays.push({ date: `${m}/${day}`, dayOffset: -2, label: '减仓至80%以下' })
+    }
   }
 }
 
@@ -282,8 +346,35 @@ function formatDateTime(dateStr: string): string {
   })
 }
 
-onMounted(() => {
-  store.fetchPlans()
+/** 静默自动生成当前月的交割日提醒计划 */
+async function autoGenerateReminders() {
+  try {
+    const { planYear, planMonth } = store.currentMonth
+    await generateReminderPlansApi(planYear, planMonth)
+    await store.fetchPlans()
+  } catch {
+    // 静默失败，不影响页面显示
+  }
+}
+
+/** 手动生成当前月的交割日提醒计划 */
+async function handleGenerateReminders() {
+  generatingReminders.value = true
+  try {
+    const { planYear, planMonth } = store.currentMonth
+    await store.generateReminders(planYear, planMonth)
+    ElMessage.success('提醒计划已生成')
+  } catch (e: any) {
+    ElMessage.error(e.message || '生成失败')
+  } finally {
+    generatingReminders.value = false
+  }
+}
+
+onMounted(async () => {
+  await store.fetchPlans()
+  // 加载后自动生成提醒计划（静默执行）
+  autoGenerateReminders()
   const now = new Date()
   eventStore.fetchEvents(now.getFullYear(), now.getMonth() + 1)
 })
@@ -369,7 +460,91 @@ function openViewReviewDialog(plan: WeeklyPlan) {
   viewReviewVisible.value = true
 }
 
-function prevMonth() {
+/** 格式化日期为 YYYY-MM-DD */
+function formatDateKey(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+/**
+ * 查找下一个工作日（跳过周末和节假日）
+ */
+function findNextWorkingDay(): string {
+  const today = new Date()
+  const next = new Date(today)
+  next.setDate(next.getDate() + 1)
+  // 连续查找，直到找到非周末、非节假日的工作日
+  while (next.getDay() === 0 || next.getDay() === 6 || holidayMap.has(formatDateKey(next))) {
+    next.setDate(next.getDate() + 1)
+  }
+  return formatDateKey(next)
+}
+
+/**
+ * 获取操作类型中文标签
+ */
+function actionLabel(action: string): string {
+  const map: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '关注' }
+  return map[action] || action
+}
+
+/**
+ * 获取状态中文标签
+ */
+function statusLabel(status: string): string {
+  const map: Record<string, string> = {
+    PENDING: '待执行', EXECUTED: '已执行', CANCELLED: '已取消',
+    SKIPPED: '已跳过', REVIEWED: '已复盘',
+  }
+  return map[status] || status
+}
+
+/**
+ * 导出下个工作日计划
+ * 查询 API 获取下个工作日的计划列表，按行显示在文本域中
+ */
+async function handleExportNextWorkday() {
+  const dateStr = findNextWorkingDay()
+  exportPlanDate.value = dateStr
+  exportPlanText.value = ''
+  exportDialogVisible.value = true
+
+  try {
+    // 直接通过 API 查询指定日期的计划（确保跨月也能查到）
+    const res = await getWeeklyPlans({ planDate: dateStr })
+    const plans: WeeklyPlan[] = res.data?.list ?? []
+    if (plans.length === 0) {
+      exportPlanText.value = `【${dateStr}】暂无计划`
+      return
+    }
+
+    // 按行格式化：操作 股票名(代码) @ 目标价 | 状态 | 备注
+    const lines = plans.map((p) => {
+      const action = actionLabel(p.action)
+      const status = statusLabel(p.status)
+      const priceStr = p.targetPrice != null ? ` @ ¥${p.targetPrice.toFixed(3)}` : ''
+      const noteStr = p.note ? ` | ${p.note}` : ''
+      return `${action} ${p.stockName}(${p.stockCode})${priceStr} | ${status}${noteStr}`
+    })
+    exportPlanText.value = lines.join('\n')
+  } catch {
+    exportPlanText.value = '查询计划失败，请稍后重试'
+  }
+}
+
+/** 复制导出文本到剪贴板 */
+async function copyExportText() {
+  try {
+    await navigator.clipboard.writeText(exportPlanText.value)
+    ElMessage.success('已复制到剪贴板')
+  } catch {
+    ElMessage.error('复制失败，请手动选择复制')
+  }
+}
+
+async function prevMonth() {
   const { planYear, planMonth } = store.currentMonth
   if (planMonth <= 1) {
     store.setMonth(planYear - 1, 12)
@@ -378,10 +553,12 @@ function prevMonth() {
     store.setMonth(planYear, planMonth - 1)
     calendarDate.value = new Date(planYear, planMonth - 2, 1)
   }
-  store.fetchPlans()
+  await store.fetchPlans()
+  // 切换月份后自动生成提醒计划
+  autoGenerateReminders()
 }
 
-function nextMonth() {
+async function nextMonth() {
   const { planYear, planMonth } = store.currentMonth
   if (planMonth >= 12) {
     store.setMonth(planYear + 1, 1)
@@ -390,14 +567,17 @@ function nextMonth() {
     store.setMonth(planYear, planMonth + 1)
     calendarDate.value = new Date(planYear, planMonth, 1)
   }
-  store.fetchPlans()
+  await store.fetchPlans()
+  // 切换月份后自动生成提醒计划
+  autoGenerateReminders()
 }
 
-function goToday() {
+async function goToday() {
   const now = new Date()
   store.setMonth(now.getFullYear(), now.getMonth() + 1)
   calendarDate.value = now
-  store.fetchPlans()
+  await store.fetchPlans()
+  autoGenerateReminders()
 }
 </script>
 

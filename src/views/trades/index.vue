@@ -44,7 +44,7 @@
 
     <!-- 详情弹窗 -->
     <template #dialog>
-      <el-dialog v-model="detailVisible" title="批次详情" width="800px">
+      <el-dialog v-model="detailVisible" title="批次详情" width="800px" draggable resizable>
         <el-table :data="detailRecords" border stripe size="small" max-height="500">
           <el-table-column prop="stockCode" label="代码" width="90" />
           <el-table-column prop="stockName" label="名称" width="100" />
@@ -187,9 +187,9 @@ async function handleStartReview(batch: SnapshotBatch) {
       title: reviewTitle,
       batchId: batch.batchId,
     })
-    // 跳转到个人复盘页面
+    // 跳转到个人复盘页面（使用uuid）
     ElMessage.success('复盘创建成功，请开始个人复盘')
-    router.push({ path: '/reviews/personal', query: { id: res.data.id } })
+    router.push({ path: '/reviews/personal', query: { uuid: res.data.uuid } })
   } catch (err: any) {
     ElMessage.error(err.response?.data?.message || err.message || '创建复盘失败')
     console.error('创建复盘失败', err)
