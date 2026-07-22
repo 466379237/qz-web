@@ -99,6 +99,32 @@ export interface TradeDto {
 export type WeeklyPlanAction = 'BUY' | 'SELL' | 'WATCH'
 export type WeeklyPlanStatus = 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'SKIPPED' | 'REVIEWED'
 
+/** 计划模板 */
+export interface PlanTemplate {
+  id: number
+  uuid: string
+  /** 模板类型标识（如 BUY_STOCK/SELL_STOCK/POSITION_CTRL） */
+  type: string
+  /** 模板名称（如 买入股票） */
+  name: string
+  /** 默认操作方向 */
+  action: WeeklyPlanAction
+  /** 默认优先级 */
+  priority: 1 | 2 | 3
+  /** 默认颜色 */
+  color: string
+  /** 默认计划内容模板 */
+  content?: string
+  /** 默认备注模板 */
+  note?: string
+  /** 排序号 */
+  sort: number
+  /** 是否启用 */
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 export interface WeeklyPlan {
   id: number
   uuid: string
@@ -119,6 +145,8 @@ export interface WeeklyPlan {
   color?: string
   status: WeeklyPlanStatus
   source?: string
+  /** 模板类型标识 */
+  planType?: string
   executedTradeId?: number
   executedAt?: string
   targetReached?: boolean
@@ -143,6 +171,8 @@ export interface WeeklyPlanDto {
   priority?: 1 | 2 | 3
   content?: string
   color?: string
+  /** 模板类型标识 */
+  planType?: string
 }
 
 export interface ReviewPlanDto {
@@ -170,6 +200,8 @@ export interface HoldingSnapshot {
   totalCost: number
   unrealizedPnl: number
   pnlRatio: number
+  /** 当前跌落(%)，由后端 ...r spread 返回 */
+  currentDrawdown?: number
 }
 
 /** 上传快照响应 */
@@ -379,6 +411,10 @@ export interface ReviewRecord {
   aiReviewResult?: any
   status: ReviewStatus
   note?: string
+  /** 今天总体感受 */
+  overallFeeling?: string
+  /** 今日持仓百分比 */
+  positionPercent?: number
   createdAt: string
   updatedAt: string
   holdings?: ReviewHolding[]
@@ -390,6 +426,10 @@ export interface CreateReviewDto {
   reviewTime?: string
   content?: string
   note?: string
+  /** 今天总体感受 */
+  overallFeeling?: string
+  /** 今日持仓百分比 */
+  positionPercent?: number
   holdingData?: any[]
 }
 

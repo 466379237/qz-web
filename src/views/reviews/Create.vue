@@ -24,6 +24,28 @@
           />
         </el-form-item>
 
+        <el-form-item label="今天总体感受">
+          <el-input
+            v-model="form.overallFeeling"
+            type="textarea"
+            :rows="2"
+            placeholder="记录今日交易的整体感受..."
+            maxlength="255"
+            show-word-limit
+          />
+        </el-form-item>
+
+        <el-form-item label="今日持仓(%)">
+          <el-input-number
+            v-model="form.positionPercent"
+            :min="0"
+            :max="100"
+            :precision="1"
+            controls-position="right"
+            style="width: 200px;"
+          />
+        </el-form-item>
+
         <el-divider content-position="left">上传持股数据</el-divider>
 
         <el-tabs v-model="uploadType" type="card">
@@ -103,6 +125,8 @@ const form = reactive({
   title: '',
   reviewTime: '',
   note: '',
+  overallFeeling: '',
+  positionPercent: null as number | null,
 })
 
 const rules: FormRules = {
@@ -173,6 +197,8 @@ async function handleSubmit() {
         reviewTime: form.reviewTime || undefined,
         note: form.note || undefined,
         batchId: finalBatchId,
+        overallFeeling: form.overallFeeling || undefined,
+        positionPercent: form.positionPercent || undefined,
       })
 
       // 跳转到个人复盘页面（使用uuid）

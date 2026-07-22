@@ -30,7 +30,7 @@
       :data="filteredPlans"
       :show-pagination="false"
       show-actions
-      action-width="290"
+      :action-width="220"
       stripe
     >
       <!-- 股票列：名称 + 代码，风控提醒计划特殊显示 -->
@@ -65,6 +65,14 @@
         </el-tag>
       </template>
 
+      <!-- 类型列：模板类型标签 -->
+      <template #col-planType="{ row }">
+        <el-tag v-if="row.planType" size="small" :type="planTypeTagType(row.planType)">
+          {{ planTypeLabel(row.planType) }}
+        </el-tag>
+        <span v-else class="empty-value">-</span>
+      </template>
+
       <!-- 实际价列：价格 + 达标/未达标标签 -->
       <template #col-actualPrice="{ row }">
         <span v-if="row.actualPrice != null">
@@ -89,7 +97,6 @@
       <template #action="{ row }">
         <template v-if="row.status === 'PENDING'">
           <el-button type="success" link size="small" @click="handleMarkExecuted(row)">标记已执行</el-button>
-          <el-button type="info" link size="small" @click="handleMarkCancelled(row)">取消</el-button>
           <el-button type="primary" link size="small" @click="handleEdit(row)">编辑</el-button>
         </template>
         <template v-else-if="row.status === 'EXECUTED'">
@@ -164,18 +171,13 @@ const filteredPlans = computed(() => {
 const columns: ColumnConfig[] = [
   { prop: 'stockName', label: '股票', minWidth: 120 },
   { prop: 'priority', label: '优先', width: 60 },
-  { prop: 'action', label: '操作', width: 65 },
+  
+  { prop: 'planType', label: '类型', width: 80 },
   { prop: 'status', label: '状态', width: 70 },
   { prop: 'content', label: '内容', minWidth: 160 },
-  {
-    prop: 'targetPrice',
-    label: '目标价',
-    width: 85,
-    align: 'right',
-    formatter: (row: any) => row.targetPrice != null ? `¥${row.targetPrice.toFixed(3)}` : '-',
-  },
-  { prop: 'actualPrice', label: '实际价', minWidth: 110 },
+
   { prop: 'note', label: '备注', minWidth: 90, ellipsis: true },
+  { prop: 'action', label: '操作', width: 65 },
 ]
 
 /* ==================== 标签映射 ==================== */
@@ -220,6 +222,26 @@ function priorityLabel(priority?: number): string {
 function priorityTagType(priority?: number): string {
   const map: Record<number, string> = { 1: 'danger', 2: 'warning', 3: 'info' }
   return priority != null ? map[priority] || 'info' : 'info'
+}
+
+/** 模板类型名称映射 */
+function planTypeLabel(type?: string): string {
+  const map: Record<string, string> = {
+    BUY_STOCK: '买入',
+    SELL_STOCK: '卖出',
+    POSITION_CTRL: '风控',
+  }
+  return type ? (map[type] || type) : '-'
+}
+
+/** 模板类型标签颜色 */
+function planTypeTagType(type?: string): string {
+  const map: Record<string, string> = {
+    BUY_STOCK: 'danger',
+    SELL_STOCK: 'success',
+    POSITION_CTRL: 'warning',
+  }
+  return type ? (map[type] || 'info') : 'info'
 }
 
 /* ==================== 事件处理 ==================== */

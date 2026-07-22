@@ -5,7 +5,7 @@
 -->
 <template>
   <el-card shadow="never" style="margin-bottom: 16px;">
-    <el-form :model="model" inline size="small">
+    <el-form :model="model" inline size="small" @submit.prevent="$emit('search')">
       <!-- 筛选字段 -->
       <el-form-item
         v-for="field in fields"

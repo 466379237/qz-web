@@ -16,13 +16,36 @@
     :rules="rules"
     :submitting="submitting"
     label-width="90px"
-    :columns="3"
+    :columns="1"
     @update:model-value="emit('update:modelValue', $event)"
     @confirm="handleConfirm"
   >
-    <!-- 股票代码：自定义输入框，maxlength=6 -->
+    <!-- 模板选择（仅在新增时显示） -->
+    <template #field-planType="{ model }">
+      <el-select v-if="!isEdit" v-model="selectedTemplate" value-key="type" placeholder="选择模板快速填充" clearable @change="handleTemplateChange" style="width: 100%;">
+        <el-option
+          v-for="tpl in templates"
+          :key="tpl.type"
+          :label="tpl.name"
+          :value="tpl"
+        />
+      </el-select>
+      <span v-else class="empty-value">{{ model.planType || '-' }}</span>
+    </template>
+
+    <!-- 股票选择：输入框样式触发弹出框 -->
     <template #field-stockCode="{ model }">
-      <el-input v-model="model.stockCode" placeholder="6位股票代码" maxlength="6" />
+      <el-input
+        :model-value="model.stockCode && model.stockName ? `${model.stockName} (${model.stockCode})` : ''"
+        placeholder="请选择股票"
+        readonly
+        @click="stockPickerVisible = true"
+        style="cursor: pointer;"
+      >
+        <template #suffix>
+          <el-icon><ArrowDown /></el-icon>
+        </template>
+      </el-input>
     </template>
 
     <!-- 计划日期：日期选择器 -->
@@ -47,14 +70,22 @@
       <el-input v-model="model.content" placeholder="计划详细内容" />
     </template>
   </EditDialog>
+
+  <!-- 股池选择弹出框（放在 EditDialog 外部） -->
+  <StockPickerDialog
+    v-model="stockPickerVisible"
+    @confirm="handleStockSelected"
+  />
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, watch } from 'vue'
 import type { FormRules } from 'element-plus'
-import { EditDialog } from '@/components/base'
+import { ArrowDown } from '@element-plus/icons-vue'
+import { EditDialog, StockPickerDialog } from '@/components/base'
 import type { FieldConfig } from '@/components/base'
-import type { WeeklyPlan, WeeklyPlanDto } from '@/types'
+import type { WeeklyPlan, WeeklyPlanDto, PlanTemplate } from '@/types'
+import { getPlanTemplates } from '@/api/planTemplate'
 
 const props = defineProps<{
   modelValue: boolean
@@ -70,6 +101,9 @@ const emit = defineEmits<{
 const isEdit = ref(false)
 const submitting = ref(false)
 const now = new Date()
+const templates = ref<PlanTemplate[]>([])
+const selectedTemplate = ref<PlanTemplate | null>(null)
+const stockPickerVisible = ref(false)
 
 const form = reactive({
   stockCode: '',
@@ -83,11 +117,12 @@ const form = reactive({
   color: '#409eff',
   content: '',
   note: '',
+  planType: '',
 })
 
 const fields: FieldConfig[] = [
-  { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '6位股票代码' },
-  { prop: 'stockName', label: '股票名称', type: 'input', placeholder: '股票名称' },
+  { prop: 'planType', label: '选择模板', type: 'input', placeholder: '选择模板快速填充' },
+  { prop: 'stockCode', label: '股票', type: 'input', placeholder: '点击选择股票' },
   {
     prop: 'action', label: '操作方向', type: 'select',
     options: [
@@ -120,8 +155,6 @@ const fields: FieldConfig[] = [
 ]
 
 const rules: FormRules = {
-  stockCode: [{ required: true, message: '请输入股票代码', trigger: 'blur' }],
-  stockName: [{ required: true, message: '请输入股票名称', trigger: 'blur' }],
   action: [{ required: true, message: '请选择操作方向', trigger: 'change' }],
   planDate: [{ required: true, message: '请选择计划日期', trigger: 'change' }],
   content: [{ required: true, message: '请输入计划内容', trigger: 'blur' }],
@@ -131,9 +164,44 @@ function disabledDate(time: Date) {
   return time.getTime() < Date.now() - 365 * 24 * 60 * 60 * 1000
 }
 
+/** 选择模板后自动填充字段 */
+function handleTemplateChange(tpl: PlanTemplate | null) {
+  if (!tpl) return
+  form.action = tpl.action
+  form.priority = tpl.priority
+  form.color = tpl.color
+  updateContentFromTemplate(tpl)
+  form.note = tpl.note || ''
+}
+
+/** 股池选择确认 */
+function handleStockSelected(stock: { stockCode: string; stockName: string }) {
+  form.stockCode = stock.stockCode
+  form.stockName = stock.stockName
+  // 如果已选模板，重新填充 content 占位符
+  if (selectedTemplate.value) {
+    updateContentFromTemplate(selectedTemplate.value)
+  }
+  stockPickerVisible.value = false
+}
+
+/** 根据模板和当前表单数据填充 content */
+function updateContentFromTemplate(tpl: PlanTemplate) {
+  form.content = tpl.content
+    ? tpl.content
+        .replace('{stockName}', form.stockName || '')
+        .replace('{stockCode}', form.stockCode || '')
+        .replace('{targetPrice}', String(form.targetPrice || 0))
+    : ''
+}
+
 watch(() => props.modelValue, (v) => {
   if (v) {
     isEdit.value = !!props.plan
+    // 加载模板列表
+    getPlanTemplates().then(res => {
+      templates.value = res.data || []
+    }).catch(() => {})
     if (props.plan) {
       form.stockCode = props.plan.stockCode
       form.stockName = props.plan.stockName
@@ -145,6 +213,8 @@ watch(() => props.modelValue, (v) => {
       form.color = props.plan.color || '#409eff'
       form.content = props.plan.content || ''
       form.note = props.plan.note || ''
+      form.planType = props.plan.planType || ''
+      selectedTemplate.value = null
     } else {
       form.stockCode = ''
       form.stockName = ''
@@ -156,6 +226,8 @@ watch(() => props.modelValue, (v) => {
       form.color = '#409eff'
       form.content = ''
       form.note = ''
+      form.planType = ''
+      selectedTemplate.value = null
     }
   }
 })
@@ -176,6 +248,14 @@ function handleConfirm(data: Record<string, any>) {
     status: data.status || 'todo',
     color: data.color || '#409eff',
     note: data.note || undefined,
+    planType: selectedTemplate.value?.type || undefined,
   } as WeeklyPlanDto)
 }
 </script>
+
+<style scoped>
+.empty-value {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+</style>

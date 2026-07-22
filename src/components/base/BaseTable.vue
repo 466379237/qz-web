@@ -62,7 +62,7 @@
             <!-- 默认显示字段值 -->
             <template v-else>
               <span :style="col.ellipsis ? ellipsisStyle : {}">
-                {{ row[col.prop] ?? '-' }}
+                {{ row[col.prop] ?? '---' }}
               </span>
             </template>
           </slot>
@@ -181,7 +181,7 @@ const { dataMap } = useDictData(dictKeys.value)
  */
 function getDictLabel(col: ColumnConfig, row: any): string {
   const opts = dataMap.value.get(col.dictKey!)
-  return opts ? getDictLabelByValue(opts, row[col.prop]) : (row[col.prop] ?? '-')
+  return opts ? getDictLabelByValue(opts, row[col.prop]) : (row[col.prop] ?? '---')
 }
 
 /* 超长省略样式 */

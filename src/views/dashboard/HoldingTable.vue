@@ -112,20 +112,20 @@
       <template #col-dangerLevel="{ row }">
         <el-tag v-if="row.dangerLevel === 'warning'" type="warning" size="small">注意</el-tag>
         <el-tag v-else-if="row.dangerLevel === 'danger'" type="danger" size="small">危险</el-tag>
-        <span v-else>-</span>
+        <span v-else>---</span>
       </template>
       <!-- 警戒线列 -->
       <template #col-warningLine="{ row }">
-        {{ row.warningLine != null ? row.warningLine + '%' : '-' }}
+        {{ row.warningLine != null ? row.warningLine + '%' : '---' }}
       </template>
       <!-- 撤离线列 -->
       <template #col-withdrawalLine="{ row }">
-        {{ row.withdrawalLine != null ? row.withdrawalLine + '%' : '-' }}
+        {{ row.withdrawalLine != null ? row.withdrawalLine + '%' : '---' }}
       </template>
       <!-- 回跌率列：始终以负数显示（回跌即亏损） -->
       <template #col-currentDrawdown="{ row }">
         <span :class="(row.currentDrawdown || 0) !== 0 ? 'down' : ''">
-          {{ row.currentDrawdown != null ? -Math.abs(row.currentDrawdown) + '%' : '-' }}
+          {{ row.currentDrawdown != null ? -Math.abs(row.currentDrawdown) + '%' : '---' }}
         </span>
       </template>
       <!-- 股票来源列：双击编辑 -->
@@ -134,7 +134,7 @@
           style="cursor: pointer; border-bottom: 1px dashed var(--text-secondary);"
           @dblclick="handleEditStockSource(row)"
         >
-          {{ stockSourceOptions.find(o => o.value === row.stockSource)?.label || row.stockSource || '-' }}
+          {{ stockSourceOptions.find(o => o.value === row.stockSource)?.label || row.stockSource || '---' }}
         </span>
       </template>
       <!-- 操作列：详情按钮 -->

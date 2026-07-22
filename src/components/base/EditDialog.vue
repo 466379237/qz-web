@@ -111,10 +111,6 @@ watch(() => props.modelValue, (v) => {
   visible.value = v
 })
 
-watch(visible, (v) => {
-  emit('update:modelValue', v)
-})
-
 /** 提交：校验通过后 emit confirm */
 async function handleSubmit() {
   const formRefVal = formRef.value

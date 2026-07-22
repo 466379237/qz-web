@@ -21,6 +21,13 @@
       />
     </div>
 
+    <!-- 回跌率曲线图 -->
+    <div v-if="drawdownChartOption" class="drawdown-chart">
+      <el-divider />
+      <h4 style="margin: 0 0 8px; font-size: 13px; color: var(--text-secondary);">回跌率趋势</h4>
+      <VChart :option="drawdownChartOption" autoresize style="height: 200px;" />
+    </div>
+
     <!-- 添加条件弹窗 -->
     <DictPickerDialog
       v-model="addConditionDialogVisible"
@@ -38,11 +45,16 @@ import { ElMessage } from 'element-plus'
 import { getAssessmentConditions, saveAssessmentConditions } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
 import { BaseCard, DictPickerDialog } from '@/components/base'
-import type { AssessmentConditionItem } from '@/types'
+import { formatMoney } from '@/utils/format'
+import type { AssessmentConditionItem, HoldingSnapshot } from '@/types'
+import VChart from 'vue-echarts'
+import 'echarts'
 
 const props = defineProps<{
   /** 股票代码（必传） */
   stockCode: string
+  /** 快照历史数据（含 currentDrawdown），传入时在卡片底部展示回跌率曲线 */
+  snapshotHistory?: HoldingSnapshot[]
 }>()
 
 const emit = defineEmits<{
@@ -182,6 +194,66 @@ async function loadConditionLabels() {
     }
   } catch { /* ignore */ }
 }
+
+/** 回跌率曲线图 option */
+const drawdownChartOption = computed(() => {
+  const snapshots = props.snapshotHistory
+  if (!snapshots || snapshots.length < 2) return null
+
+  // 按日期升序排列
+  const sorted = [...snapshots]
+    .filter(s => s.currentDrawdown != null)
+    .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
+
+  if (sorted.length < 2) return null
+
+  // 计算最高利润（从快照中取 unrealizedPnl 最大值）及对应的日期
+  const maxPnl = Math.max(...sorted.map(s => s.unrealizedPnl ?? 0))
+  const maxPnlSnapshot = sorted.find(s => (s.unrealizedPnl ?? 0) === maxPnl)
+  const maxPnlDate = maxPnlSnapshot?.snapshotDate ?? ''
+
+  return {
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any[]) => {
+        if (!params || params.length === 0) return ''
+        const param = params[0]
+        const index = param.dataIndex
+        const snap = sorted[index]
+        if (!snap) return ''
+        return [
+          `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${snap.snapshotDate}</div>`,
+          `<div>回跌率：<b style="color:#f56c6c">${param.value}%</b></div>`,
+          `<div>目前利润：<b style="color:${(snap.unrealizedPnl ?? 0) >= 0 ? '#67c23a' : '#f56c6c'}">${formatMoney(snap.unrealizedPnl ?? 0)}</b></div>`,
+          `<div>最高利润：<b style="color:#e6a23c">${formatMoney(maxPnl)}</b></div>`,
+          `<div>最高盈利日：<b style="color:#e6a23c">${maxPnlDate}</b></div>`,
+          `<div>目前价格：<b>${formatMoney(snap.latestPrice ?? 0)}</b></div>`,
+        ].join('')
+      },
+    },
+    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: sorted.map(s => s.snapshotDate.slice(5)), // MM-DD
+      axisLabel: { rotate: 45, fontSize: 11 },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { formatter: '{value}%' },
+    },
+    series: [{
+      data: sorted.map(s => -Math.abs(s.currentDrawdown!)),
+      type: 'line',
+      smooth: true,
+      lineStyle: { color: '#f56c6c', width: 2 },
+      itemStyle: { color: '#f56c6c' },
+      areaStyle: {
+        color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+          colorStops: [{ offset: 0, color: 'rgba(245,108,108,0.3)' }, { offset: 1, color: 'rgba(245,108,108,0.02)' }] }
+      },
+    }],
+  }
+})
 
 onMounted(() => {
   loadAvailableConditions()

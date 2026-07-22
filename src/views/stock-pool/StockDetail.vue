@@ -239,12 +239,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { BaseCard, BaseForm, ConfirmDialog } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
+import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { getCachedDictOptions } from '@/composables/useDataDict'
 import type { StockPoolItem, StockRoundRecord } from '@/types'
 import {
@@ -297,7 +298,7 @@ async function loadData() {
     stockName.value = poolRes.data.stockName || ''
     roundRecords.value = recordsRes.data || []
     // 同步编辑表单
-    syncEditForm(poolRes.data)
+    syncFromData(poolRes.data)
   } catch {
     ElMessage.error('加载数据失败')
   } finally {
@@ -350,83 +351,20 @@ const tradingStrategyLabel = computed(() => {
   return found ? found.label : item.value!.tradingStrategy
 })
 
-/* ========== 编辑表单 ========== */
+/* ========== 编辑表单（策略配置） ========== */
 
-const editForm = reactive({
-  warningLine: undefined as number | undefined,
-  withdrawalLine: undefined as number | undefined,
-  stockStatus: '持有' as string,
-  industry: '',
-  stockSource: '',
-  note: '',
-  gridTrading: '',
-  tradingStrategy: '',
-  stockLock: undefined as number | undefined,
-  amountLock: undefined as number | undefined,
-})
+/** 策略配置组合式函数 */
+const { form: editForm, fields: editFields, syncFromData, getSaveData, setupWatchers } = useStrategyConfig()
+setupWatchers()
 const formRef = ref()
-
-/** 编辑信息字段配置 */
-const editFields = [
-  { prop: 'warningLine', label: '警戒线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '160px' },
-  { prop: 'withdrawalLine', label: '撤离线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '160px' },
-  { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态', width: '140px' },
-  { prop: 'industry', label: '行业', type: 'select', dictKey: 'industry', placeholder: '选择行业' },
-  { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源' },
-  { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息（上传后将自动生成锁检查备注）' },
-  // --- 交易策略 ---
-  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: 'grid_trading', placeholder: '选择网格交易策略' },
-  { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略' },
-  // --- 锁定设置（二选一） ---
-  { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量（与金额锁定二选一）' },
-  { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额（与股票锁定二选一）' },
-]
 const editSaving = ref(false)
-
 const editRules = {}
-
-function syncEditForm(data: StockPoolItem) {
-  editForm.warningLine = data.warningLine
-  editForm.withdrawalLine = data.withdrawalLine
-  editForm.stockStatus = data.stockStatus || '持有'
-  editForm.industry = data.industry || ''
-  editForm.stockSource = data.stockSource || ''
-  // remark 优先（锁检查自动生成），无 remark 时回退到手动 note
-  editForm.note = data.remark || data.note || ''
-  editForm.gridTrading = data.gridTrading || ''
-  editForm.tradingStrategy = data.tradingStrategy || ''
-  editForm.stockLock = data.stockLock
-  editForm.amountLock = data.amountLock
-}
-
-/* 股票锁定与金额锁定互斥 */
-watch(() => editForm.stockLock, (val) => {
-  if (val && val > 0) {
-    editForm.amountLock = undefined
-  }
-})
-watch(() => editForm.amountLock, (val) => {
-  if (val && val > 0) {
-    editForm.stockLock = undefined
-  }
-})
 
 /** 统一保存：同时保存编辑信息和股票评估 */
 async function handleSaveAll() {
   editSaving.value = true
   try {
-    await updateStockPool(item.value!.id, {
-      warningLine: editForm.warningLine,
-      withdrawalLine: editForm.withdrawalLine,
-      stockStatus: editForm.stockStatus,
-      industry: editForm.industry || undefined,
-      stockSource: editForm.stockSource || undefined,
-      note: editForm.note || undefined,
-      gridTrading: editForm.gridTrading || undefined,
-      tradingStrategy: editForm.tradingStrategy || undefined,
-      stockLock: editForm.stockLock,
-      amountLock: editForm.amountLock,
-    })
+    await updateStockPool(item.value!.id, getSaveData())
     // 同时保存股票评估
     if (assessmentRef.value?.saveAssessment) {
       await assessmentRef.value.saveAssessment()
@@ -443,7 +381,7 @@ async function handleSaveAll() {
 
 /** 进入编辑模式 */
 function enterEditMode() {
-  if (item.value) syncEditForm(item.value)
+  if (item.value) syncFromData(item.value)
   isEditing.value = true
 }
 

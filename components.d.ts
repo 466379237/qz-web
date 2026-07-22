@@ -77,6 +77,7 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     SearchBar: typeof import('./src/components/base/SearchBar.vue')['default']
     StockAssessment: typeof import('./src/components/stock/StockAssessment.vue')['default']
+    StockPickerDialog: typeof import('./src/components/base/StockPickerDialog.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

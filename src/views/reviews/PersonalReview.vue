@@ -90,6 +90,14 @@
               {{ currentDrawdownFormatted }}
             </span>
           </div>
+          <div class="metric-item">
+            <span class="metric-label">警戒价格</span>
+            <span class="metric-value warning-price">{{ currentWarningPrice != null ? currentWarningPrice.toFixed(3) : '-' }}</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">撤离价格</span>
+            <span class="metric-value withdrawal-price">{{ currentWithdrawalPrice != null ? currentWithdrawalPrice.toFixed(3) : '-' }}</span>
+          </div>
         </div>
 
         <el-divider />
@@ -99,6 +107,7 @@
           ref="assessmentRef"
           v-if="currentHolding?.stockCode"
           :stock-code="currentHolding.stockCode"
+          :snapshot-history="holdingStore.snapshotHistory"
           style="margin-bottom: 16px;"
         />
 
@@ -164,8 +173,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useHoldingStore } from '@/stores/holding'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Plus } from '@element-plus/icons-vue'
 import { getReviewDetail, completePersonalReview, saveHoldingReview, batchCompleteHoldings } from '@/api/review'
@@ -174,11 +184,13 @@ import { createWeeklyPlan } from '@/api/weeklyPlan'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
 import { BaseForm } from '@/components/base'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
+import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import type { ReviewRecord, ReviewHolding } from '@/types'
 import type { WeeklyPlanDto } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
+const holdingStore = useHoldingStore()
 
 const loading = ref(true)
 const submitting = ref(false)
@@ -204,6 +216,10 @@ const stockPoolDataMap = ref<Record<string, {
   remark: string
   /** 当前回跌率（从最高盈利点的回撤百分比） */
   currentDrawdown: number | undefined
+  /** 警戒价格 */
+  warningPrice: number | undefined
+  /** 撤离价格 */
+  withdrawalPrice: number | undefined
 }>>({})
 
 /** 策略表单加载状态 */
@@ -215,84 +231,20 @@ const activeStrategyPanel = ref(['strategy'])
 /** BaseForm 组件 ref */
 const strategyFormRef = ref()
 
-/** BaseForm 数据模型 */
-const strategyForm = reactive({
-  warningLine: undefined as number | undefined,
-  withdrawalLine: undefined as number | undefined,
-  stockStatus: '持有' as string,
-  industry: '',
-  stockSource: '',
-  note: '',
-  remark: '',
-  gridTrading: '',
-  tradingStrategy: '',
-  stockLock: undefined as number | undefined,
-  amountLock: undefined as number | undefined,
-})
+/** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
+const { form: strategyForm, fields: strategyFields, syncFromData, resetForm, setupWatchers } = useStrategyConfig()
+setupWatchers()
 
-/** BaseForm 字段配置（10个字段，与 StockDetail.vue 的编辑表单对齐） */
-const strategyFields = [
-  // 第1行：警戒线 | 撤离线 | 持股状态(dict) | 行业(dict)
-  { prop: 'warningLine', label: '警戒线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '120px' },
-  { prop: 'withdrawalLine', label: '撤离线(%)', type: 'number', min: 0, max: 50, precision: 2, step: 0.5, width: '120px' },
-  { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态', width: '120px' },
-  { prop: 'industry', label: '行业', type: 'select', dictKey: 'industry', placeholder: '选择行业', width: '120px' },
-  // 第2行：股票来源 | 备注 | 网格交易 | 交易策略
-  { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源', width: '120px' },
-  { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息', width: '120px' },
-  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: 'grid_trading', placeholder: '选择网格交易策略', width: '120px' },
-  { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略', width: '120px' },
-  // 第3行：股票锁定 | 金额锁定
-  { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量', width: '120px' },
-  { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额', width: '120px' },
-]
-
-/** 股票锁定/金额锁定互斥：一方有值则清除另一方 */
-watch(() => strategyForm.stockLock, (val) => {
-  if (val && val > 0) strategyForm.amountLock = undefined
-})
-watch(() => strategyForm.amountLock, (val) => {
-  if (val && val > 0) strategyForm.stockLock = undefined
-})
-
-/** 将后端股池数据同步到 strategyForm */
-function syncStrategyForm(data: any) {
-  strategyForm.warningLine = data.warningLine
-  strategyForm.withdrawalLine = data.withdrawalLine
-  strategyForm.stockStatus = data.stockStatus || '持有'
-  strategyForm.industry = data.industry || ''
-  strategyForm.stockSource = data.stockSource || ''
-  // remark 优先（自动生成的锁检查备注），无 remark 时回退到手动 note
-  strategyForm.note = data.remark || data.note || ''
-  strategyForm.remark = data.remark || ''
-  strategyForm.gridTrading = data.gridTrading || ''
-  strategyForm.tradingStrategy = data.tradingStrategy || ''
-  strategyForm.stockLock = data.stockLock
-  strategyForm.amountLock = data.amountLock
-}
-
-/** 重置 strategyForm 为默认值 */
-function resetStrategyForm() {
-  strategyForm.warningLine = undefined
-  strategyForm.withdrawalLine = undefined
-  strategyForm.stockStatus = '持有'
-  strategyForm.industry = ''
-  strategyForm.stockSource = ''
-  strategyForm.note = ''
-  strategyForm.remark = ''
-  strategyForm.gridTrading = ''
-  strategyForm.tradingStrategy = ''
-  strategyForm.stockLock = undefined
-  strategyForm.amountLock = undefined
-}
-
-/** 切换股票时同步表单数据 */
+/** 切换股票时加载快照历史 + 同步表单数据 */
 watch(currentIndex, () => {
   const code = currentHolding.value?.stockCode
+  if (code) {
+    holdingStore.fetchSnapshotHistory(code)
+  }
   if (code && stockPoolDataMap.value[code]) {
-    syncStrategyForm(stockPoolDataMap.value[code])
+    syncFromData(stockPoolDataMap.value[code])
   } else {
-    resetStrategyForm()
+    resetForm()
   }
 })
 
@@ -379,6 +331,20 @@ const currentDrawdownFormatted = computed(() => {
   return `-${Math.abs(drawdown).toFixed(2)}%`
 })
 
+/** 当前股票的警戒价格 */
+const currentWarningPrice = computed(() => {
+  const code = currentHolding.value?.stockCode
+  if (!code || !stockPoolDataMap.value[code]) return null
+  return stockPoolDataMap.value[code].warningPrice
+})
+
+/** 当前股票的撤离价格 */
+const currentWithdrawalPrice = computed(() => {
+  const code = currentHolding.value?.stockCode
+  if (!code || !stockPoolDataMap.value[code]) return null
+  return stockPoolDataMap.value[code].withdrawalPrice
+})
+
 const loadReview = async () => {
   try {
     loading.value = true
@@ -404,6 +370,11 @@ const loadReview = async () => {
 
       // 加载股池数据（风险状态 + 策略表单）
       await loadStockPoolData()
+
+      // 加载当前第一只股票的快照历史（用于回跌率曲线图）
+      if (currentHolding.value?.stockCode) {
+        holdingStore.fetchSnapshotHistory(currentHolding.value.stockCode)
+      }
     } else {
       ElMessage.error(res.message || '加载复盘详情失败')
     }
@@ -441,10 +412,12 @@ async function loadStockPoolData() {
         note: data.remark || data.note || '',
         remark: data.remark || '',
         currentDrawdown: data.currentDrawdown,
+        warningPrice: data.warningPrice,
+        withdrawalPrice: data.withdrawalPrice,
       }
       // 首次加载时同步到当前 strategyForm
       if (i === currentIndex.value) {
-        syncStrategyForm(data)
+        syncFromData(data)
       }
     }
   })
@@ -459,31 +432,10 @@ async function saveCurrentStrategy() {
   if (!data?.stockPoolId) return
 
   // 将 strategyForm 同步到缓存
-  Object.assign(data, {
-    warningLine: strategyForm.warningLine,
-    withdrawalLine: strategyForm.withdrawalLine,
-    stockStatus: strategyForm.stockStatus,
-    industry: strategyForm.industry || undefined,
-    stockSource: strategyForm.stockSource || undefined,
-    note: strategyForm.note || undefined,
-    gridTrading: strategyForm.gridTrading || undefined,
-    tradingStrategy: strategyForm.tradingStrategy || undefined,
-    stockLock: strategyForm.stockLock,
-    amountLock: strategyForm.amountLock,
-  })
+  const saveData = getSaveData()
+  Object.assign(data, saveData)
 
-  await updateStockPool(data.stockPoolId, {
-    warningLine: strategyForm.warningLine,
-    withdrawalLine: strategyForm.withdrawalLine,
-    stockStatus: strategyForm.stockStatus,
-    industry: strategyForm.industry || undefined,
-    stockSource: strategyForm.stockSource || undefined,
-    note: strategyForm.note || undefined,
-    gridTrading: strategyForm.gridTrading || undefined,
-    tradingStrategy: strategyForm.tradingStrategy || undefined,
-    stockLock: strategyForm.stockLock,
-    amountLock: strategyForm.amountLock,
-  })
+  await updateStockPool(data.stockPoolId, saveData)
 }
 
 /** 保存当前持股的个人复盘笔记到 review_holdings，标记为 DRAFT */
@@ -513,15 +465,29 @@ const handleNext = async () => {
 
   // 仅当笔记非空时才保存笔记并标记 DRAFT，避免空笔记被误判为已复盘
   const note = currentNote.value?.trim() || ''
+
+  // 先保存评估条件（单独处理，确保错误不被静默吞掉）
+  let assessmentSaved = false
+  try {
+    await saveCurrentAssessment()
+    assessmentSaved = true
+  } catch (e) {
+    console.error('保存评估条件失败:', e)
+  }
+
   const tasks: Promise<any>[] = [
     saveCurrentStrategy().catch(() => {}),
-    saveCurrentAssessment().catch(() => {}),
   ]
   if (note) {
     tasks.push(saveCurrentHoldingReview().catch(() => {}))
   }
   await Promise.all(tasks)
-  ElMessage.success('已保存')
+
+  if (assessmentSaved) {
+    ElMessage.success('已保存')
+  } else {
+    ElMessage.warning('部分数据保存失败，请检查评估条件')
+  }
 
   // 检查当前股票是否有风险，有则弹出确认
   if (currentRiskStatus.value) {
@@ -616,7 +582,12 @@ const handleComplete = async () => {
 
   submitting.value = true
   try {
-    // 先保存所有股票的策略到 stock_pool
+    // 先保存当前股票的评估条件（确保在完成前持久化）
+    await saveCurrentAssessment().catch((e) => {
+      console.error('保存评估条件失败(完成复盘时):', e)
+    })
+
+    // 保存所有股票的策略到 stock_pool
     const savePromises = Object.entries(stockPoolDataMap.value)
       .filter(([_, data]) => data.stockPoolId)
       .map(([code, data]) =>
@@ -783,6 +754,8 @@ onMounted(() => {
   font-size: 16px;
   font-weight: 500;
 }
+.metric-value.warning-price { color: #E6A23C; }
+.metric-value.withdrawal-price { color: #F56C6C; }
 
 .review-input-section {
   margin-bottom: 24px;

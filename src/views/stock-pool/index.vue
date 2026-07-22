@@ -62,55 +62,11 @@
     width="500px"
     submit-text="确定"
     :submitting="createSaving"
+    :fields="createFields"
+    :model="createForm"
+    :rules="createRules"
     @confirm="handleCreateConfirm"
-  >
-    <template #form>
-      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px" size="small">
-        <el-form-item label="证券代码" prop="stockCode">
-          <el-input v-model="createForm.stockCode" placeholder="股票代码" />
-        </el-form-item>
-        <el-form-item label="证券名称" prop="stockName">
-          <el-input v-model="createForm.stockName" placeholder="股票名称" />
-        </el-form-item>
-        <el-form-item label="警戒线(%)" prop="warningLine">
-          <el-input-number v-model="createForm.warningLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
-        </el-form-item>
-        <el-form-item label="撤离线(%)" prop="withdrawalLine">
-          <el-input-number v-model="createForm.withdrawalLine" :min="0" :max="50" :precision="2" :step="0.5" style="width: 160px;" />
-        </el-form-item>
-        <el-form-item label="持股状态" prop="stockStatus">
-          <el-select v-model="createForm.stockStatus" style="width: 140px;">
-            <el-option label="持有" value="持有" />
-            <el-option label="试探" value="试探" />
-            <el-option label="稳定" value="稳定" />
-            <el-option label="紧急" value="紧急" />
-            <el-option label="撤离" value="撤离" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="行业" prop="industry">
-          <el-input v-model="createForm.industry" placeholder="所属行业" />
-        </el-form-item>
-        <el-form-item label="股票来源" prop="stockSource">
-          <DictSelect dictKey="stock_source" v-model="createForm.stockSource" placeholder="选择股票来源" />
-        </el-form-item>
-        <el-form-item label="备注" prop="note">
-          <el-input v-model="createForm.note" placeholder="备注信息" />
-        </el-form-item>
-        <el-form-item label="网格交易" prop="gridTrading">
-          <DictSelect dictKey="grid_trading" v-model="createForm.gridTrading" placeholder="选择网格交易策略" />
-        </el-form-item>
-        <el-form-item label="交易策略" prop="tradingStrategy">
-          <DictSelect dictKey="trading_strategy" v-model="createForm.tradingStrategy" placeholder="选择交易策略" />
-        </el-form-item>
-        <el-form-item label="股票锁定" prop="stockLock">
-          <el-input-number v-model="createForm.stockLock" :min="0" style="width: 160px;" placeholder="与金额锁定二选一" />
-        </el-form-item>
-        <el-form-item label="金额锁定" prop="amountLock">
-          <el-input-number v-model="createForm.amountLock" :min="0" :precision="2" :step="100" style="width: 160px;" placeholder="与股票锁定二选一" />
-        </el-form-item>
-      </el-form>
-    </template>
-  </EditDialog>
+  />
 </template>
 
 <script setup lang="ts">
@@ -119,11 +75,12 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
 import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/components/base'
-import DictSelect from '@/components/base/DictSelect.vue'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { getCachedDictOptions } from '@/composables/useDataDict'
+import { useStrategyConfig } from '@/composables/useStrategyConfig'
+import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS } from '@/constants/strategyConfig'
 
 const router = useRouter()
 
@@ -262,57 +219,51 @@ const createDialogVisible = ref(false)
 const createForm = reactive({
   stockCode: '',
   stockName: '',
-  warningLine: undefined as number | undefined,
-  withdrawalLine: undefined as number | undefined,
+  warningLine: undefined,
+  withdrawalLine: undefined,
   stockStatus: '持有',
   industry: '',
   stockSource: '',
   note: '',
   gridTrading: '',
   tradingStrategy: '',
-  stockLock: undefined as number | undefined,
-  amountLock: undefined as number | undefined,
+  stockLock: undefined,
+  amountLock: undefined,
 })
-
-/* 股票锁定与金额锁定互斥（新增弹窗） */
-watch(() => createForm.stockLock, (val) => {
-  if (val && val > 0) {
-    createForm.amountLock = undefined
-  }
-})
-watch(() => createForm.amountLock, (val) => {
-  if (val && val > 0) {
-    createForm.stockLock = undefined
-  }
-})
-
 const createSaving = ref(false)
-const createFormRef = ref()
+
+/** 策略配置组合式函数（共享策略字段互斥监听） */
+const { setupWatchers } = useStrategyConfig()
+setupWatchers()
+
+/** 基础字段 + 策略字段合并为新增弹窗字段配置 */
+const createFields = [
+  { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '股票代码' },
+  { prop: 'stockName', label: '证券名称', type: 'input', placeholder: '股票名称' },
+  ...STRATEGY_CONFIG_FIELDS,
+]
 
 const createRules = {
   stockCode: [{ required: true, message: '请输入证券代码', trigger: 'blur' }],
   stockName: [{ required: true, message: '请输入证券名称', trigger: 'blur' }],
 }
 
+/* 股票锁定与金额锁定互斥（新增弹窗） */
+watch(() => createForm.stockLock, (val) => {
+  if (val && val > 0) createForm.amountLock = undefined
+})
+watch(() => createForm.amountLock, (val) => {
+  if (val && val > 0) createForm.stockLock = undefined
+})
+
 function handleAdd() {
   createForm.stockCode = ''
   createForm.stockName = ''
-  createForm.warningLine = undefined
-  createForm.withdrawalLine = undefined
-  createForm.stockStatus = '持有'
-  createForm.industry = ''
-  createForm.stockSource = ''
-  createForm.note = ''
-  createForm.gridTrading = ''
-  createForm.tradingStrategy = ''
-  createForm.stockLock = undefined
-  createForm.amountLock = undefined
+  Object.assign(createForm, STRATEGY_CONFIG_DEFAULTS)
   createDialogVisible.value = true
 }
 
 async function handleCreateConfirm() {
-  const valid = await createFormRef.value?.validate().catch(() => false)
-  if (!valid) return
   createSaving.value = true
   try {
     await store.createItem({

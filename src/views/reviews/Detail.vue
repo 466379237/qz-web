@@ -41,6 +41,12 @@
         <el-descriptions-item label="持股数量" :span="2">
           {{ review?.holdings?.length || 0 }} 只
         </el-descriptions-item>
+        <el-descriptions-item v-if="review?.overallFeeling" label="今天总体感受" :span="2">
+          {{ review.overallFeeling }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="review?.positionPercent !== undefined && review?.positionPercent !== null" label="今日持仓(%)">
+          {{ review.positionPercent }}%
+        </el-descriptions-item>
         <el-descriptions-item v-if="review?.content" label="复盘总结" :span="2">
           {{ review.content }}
         </el-descriptions-item>
@@ -296,13 +302,13 @@ onMounted(() => {
 }
 
 .pnl-badge.profit {
-  background: var(--success-light);
-  color: var(--success);
+  background: var(--danger-light);
+  color: var(--danger);
 }
 
 .pnl-badge.loss {
-  background: var(--danger-light);
-  color: var(--danger);
+  background: var(--success-light);
+  color: var(--success);
 }
 
 .holding-grid {
@@ -330,11 +336,11 @@ onMounted(() => {
 }
 
 .profit-text {
-  color: var(--success);
+  color: var(--danger);
 }
 
 .loss-text {
-  color: var(--danger);
+  color: var(--success);
 }
 
 .personal-note-section {
