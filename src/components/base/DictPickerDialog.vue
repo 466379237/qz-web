@@ -25,7 +25,7 @@
       @reset="handleReset"
     />
 
-    <!-- 列表 + 分页：使用 BaseTable 组件 -->
+    <!-- 列表 + 分页：使用 BaseTable 组件，始终显示选择栏 -->
     <BaseTable
       :columns="columns"
       :data="list"
@@ -33,8 +33,7 @@
       :page="page"
       :page-size="pageSize"
       :total="total"
-      :show-selection="multiple"
-      :row-click="multiple ? undefined : handleRowClick"
+      show-selection
       show-index
       show-pagination
       @page-change="handlePageChange"
@@ -166,23 +165,13 @@ function handleSizeChange(size: number) {
 
 /* ==================== 选中逻辑 ==================== */
 
-/** 单选：当前选中的行 */
-const selectedRow = ref<DictItem | null>(null)
-/** 多选：勾选的行列表 */
+/** 勾选的行列表 */
 const selectedRows = ref<DictItem[]>([])
 
 /** 是否有选中项（控制确定按钮禁用状态） */
-const hasSelection = computed(() => {
-  if (props.multiple) return selectedRows.value.length > 0
-  return selectedRow.value !== null
-})
+const hasSelection = computed(() => selectedRows.value.length > 0)
 
-/** 单选：行点击选中 */
-function handleRowClick(row: DictItem) {
-  selectedRow.value = row
-}
-
-/** 多选：勾选变化 */
+/** 勾选变化 */
 function handleSelectionChange(rows: any[]) {
   selectedRows.value = rows as DictItem[]
 }
@@ -193,8 +182,8 @@ function handleConfirm() {
   if (props.multiple) {
     emit('confirm', selectedRows.value.map((r) => r.dictValue))
   } else {
-    if (selectedRow.value) {
-      emit('confirm', selectedRow.value.dictValue)
+    if (selectedRows.value.length > 0) {
+      emit('confirm', selectedRows.value[0].dictValue)
     }
   }
   emit('update:modelValue', false)
@@ -210,7 +199,6 @@ watch(
   () => props.modelValue,
   (v) => {
     if (v) {
-      selectedRow.value = null
       selectedRows.value = []
       filters.value = { keyword: '', searchQuery: '' }
       page.value = 1

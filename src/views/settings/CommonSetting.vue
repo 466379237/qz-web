@@ -65,6 +65,7 @@
       :rules="formRules"
       :submitting="saving"
       label-width="90px"
+      :columns="1"
       @confirm="handleAddSave"
       @close="handleAddDialogClosed"
     />
@@ -80,6 +81,7 @@
       :rules="formRules"
       :submitting="saving"
       label-width="90px"
+      :columns="1"
       @confirm="handleEditSave"
       @close="handleEditDialogClosed"
     />
@@ -101,6 +103,7 @@ const saving = ref(false)
 const groupMap: Record<string, string> = {
   system: '系统参数',
   notification: '通知设置',
+  grid_trading: '网格交易',
 }
 
 /** 查询栏字段配置 */
@@ -205,6 +208,7 @@ const formFields: FieldConfig[] = [
   { prop: 'configGroup', label: '分组', type: 'select', options: [
     { label: '系统参数', value: 'system' },
     { label: '通知设置', value: 'notification' },
+    { label: '网格交易', value: 'grid_trading' },
   ] },
   { prop: 'description', label: '说明', type: 'input', placeholder: '配置说明（选填）' },
 ]
@@ -217,6 +221,7 @@ const editFormFields: FieldConfig[] = [
   { prop: 'configGroup', label: '分组', type: 'select', options: [
     { label: '系统参数', value: 'system' },
     { label: '通知设置', value: 'notification' },
+    { label: '网格交易', value: 'grid_trading' },
   ] },
   { prop: 'description', label: '说明', type: 'input', placeholder: '配置说明（选填）' },
 ]

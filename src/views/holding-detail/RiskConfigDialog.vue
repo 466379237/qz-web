@@ -18,14 +18,24 @@
         <el-button size="small" type="primary" @click="handleSaveStatus" :loading="statusSaving">更新状态</el-button>
       </div>
       <div class="risk-row">
+        <span class="risk-label">回跌线套餐</span>
+        <DictSelect
+          v-model="form.pullbackLinePackage"
+          dict-key="pullback_line"
+          style="width: 160px;"
+          :clearable="false"
+        />
+      </div>
+      <div class="risk-row">
         <span class="risk-label">警戒线</span>
         <el-input-number
           v-model="form.warningLine"
           :min="0"
-          :max="50"
+          :max="100"
           :precision="2"
           :step="1"
           size="small"
+          disabled
           style="width: 160px;"
         />
         <span class="risk-hint">% 亏损超过此比例时自动标记为「紧急」</span>
@@ -35,10 +45,11 @@
         <el-input-number
           v-model="form.withdrawalLine"
           :min="0"
-          :max="50"
+          :max="100"
           :precision="2"
           :step="1"
           size="small"
+          disabled
           style="width: 160px;"
         />
         <span class="risk-hint">% 亏损超过此比例时自动标记为「撤离」</span>
@@ -59,6 +70,9 @@ import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { updateHoldingStatus } from '@/api/holding'
 import { saveStopLossConfig } from '@/api/stopLoss'
+import DictSelect from '@/components/base/DictSelect.vue'
+import { parsePullbackLinePackage } from '@/constants/strategyConfig'
+import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
 /** 持股状态字典 */
 const holdingStatusOpts = [
@@ -91,19 +105,36 @@ const visible = computed({
 /** 表单数据 */
 const form = reactive({
   holdingStatus: '持有',
-  warningLine: 4 as number | undefined,
-  withdrawalLine: 8 as number | undefined,
+  pullbackLinePackage: '40_70' as string,
+  warningLine: 40 as number | undefined,
+  withdrawalLine: 70 as number | undefined,
 })
 
 const riskSaving = ref(false)
 const statusSaving = ref(false)
 
 /** 从 props 同步到表单 */
-watch(() => props.modelValue, (val) => {
+watch(() => props.modelValue, async (val) => {
   if (val) {
     form.holdingStatus = props.holdingStatus || '持有'
-    form.warningLine = props.warningLine ?? 4
-    form.withdrawalLine = props.withdrawalLine ?? 8
+    form.warningLine = props.warningLine ?? 40
+    form.withdrawalLine = props.withdrawalLine ?? 70
+    // 反查回跌线套餐
+    await loadDictOptions('pullback_line')
+    const candidate = props.warningLine !== undefined && props.warningLine !== null
+      ? `${props.warningLine}_${props.withdrawalLine}`
+      : ''
+    const opts = getCachedDictOptions('pullback_line')
+    form.pullbackLinePackage = opts.some(o => o.value === candidate) ? candidate : '40_70'
+  }
+})
+
+/** 回跌线套餐联动：选择套餐时自动填充警戒线/撤离线 */
+watch(() => form.pullbackLinePackage, (val) => {
+  const parsed = parsePullbackLinePackage(val)
+  if (parsed) {
+    form.warningLine = parsed.warningLine
+    form.withdrawalLine = parsed.withdrawalLine
   }
 })
 

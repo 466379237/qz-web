@@ -7,7 +7,6 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AddConditionDialog: typeof import('./src/components/stock/AddConditionDialog.vue')['default']
     AppLayout: typeof import('./src/components/AppLayout.vue')['default']
     BaseCard: typeof import('./src/components/base/BaseCard.vue')['default']
     BaseForm: typeof import('./src/components/base/BaseForm.vue')['default']
@@ -15,6 +14,7 @@ declare module 'vue' {
     CalendarPanel: typeof import('./src/components/CalendarPanel.vue')['default']
     ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
     DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
+    DictPickerInput: typeof import('./src/components/base/DictPickerInput.vue')['default']
     DictSelect: typeof import('./src/components/base/DictSelect.vue')['default']
     EditDialog: typeof import('./src/components/base/EditDialog.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
@@ -27,6 +27,7 @@ declare module 'vue' {
     ElCol: typeof import('element-plus/es')['ElCol']
     ElCollapse: typeof import('element-plus/es')['ElCollapse']
     ElCollapseItem: typeof import('element-plus/es')['ElCollapseItem']
+    ElCollapseTransition: typeof import('element-plus/es')['ElCollapseTransition']
     ElColorPicker: typeof import('element-plus/es')['ElColorPicker']
     ElContainer: typeof import('element-plus/es')['ElContainer']
     ElDatePicker: typeof import('element-plus/es')['ElDatePicker']
@@ -65,7 +66,6 @@ declare module 'vue' {
     ElTabs: typeof import('element-plus/es')['ElTabs']
     ElTag: typeof import('element-plus/es')['ElTag']
     ElText: typeof import('element-plus/es')['ElText']
-    ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTransfer: typeof import('element-plus/es')['ElTransfer']
     ElUpload: typeof import('element-plus/es')['ElUpload']
@@ -78,6 +78,8 @@ declare module 'vue' {
     SearchBar: typeof import('./src/components/base/SearchBar.vue')['default']
     StockAssessment: typeof import('./src/components/stock/StockAssessment.vue')['default']
     StockPickerDialog: typeof import('./src/components/base/StockPickerDialog.vue')['default']
+    StockTabBar: typeof import('./src/components/reviews/StockTabBar.vue')['default']
+    WatchlistQueryDialog: typeof import('./src/components/WatchlistQueryDialog.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

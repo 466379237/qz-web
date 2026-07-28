@@ -3,7 +3,8 @@
  * 配置化表格：通过 columns 数组声明列，支持 formatter/badge 渲染
  * 支持操作列插槽 #action、单元格插槽 #col-${prop}
  * 内置分页：通过 total/page/pageSize 控制，默认每页 10 条
- * 内置多选列：通过 showSelection 控制，默认开启
+ * 内置多选列：通过 showSelection 控制，默认关闭
+ * 内置列配置：通过 showColumnSettings 启用，支持显示/隐藏/拖拽排序
 -->
 <template>
   <div>
@@ -28,7 +29,7 @@
       <el-table-column v-if="showIndex" type="index" width="50" label="序号" align="center" />
 
       <el-table-column
-        v-for="col in columns"
+        v-for="col in resolvedColumns"
         :key="col.prop"
         :prop="col.prop"
         :label="col.label"
@@ -82,25 +83,72 @@
       </el-table-column>
     </el-table>
 
-    <!-- 分页 footer -->
+    <!-- 分页 footer：左侧按钮区 + 右侧分页 -->
     <div v-if="showPagination && total !== undefined" class="base-table__footer">
-      <slot name="footer-prepend" />
-      <el-pagination
-        :current-page="page ?? 1"
-        :page-size="pageSize ?? 10"
-        :total="total"
-        :page-sizes="pageSizes"
-        layout="total, sizes, prev, pager, next"
-        small
-        @current-change="(p: number) => $emit('page-change', p)"
-        @size-change="(s: number) => $emit('size-change', s)"
-      />
+      <div class="base-table__footer-left">
+        <slot name="footer-left" />
+        <!-- 内置列配置按钮 -->
+        <el-button
+          v-if="showColumnSettings"
+          size="small"
+          @click="columnSettingsVisible = true"
+        >
+          <el-icon><Setting /></el-icon>
+          列设置
+        </el-button>
+      </div>
+      <div class="base-table__footer-right">
+        <el-pagination
+          :current-page="page ?? 1"
+          :page-size="pageSize ?? 10"
+          :total="total"
+          :page-sizes="pageSizes"
+          layout="total, sizes, prev, pager, next"
+          small
+          @current-change="(p: number) => $emit('page-change', p)"
+          @size-change="(s: number) => $emit('size-change', s)"
+        />
+      </div>
     </div>
+
+    <!-- 列配置弹窗 -->
+    <el-dialog
+      v-model="columnSettingsVisible"
+      title="列设置"
+      width="360px"
+      draggable
+      @opened="initColumnSettingsSortable"
+      @closed="destroyColumnSettingsSortable"
+    >
+      <div v-if="localColumnOptions.length" class="column-settings__list">
+        <div
+          v-for="col in localColumnOptions"
+          :key="col.prop"
+          class="column-settings__item"
+          :data-prop="col.prop"
+        >
+          <el-icon class="drag-handle"><Rank /></el-icon>
+          <el-checkbox
+            v-model="col.checked"
+            :disabled="visibleColumnCount === 1 && col.checked"
+            @change="handleColumnSettingsChange"
+          >
+            {{ col.label }}
+          </el-checkbox>
+        </div>
+        <el-divider style="margin: 4px 0;" />
+        <el-button size="small" type="danger" link @click="handleResetColumnSettings">
+          重置为默认
+        </el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { Setting, Rank } from '@element-plus/icons-vue'
+import Sortable from 'sortablejs'
 import type { ColumnConfig } from './types'
 import { useDictData, getDictLabelByValue } from '@/composables/useDataDict'
 
@@ -119,13 +167,17 @@ import { useDictData, getDictLabelByValue } from '@/composables/useDataDict'
  * @prop total - 总条数（分页）
  * @prop page - 当前页（分页）
  * @prop pageSize - 每页条数（分页），默认 10
- * @prop showSelection - 是否显示多选列，默认 true
- * @prop pageSizes - 每页条数切换选项，默认 [10, 20, 50, 100] 
+ * @prop showSelection - 是否显示多选列，默认 false
+ * @prop pageSizes - 每页条数切换选项，默认 [10, 20, 50, 100]
  * @prop selectable - 行是否可勾选，返回 false 禁用该行勾选
  * @prop selectionChange - 选择项变化回调
+ * @prop showIndex - 是否显示序号列，默认 false
+ * @prop showColumnSettings - 是否启用列配置功能（显示/隐藏/排序），默认 false
+ * @prop columnSettingsStorageKey - 列配置 localStorage 存储 key
  * @emit page-change - 分页切换事件
  * @emit size-change - 每页条数变化事件
  * @emit selection-change - 选择项变化事件
+ * @emit sort-change - 排序变化事件
  */
 const props = withDefaults(defineProps<{
   columns: ColumnConfig[]
@@ -146,6 +198,8 @@ const props = withDefaults(defineProps<{
   selectable?: (row: any) => boolean
   selectionChange?: (rows: any[]) => void
   showIndex?: boolean
+  showColumnSettings?: boolean
+  columnSettingsStorageKey?: string
 }>(), {
   loading: false,
   stripe: true,
@@ -156,8 +210,10 @@ const props = withDefaults(defineProps<{
   showPagination: true,
   pageSize: 10,
   showSelection: false,
-  pageSizes: () => [10,20, 50, 100],
+  pageSizes: () => [10, 20, 50, 100],
   showIndex: false,
+  showColumnSettings: false,
+  columnSettingsStorageKey: 'base-table-columns-visibility',
 })
 
 const emit = defineEmits<{
@@ -208,6 +264,139 @@ function handleSelectionChange(rows: any[]) {
 function handleSortChange(sort: { prop: string; order: string | null }) {
   emit('sort-change', sort)
 }
+
+/* ────────── 列配置功能 ────────── */
+
+/** 列配置弹窗显隐 */
+const columnSettingsVisible = ref(false)
+
+/** 列选项列表（含 checked 状态），按显示顺序排列 */
+interface ColumnOption {
+  prop: string
+  label: string
+  checked: boolean
+}
+
+const localColumnOptions = ref<ColumnOption[]>([])
+
+/** 可见列数量 */
+const visibleColumnCount = computed(() => localColumnOptions.value.filter(c => c.checked).length)
+
+/** 可见列配置（按 localColumnOptions 的顺序取可见列） */
+const visibleColumns = computed(() => {
+  return localColumnOptions.value
+    .filter(c => c.checked)
+    .map(c => props.columns.find(col => col.prop === c.prop))
+    .filter(Boolean) as ColumnConfig[]
+})
+
+/** 最终渲染的列：启用列配置时使用 visibleColumns，否则使用原始 columns */
+const resolvedColumns = computed(() => {
+  if (props.showColumnSettings) {
+    return visibleColumns.value
+  }
+  return props.columns
+})
+
+/** 初始化列配置（从 localStorage 恢复，新增列追加到末尾） */
+function initColumnSettings() {
+  const storageKey = props.columnSettingsStorageKey || 'base-table-columns-visibility'
+  const saved = JSON.parse(localStorage.getItem(storageKey) || 'null')
+
+  if (saved && Array.isArray(saved)) {
+    const savedProps = saved.map((s: { prop: string }) => s.prop)
+    const newProps = props.columns
+      .filter(c => !savedProps.includes(c.prop))
+      .map(c => c.prop)
+    const mergedProps = [...savedProps, ...newProps]
+    localColumnOptions.value = mergedProps
+      .map((prop: string) => {
+        const savedItem = saved.find((s: { prop: string }) => s.prop === prop)
+        const colDef = props.columns.find(c => c.prop === prop)
+        return {
+          prop,
+          label: colDef?.label || prop,
+          checked: savedItem ? savedItem.checked : true,
+        }
+      })
+      .filter(Boolean) as ColumnOption[]
+  } else {
+    localColumnOptions.value = props.columns.map(col => ({
+      prop: col.prop,
+      label: col.label,
+      checked: true,
+    }))
+  }
+}
+
+/** 保存列配置到 localStorage */
+function saveColumnSettings() {
+  const storageKey = props.columnSettingsStorageKey || 'base-table-columns-visibility'
+  const config = localColumnOptions.value.map(c => ({
+    prop: c.prop,
+    checked: c.checked,
+  }))
+  localStorage.setItem(storageKey, JSON.stringify(config))
+}
+
+/** 列选择变更：保存到 localStorage */
+function handleColumnSettingsChange() {
+  saveColumnSettings()
+}
+
+/** 重置列显示为默认（全部可见，恢复默认顺序） */
+function handleResetColumnSettings() {
+  const storageKey = props.columnSettingsStorageKey || 'base-table-columns-visibility'
+  localStorage.removeItem(storageKey)
+  localColumnOptions.value = props.columns.map(col => ({
+    prop: col.prop,
+    label: col.label,
+    checked: true,
+  }))
+}
+
+/* ────────── Sortable 拖拽排序 ────────── */
+
+let sortableInstance: Sortable | null = null
+
+/** 初始化 Sortable（弹窗打开时调用） */
+function initColumnSettingsSortable() {
+  const listEl = document.querySelector('.column-settings__list') as HTMLElement | null
+  if (!listEl || sortableInstance) return
+  sortableInstance = Sortable.create(listEl, {
+    animation: 200,
+    handle: '.drag-handle',
+    ghostClass: 'sortable-ghost',
+    onEnd: () => {
+      const items = listEl.querySelectorAll('[data-prop]')
+      const newOrder = Array.from(items).map(el => el.getAttribute('data-prop'))
+      localColumnOptions.value = newOrder
+        .map(prop => localColumnOptions.value.find(c => c.prop === prop))
+        .filter(Boolean) as ColumnOption[]
+      saveColumnSettings()
+    },
+  })
+}
+
+/** 销毁 Sortable 实例（弹窗关闭时调用） */
+function destroyColumnSettingsSortable() {
+  if (sortableInstance) {
+    sortableInstance.destroy()
+    sortableInstance = null
+  }
+}
+
+/** 组件卸载时清理拖拽实例 */
+onUnmounted(() => {
+  destroyColumnSettingsSortable()
+})
+
+/** 当 columns prop 变化时，重新初始化列配置 */
+watch(() => props.columns, () => {
+  if (props.showColumnSettings) {
+    initColumnSettings()
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -218,5 +407,36 @@ function handleSortChange(sort: { prop: string; order: string | null }) {
   padding: 12px 0;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.base-table__footer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.base-table__footer-right {
+  display: flex;
+  align-items: center;
+}
+
+.column-settings__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.column-settings__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+}
+
+.drag-handle {
+  cursor: grab;
+  color: var(--text-tertiary);
 }
 </style>

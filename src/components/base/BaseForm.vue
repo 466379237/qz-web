@@ -11,13 +11,13 @@
     :label-width="labelWidth"
     :size="size"
   >
-    <template v-for="(row, rowIdx) in fieldRows" :key="rowIdx">
-      <el-row :gutter="20">
-        <el-col
-          v-for="field in row"
-          :key="field.prop"
-          :span="24 / (columns || 4)"
-        >
+    <div class="base-form-row" :style="{ '--base-form-columns': props.columns }">
+      <div
+        v-for="field in fields"
+        :key="field.prop"
+        class="base-form-col"
+        :style="field.span ? { gridColumn: `span ${field.span}` } : {}"
+      >
           <el-form-item
             :label="field.label"
             :prop="field.propKey || field.prop"
@@ -106,11 +106,24 @@
                 v-model="model[field.prop]"
                 :disabled="field.disabled"
               />
+              <!-- display（纯文本展示） -->
+              <span v-else-if="field.type === 'display'" class="base-form-display-text">
+                {{ model[field.prop] ?? '-' }}
+              </span>
+              <!-- dictPicker - 数据字典查询弹出框 -->
+              <DictPickerInput
+                v-else-if="field.type === 'dictPicker' && field.dictKey"
+                v-model="model[field.prop]"
+                :dict-key="field.dictKey"
+                :placeholder="field.placeholder || '请选择'"
+                :clearable="field.clearable"
+                :disabled="field.disabled"
+                :width="field.width"
+              />
             </slot>
           </el-form-item>
-        </el-col>
-      </el-row>
-    </template>
+        </div>
+      </div>
   </el-form>
 </template>
 
@@ -119,6 +132,7 @@ import { ref, computed } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { FieldConfig } from './types'
 import DictSelect from './DictSelect.vue'
+import DictPickerInput from './DictPickerInput.vue'
 
 /**
  * BaseForm 基础表单
@@ -169,3 +183,23 @@ function clearValidate() {
 
 defineExpose({ validate, resetFields, clearValidate, formRef })
 </script>
+
+<style scoped>
+.base-form-row {
+  display: grid;
+  grid-template-columns: repeat(var(--base-form-columns, 4), 1fr);
+  gap: 0 20px;
+}
+
+.base-form-col {
+  min-width: 0;
+}
+
+.base-form-display-text {
+  display: inline-block;
+  padding: 4px 0;
+  font-size: 14px;
+  color: var(--text-primary, #303133);
+  line-height: 1.5;
+}
+</style>

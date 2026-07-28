@@ -1,6 +1,5 @@
 <template>
   <div class="personal-review-page">
-  
 
     <div v-if="loading" class="loading-state">
       <el-skeleton :rows="5" animated />
@@ -26,21 +25,11 @@
       />
 
       <!-- 股票切换卡片栏 -->
-      <div class="stock-tab-bar">
-        <div
-          v-for="(holding, index) in holdings"
-          :key="holding.id || index"
-          class="stock-tab-item"
-          :class="{ 'is-active': index === currentIndex, 'is-draft': holding.personalReviewStatus === 'DRAFT', 'is-completed': holding.personalReviewStatus === 'COMPLETED' }"
-          @click="handleTabClick(index)"
-        >
-          <span class="tab-stock-name">{{ holding.stockName }}</span>
-          <span class="tab-stock-code">{{ holding.stockCode }}</span>
-          <span v-if="holding.personalReviewStatus === 'DRAFT'" class="tab-status-dot draft" />
-          <span v-else-if="holding.personalReviewStatus === 'COMPLETED'" class="tab-status-dot completed" />
-          <span v-else class="tab-status-dot unedited" />
-        </div>
-      </div>
+      <StockTabBar
+        :holdings="holdings"
+        :current-index="currentIndex"
+        @select="handleTabClick"
+      />
 
       <div v-if="holdings.length === 0" class="empty-holdings">
         <el-empty description="该复盘没有持股数据，请返回重新创建" />
@@ -59,12 +48,19 @@
             <el-tag v-if="currentHolding.personalReviewStatus === 'DRAFT'" size="small" type="warning">草稿</el-tag>
             <el-tag v-else-if="currentHolding.personalReviewStatus === 'COMPLETED'" size="small" type="success">已完成</el-tag>
             <el-tag v-else size="small" type="info">未编辑</el-tag>
-            <el-tag v-if="currentRiskStatus?.dangerLevel === 'danger'" type="danger" size="small" effect="dark" style="margin-left: 4px;">
-              危险
-            </el-tag>
-            <el-tag v-else-if="currentRiskStatus?.dangerLevel === 'warning'" type="warning" size="small" style="margin-left: 4px;">
-              注意
-            </el-tag>
+            <el-tooltip
+              v-if="currentRiskStatus?.dangerLevel === 'danger' || currentRiskStatus?.dangerLevel === 'warning'"
+              :content="dangerReasonText"
+              placement="top"
+              effect="dark"
+            >
+              <el-tag v-if="currentRiskStatus?.dangerLevel === 'danger'" type="danger" size="small" effect="dark" style="margin-left: 4px; cursor: help;">
+                危险
+              </el-tag>
+              <el-tag v-else type="warning" size="small" style="margin-left: 4px; cursor: help;">
+                注意
+              </el-tag>
+            </el-tooltip>
           </div>
           <div v-if="pnlInfo" class="stock-pnl" :class="{ 'profit': pnlInfo.isProfit, 'loss': !pnlInfo.isProfit }">
             {{ pnlInfo.text }}
@@ -74,11 +70,22 @@
         <div class="holding-metrics">
           <div class="metric-item">
             <span class="metric-label">持仓数量</span>
-            <span class="metric-value">{{ currentHolding.quantity || '-' }}</span>
+            <span class="metric-value">
+              {{ currentHolding.quantity || '-' }}
+              <span v-if="stockLockText" class="lock-tip-text">{{ stockLockText }}</span>
+            </span>
           </div>
           <div class="metric-item">
             <span class="metric-label">成本价</span>
             <span class="metric-value">{{ currentHolding.costPrice || '-' }}</span>
+          </div>
+          <!-- 总价卡片（成本价 × 持仓数量）+ 金额锁定红色提示 -->
+          <div class="metric-item">
+            <span class="metric-label">总价</span>
+            <span class="metric-value">
+              {{ totalCostText }}
+              <span v-if="amountLockText" class="lock-tip-text">{{ amountLockText }}</span>
+            </span>
           </div>
           <div class="metric-item">
             <span class="metric-label">现价</span>
@@ -90,6 +97,20 @@
               {{ currentDrawdownFormatted }}
             </span>
           </div>
+          <!-- 档位卡片：推荐档位 + 实际档位合并双行显示 -->
+          <div class="metric-item grid-tier-metric">
+            <span class="metric-label">档位</span>
+            <div class="metric-value-multi">
+              <div class="tier-row">
+                <span class="tier-tag">推荐</span>
+                <span class="tier-value">{{ currentGridTier || '-' }}</span>
+              </div>
+              <div class="tier-row">
+                <span class="tier-tag">实际</span>
+                <span class="tier-value">{{ currentGridTradingLabel || '-' }}</span>
+              </div>
+            </div>
+          </div>
           <div class="metric-item">
             <span class="metric-label">警戒价格</span>
             <span class="metric-value warning-price">{{ currentWarningPrice != null ? currentWarningPrice.toFixed(3) : '-' }}</span>
@@ -98,45 +119,148 @@
             <span class="metric-label">撤离价格</span>
             <span class="metric-value withdrawal-price">{{ currentWithdrawalPrice != null ? currentWithdrawalPrice.toFixed(3) : '-' }}</span>
           </div>
+          <div class="metric-item">
+            <span class="metric-label">股价趋势</span>
+            <span class="metric-value" :class="trendClass">{{ trendText }}</span>
+          </div>
+          <div class="metric-item" v-if="matchedTrendRule">
+            <span class="metric-label">趋势参考</span>
+            <span class="metric-value" :class="trendClass">
+              {{ matchedTrendRule.label }}
+              <el-tooltip
+                v-if="matchedTrendRule.description"
+                :content="matchedTrendRule.description"
+                placement="top"
+                effect="dark"
+              >
+                <el-icon class="rule-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </span>
+          </div>
         </div>
 
-        <el-divider />
 
-        <!-- 股票评估穿梭框 -->
-        <StockAssessment
-          ref="assessmentRef"
-          v-if="currentHolding?.stockCode"
-          :stock-code="currentHolding.stockCode"
-          :snapshot-history="holdingStore.snapshotHistory"
-          style="margin-bottom: 16px;"
-        />
-
-        <!-- 策略配置（可折叠） -->
-        <el-collapse v-model="activeStrategyPanel" style="margin-bottom: 16px;">
-          <el-collapse-item title="策略配置" name="strategy">
-            <BaseForm
-              ref="strategyFormRef"
-              :fields="strategyFields"
-              :model="strategyForm"
-              :columns="4"
-              label-width="100px"
-              size="small"
-            />
-          </el-collapse-item>
-        </el-collapse>
-
-        <el-divider />
-
-        <div class="review-input-section">
-          <h4 class="section-title">个人复盘笔记</h4>
-          <el-input
-            v-model="currentNote"
-            type="textarea"
-            :rows="8"
-            placeholder="请记录对这只股票的复盘思考：&#10;- 买入逻辑是否成立？&#10;- 当前走势是否符合预期？&#10;- 后续操作计划是什么？&#10;- 有什么经验教训？"
-            class="review-textarea"
-          />
+        <!-- 盈亏趋势图 -->
+        <div class="collapse-card">
+          <div class="collapse-card__header" @click="toggleSection('drawdownChart')">
+            <span class="collapse-card__title">盈亏趋势</span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.drawdownChart }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.drawdownChart" class="collapse-card__body">
+              <div v-if="drawdownChartOption" class="drawdown-chart">
+                <VChart :option="drawdownChartOption" autoresize style="height: 240px;" />
+              </div>
+            </div>
+          </el-collapse-transition>
         </div>
+        <!-- 股票评估 -->
+        <div class="collapse-card">
+          <div class="collapse-card__header" @click="toggleSection('assessment')">
+            <span class="collapse-card__title">股票评估</span>
+            <div class="collapse-card__actions">
+              <el-button size="small" type="primary" @click.stop="showAddConditionDialog">
+                添加条件
+              </el-button>
+              <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.assessment }">
+                <ArrowDown />
+              </el-icon>
+            </div>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.assessment" class="collapse-card__body">
+              <StockAssessment
+                ref="assessmentRef"
+                v-if="currentHolding?.stockCode"
+                :stock-code="currentHolding.stockCode"
+              />
+            </div>
+          </el-collapse-transition>
+        </div>
+
+
+        <!-- 策略配置 -->
+        <div class="collapse-card">
+          <div class="collapse-card__header" @click="toggleSection('strategyConfig')">
+            <span class="collapse-card__title">策略配置</span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.strategyConfig }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.strategyConfig" class="collapse-card__body">
+              <BaseForm
+                ref="strategyFormRef"
+                :fields="strategyFields"
+                :model="strategyForm"
+                :columns="4"
+                label-width="100px"
+                size="small"
+              >
+                <!-- 备注字段插槽：用户备注输入 + 后端自动生成的锁定提示追加显示（红色） -->
+                <template #field-note="{ model }">
+                  <el-input
+                    v-model="model.note"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="备注信息"
+                    :class="{ 'note-has-remark': model.remark }"
+                  />
+                  <div v-if="model.remark" class="lock-remark-tip">
+                    <el-icon><WarningFilled /></el-icon>
+                    <span>{{ model.remark }}</span>
+                  </div>
+                </template>
+              </BaseForm>
+            </div>
+          </el-collapse-transition>
+        </div>
+
+        <!-- 复盘笔记（含上一条记录 + 笔记输入） -->
+        <div class="collapse-card">
+          <div class="collapse-card__header" @click="toggleSection('reviewNotes')">
+            <span class="collapse-card__title">复盘笔记</span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.reviewNotes }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.reviewNotes" class="collapse-card__body">
+              <!-- 上一条复盘记录（该股票的历史复盘记录） -->
+              <div v-if="previousRecord" class="previous-record">
+                <div class="previous-record-content">
+                  <div class="prev-stock-info">
+                    <span class="prev-stock-name">{{ previousRecord.stockName }}</span>
+                    <el-tag size="small" type="info">{{ previousRecord.stockCode }}</el-tag>
+                    <span class="prev-review-title">{{ previousRecord.reviewTitle }}</span>
+                    <span class="prev-review-time">{{ previousRecord.reviewTime?.slice(0, 10) }}</span>
+                  </div>
+                  <div v-if="previousRecord.note" class="prev-note">
+                    <span class="prev-note-label">笔记：</span>
+                    <span class="prev-note-text">{{ previousRecord.note }}</span>
+                  </div>
+                  <div v-else class="prev-note empty">无笔记</div>
+                </div>
+              </div>
+              <div v-else-if="previousRecordLoading" class="previous-record">
+                <span class="prev-loading">查询中...</span>
+              </div>
+
+              <div class="review-input-section">
+                <el-input
+                  v-model="currentNote"
+                  type="textarea"
+                  :rows="8"
+                  placeholder="请在模板基础上补充复盘内容..."
+                  class="review-textarea"
+                />
+              </div>
+            </div>
+          </el-collapse-transition>
+        </div>
+
 
         <div class="wizard-actions">
           <el-button @click="handlePrev" :disabled="currentIndex === 0">
@@ -173,479 +297,67 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useHoldingStore } from '@/stores/holding'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, ArrowRight, Check, Plus } from '@element-plus/icons-vue'
-import { getReviewDetail, completePersonalReview, saveHoldingReview, batchCompleteHoldings } from '@/api/review'
-import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
-import { createWeeklyPlan } from '@/api/weeklyPlan'
+import { computed } from 'vue'
+import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, InfoFilled, WarningFilled } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
 import { BaseForm } from '@/components/base'
+import StockTabBar from '@/components/reviews/StockTabBar.vue'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
-import { useStrategyConfig } from '@/composables/useStrategyConfig'
-import type { ReviewRecord, ReviewHolding } from '@/types'
-import type { WeeklyPlanDto } from '@/types'
+import { usePersonalReview } from '@/composables/usePersonalReview'
+import VChart from 'vue-echarts'
+import 'echarts'
 
-const route = useRoute()
-const router = useRouter()
-const holdingStore = useHoldingStore()
+const {
+  // 状态
+  loading, submitting, review, holdings, currentIndex,
+  previousRecord, previousRecordLoading,
+  sectionCollapseMap, strategyFormRef,
+  assessmentRef, showPlanDialog, planSubmitting,
+  // 策略配置
+  strategyForm, strategyFields,
+  // Store
+  holdingStore,
+  // 计算属性
+  currentHolding, currentNote,
+  completedCount, uneditedHoldings, allDraft, progress,
+  pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
+  currentWarningPrice, currentWithdrawalPrice,
+  currentWarningLine, currentWithdrawalLine, currentGridTier,
+  currentGridTradingLabel,
+  totalCostText, stockLockText, amountLockText,
+  // 图表
+  drawdownChartOption,
+  // 方法
+  handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
+  handleComplete, handleBack, handleTabClick,
+  toggleSection,
+} = usePersonalReview()
 
-const loading = ref(true)
-const submitting = ref(false)
-const review = ref<ReviewRecord | null>(null)
-const holdings = ref<ReviewHolding[]>([])
-const currentIndex = ref(0)
-const notesMap = ref<Record<number, string>>({})
-
-/** 每只股票的股池数据缓存，key 为 stockCode（含风险状态 + 策略表单） */
-const stockPoolDataMap = ref<Record<string, {
-  dangerLevel: string
-  stockStatus: string
-  tradingStrategy: string
-  gridTrading: string
-  stockLock: number | undefined
-  amountLock: number | undefined
-  stockPoolId: number | undefined
-  warningLine: number | undefined
-  withdrawalLine: number | undefined
-  industry: string
-  stockSource: string
-  note: string
-  remark: string
-  /** 当前回跌率（从最高盈利点的回撤百分比） */
-  currentDrawdown: number | undefined
-  /** 警戒价格 */
-  warningPrice: number | undefined
-  /** 撤离价格 */
-  withdrawalPrice: number | undefined
-}>>({})
-
-/** 策略表单加载状态 */
-const stockPoolLoading = ref(false)
-
-/** 策略配置折叠面板状态 */
-const activeStrategyPanel = ref(['strategy'])
-
-/** BaseForm 组件 ref */
-const strategyFormRef = ref()
-
-/** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
-const { form: strategyForm, fields: strategyFields, syncFromData, resetForm, setupWatchers } = useStrategyConfig()
-setupWatchers()
-
-/** 切换股票时加载快照历史 + 同步表单数据 */
-watch(currentIndex, () => {
-  const code = currentHolding.value?.stockCode
-  if (code) {
-    holdingStore.fetchSnapshotHistory(code)
-  }
-  if (code && stockPoolDataMap.value[code]) {
-    syncFromData(stockPoolDataMap.value[code])
-  } else {
-    resetForm()
-  }
+/** 股价趋势文案（统一格式："连涨 第3天" / "连跌 第2天" / "横盘 第5天"） */
+const trendText = computed(() => {
+  const t = currentHolding.value?.trendType
+  if (!t || t === '无') return '无'
+  return `${t} 第${currentHolding.value?.trendDays}天`
 })
 
-/** StockAssessment 组件 ref */
-const assessmentRef = ref()
-
-/** 添加计划弹框显隐 */
-const showPlanDialog = ref(false)
-/** 添加计划提交中状态 */
-const planSubmitting = ref(false)
-
-/** 从路由获取 reviewId（优先使用 uuid） */
-const reviewId = computed(() => {
-  const uuid = route.query.uuid as string | undefined
-  if (uuid) return uuid
-  return Number(route.query.id)
+/** 趋势颜色：红涨绿跌（A股惯例），横盘灰色 */
+const trendClass = computed(() => {
+  const t = currentHolding.value?.trendType
+  if (t === '连涨') return 'trend-profit'   // 红
+  if (t === '连跌') return 'trend-loss'     // 绿
+  if (t === '横盘') return 'trend-flat'     // 灰
+  return ''
 })
 
-const currentHolding = computed(() => {
-  return holdings.value[currentIndex.value] || null
-})
-
-const currentNote = computed({
-  get: () => {
-    if (!currentHolding.value?.id) return ''
-    return notesMap.value[currentHolding.value.id] || ''
-  },
-  set: (val: string) => {
-    if (currentHolding.value?.id) {
-      notesMap.value[currentHolding.value.id] = val
-    }
-  }
-})
-
-const isLast = computed(() => currentIndex.value === holdings.value.length - 1)
-
-const completedCount = computed(() => {
-  // 使用 personalReviewStatus 判断已完成数量
-  return holdings.value.filter(h => h.personalReviewStatus === 'COMPLETED' || h.personalReviewStatus === 'DRAFT').length
-})
-
-/** 未编辑的持股（personalReviewStatus 为 NULL） */
-const uneditedHoldings = computed(() => {
-  return holdings.value.filter(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)
-})
-
-/** 是否所有持股都已编辑（没有 NULL/未编辑的） */
-const allDraft = computed(() => {
-  return holdings.value.length > 0 && holdings.value.every(
-    h => h.personalReviewStatus !== null && h.personalReviewStatus !== undefined
-  )
-})
-
-const progress = computed(() => {
-  if (holdings.value.length === 0) return 0
-  return Math.round((completedCount.value / holdings.value.length) * 100)
-})
-
-const pnlInfo = computed(() => {
-  const h = currentHolding.value
-  if (!h) return null
-  const pnlRatio = Number(h.pnlRatio)
-  if (isNaN(pnlRatio)) return null
-  const isProfit = pnlRatio >= 0
-  return {
-    isProfit,
-    text: `${isProfit ? '+' : ''} ${h.unrealizedPnl || 0}(${pnlRatio.toFixed(2)}% )`
-  }
-})
-
-/** 当前股票的风险状态 */
-const currentRiskStatus = computed(() => {
-  if (!currentHolding.value?.stockCode) return null
-  return stockPoolDataMap.value[currentHolding.value.stockCode] || null
-})
-
-/** 当前股票的回跌率展示值 */
-const currentDrawdownFormatted = computed(() => {
-  const code = currentHolding.value?.stockCode
-  if (!code || !stockPoolDataMap.value[code]) return '-'
-  const drawdown = stockPoolDataMap.value[code].currentDrawdown
-  if (drawdown == null) return '-'
-  // 回跌率始终以负数显示（回撤幅度）
-  return `-${Math.abs(drawdown).toFixed(2)}%`
-})
-
-/** 当前股票的警戒价格 */
-const currentWarningPrice = computed(() => {
-  const code = currentHolding.value?.stockCode
-  if (!code || !stockPoolDataMap.value[code]) return null
-  return stockPoolDataMap.value[code].warningPrice
-})
-
-/** 当前股票的撤离价格 */
-const currentWithdrawalPrice = computed(() => {
-  const code = currentHolding.value?.stockCode
-  if (!code || !stockPoolDataMap.value[code]) return null
-  return stockPoolDataMap.value[code].withdrawalPrice
-})
-
-const loadReview = async () => {
-  try {
-    loading.value = true
-    const res = await getReviewDetail(reviewId.value)
-    if (res.code === 0) {
-      review.value = res.data
-      // 排序：未编辑（NULL）排前面，草稿（DRAFT）次之，已完成（COMPLETED）最后
-      const rawHoldings = res.data.holdings || []
-      rawHoldings.sort((a, b) => {
-        const order = { 'COMPLETED': 2, 'DRAFT': 1 }
-        const aOrder = a.personalReviewStatus ? (order[a.personalReviewStatus as keyof typeof order] ?? 0) : 0
-        const bOrder = b.personalReviewStatus ? (order[b.personalReviewStatus as keyof typeof order] ?? 0) : 0
-        return aOrder - bOrder
-      })
-      holdings.value = rawHoldings
-
-      // 初始化已有笔记
-      holdings.value.forEach(h => {
-        if (h.id && h.personalNote) {
-          notesMap.value[h.id] = h.personalNote
-        }
-      })
-
-      // 加载股池数据（风险状态 + 策略表单）
-      await loadStockPoolData()
-
-      // 加载当前第一只股票的快照历史（用于回跌率曲线图）
-      if (currentHolding.value?.stockCode) {
-        holdingStore.fetchSnapshotHistory(currentHolding.value.stockCode)
-      }
-    } else {
-      ElMessage.error(res.message || '加载复盘详情失败')
-    }
-  } catch (error) {
-    console.error('加载复盘详情失败:', error)
-    ElMessage.error('加载复盘详情失败')
-  } finally {
-    loading.value = false
-  }
+/** 打开添加条件弹窗（委托 StockAssessment 组件内部弹窗） */
+function showAddConditionDialog() {
+  assessmentRef.value?.openAddConditionDialog?.()
 }
-
-/** 加载所有持股的股池数据（风险状态 + 策略表单） */
-async function loadStockPoolData() {
-  const codeList = holdings.value.map(h => h.stockCode)
-  if (codeList.length === 0) return
-  stockPoolLoading.value = true
-  const results = await Promise.allSettled(
-    codeList.map(code => getStockPoolByCode(code))
-  )
-  results.forEach((result, i) => {
-    if (result.status === 'fulfilled') {
-      const data = result.value.data
-      stockPoolDataMap.value[codeList[i]] = {
-        dangerLevel: data.dangerLevel || '',
-        stockStatus: data.stockStatus || '',
-        tradingStrategy: data.tradingStrategy || '',
-        gridTrading: data.gridTrading || '',
-        stockLock: data.stockLock,
-        amountLock: data.amountLock,
-        stockPoolId: data.id,
-        warningLine: data.warningLine,
-        withdrawalLine: data.withdrawalLine,
-        industry: data.industry || '',
-        stockSource: data.stockSource || '',
-        note: data.remark || data.note || '',
-        remark: data.remark || '',
-        currentDrawdown: data.currentDrawdown,
-        warningPrice: data.warningPrice,
-        withdrawalPrice: data.withdrawalPrice,
-      }
-      // 首次加载时同步到当前 strategyForm
-      if (i === currentIndex.value) {
-        syncFromData(data)
-      }
-    }
-  })
-  stockPoolLoading.value = false
-}
-
-/** 保存当前股票的策略到 stock_pool */
-async function saveCurrentStrategy() {
-  const code = currentHolding.value?.stockCode
-  if (!code) return
-  const data = stockPoolDataMap.value[code]
-  if (!data?.stockPoolId) return
-
-  // 将 strategyForm 同步到缓存
-  const saveData = getSaveData()
-  Object.assign(data, saveData)
-
-  await updateStockPool(data.stockPoolId, saveData)
-}
-
-/** 保存当前持股的个人复盘笔记到 review_holdings，标记为 DRAFT */
-async function saveCurrentHoldingReview() {
-  const holding = currentHolding.value
-  if (!holding?.id) return
-  const note = currentNote.value?.trim() || ''
-  await saveHoldingReview(holding.id, { personalNote: note })
-}
-
-/** 保存当前股票的评估条件（调用 StockAssessment 组件暴露的方法） */
-async function saveCurrentAssessment() {
-  if (assessmentRef.value?.saveAssessment) {
-    await assessmentRef.value.saveAssessment()
-  }
-}
-
-const handlePrev = () => {
-  if (currentIndex.value > 0) {
-    currentIndex.value--
-  }
-}
-
-const handleNext = async () => {
-  // 如果没有未编辑的持股，不执行
-  if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
-
-  // 仅当笔记非空时才保存笔记并标记 DRAFT，避免空笔记被误判为已复盘
-  const note = currentNote.value?.trim() || ''
-
-  // 先保存评估条件（单独处理，确保错误不被静默吞掉）
-  let assessmentSaved = false
-  try {
-    await saveCurrentAssessment()
-    assessmentSaved = true
-  } catch (e) {
-    console.error('保存评估条件失败:', e)
-  }
-
-  const tasks: Promise<any>[] = [
-    saveCurrentStrategy().catch(() => {}),
-  ]
-  if (note) {
-    tasks.push(saveCurrentHoldingReview().catch(() => {}))
-  }
-  await Promise.all(tasks)
-
-  if (assessmentSaved) {
-    ElMessage.success('已保存')
-  } else {
-    ElMessage.warning('部分数据保存失败，请检查评估条件')
-  }
-
-  // 检查当前股票是否有风险，有则弹出确认
-  if (currentRiskStatus.value) {
-    const { dangerLevel, stockStatus } = currentRiskStatus.value
-    const isDanger = dangerLevel === 'danger' || stockStatus === '撤离'
-
-    if (isDanger) {
-      try {
-        await ElMessageBox.confirm(
-          `当前股票「${currentHolding.value?.stockName}」(${currentHolding.value?.stockCode}) 状态为「${dangerLevel === 'danger' ? '危险' : stockStatus}」，存在风险。\n请确认是否已充分评估风险，继续下一步？`,
-          '风险提示',
-          {
-            confirmButtonText: '已知晓风险，继续',
-            cancelButtonText: '返回检查',
-            type: 'warning',
-            distinguishCancelAndClose: true,
-          }
-        )
-      } catch {
-        // 用户取消，不跳转
-        return
-      }
-    }
-  }
-
-  // 更新当前持股的本地状态为 DRAFT（仅当笔记非空时）
-  if (holdings.value[currentIndex.value] && note) {
-    holdings.value[currentIndex.value].personalReviewStatus = 'DRAFT'
-  }
-
-  // 查找下一个未编辑的持股：先往后找，找不到则从头开始找
-  let nextIndex = holdings.value.findIndex(
-    (h, i) => i > currentIndex.value && (h.personalReviewStatus === null || h.personalReviewStatus === undefined)
-  )
-  if (nextIndex === -1) {
-    nextIndex = holdings.value.findIndex(
-      (h, i) => i < currentIndex.value && (h.personalReviewStatus === null || h.personalReviewStatus === undefined)
-    )
-  }
-  if (nextIndex !== -1) {
-    currentIndex.value = nextIndex
-  }
-}
-
-/** 打开添加计划弹框 */
-const handleAddPlan = () => {
-  showPlanDialog.value = true
-}
-
-/** 计划表单确认提交 */
-const handlePlanConfirm = async (data: WeeklyPlanDto) => {
-  planSubmitting.value = true
-  try {
-    await createWeeklyPlan(data)
-    showPlanDialog.value = false
-    ElMessage.success('计划已创建')
-  } catch {
-    ElMessage.error('创建计划失败')
-  } finally {
-    planSubmitting.value = false
-  }
-}
-
-const handleComplete = async () => {
-  if (holdings.value.length === 0) {
-    ElMessage.warning('没有需要复盘的股票')
-    return
-  }
-
-  // 检查是否有仍未编辑的持股（personalReviewStatus 为 NULL）
-  const unedited = holdings.value.filter(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)
-  if (unedited.length > 0) {
-    const names = unedited.map(h => `${h.stockName}(${h.stockCode})`).join('、')
-    ElMessage.warning(`还有 ${unedited.length} 只股票未完成个人复盘，请先逐只完成后提交：${names}`)
-    return
-  }
-
-  // 弹窗确认是否完成所有复盘
-  try {
-    await ElMessageBox.confirm(
-      '确定要完成所有股票的本次复查吗？提交后将批量标记为"已完成"，不可再编辑。',
-      '确认完成',
-      {
-        confirmButtonText: '确认完成',
-        cancelButtonText: '返回检查',
-        type: 'info',
-      }
-    )
-  } catch {
-    return
-  }
-
-  submitting.value = true
-  try {
-    // 先保存当前股票的评估条件（确保在完成前持久化）
-    await saveCurrentAssessment().catch((e) => {
-      console.error('保存评估条件失败(完成复盘时):', e)
-    })
-
-    // 保存所有股票的策略到 stock_pool
-    const savePromises = Object.entries(stockPoolDataMap.value)
-      .filter(([_, data]) => data.stockPoolId)
-      .map(([code, data]) =>
-        updateStockPool(data.stockPoolId!, {
-          warningLine: data.warningLine,
-          withdrawalLine: data.withdrawalLine,
-          stockStatus: data.stockStatus || undefined,
-          industry: data.industry || undefined,
-          stockSource: data.stockSource || undefined,
-          note: data.note || undefined,
-          tradingStrategy: data.tradingStrategy || undefined,
-          gridTrading: data.gridTrading || undefined,
-          stockLock: data.stockLock,
-          amountLock: data.amountLock,
-        })
-      )
-    await Promise.allSettled(savePromises)
-
-    // 批量完成所有持股复盘（DRAFT → COMPLETED）
-    const res = await batchCompleteHoldings(reviewId.value)
-    if (res.code === 0) {
-      ElMessage.success('所有持股复盘已完成！')
-      router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
-    } else {
-      ElMessage.error(res.message || '保存失败，请重试')
-    }
-  } catch (error: any) {
-    console.error('保存失败:', error)
-    ElMessage.error(error?.message || '保存失败，请重试')
-  } finally {
-    submitting.value = false
-  }
-}
-
-const handleBack = () => {
-  router.back()
-}
-
-/** 跳转到复盘详情页查看已完成复盘 */
-const handleViewHistory = () => {
-  router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
-}
-
-/** 点击卡片栏切换股票 */
-function handleTabClick(index: number) {
-  if (index === currentIndex.value) return
-  currentIndex.value = index
-}
-
-onMounted(() => {
-  loadReview()
-})
 </script>
 
 <style scoped>
 .personal-review-page {
   padding: 20px;
-  max-width: 900px;
   margin: 0 auto;
 }
 
@@ -756,15 +468,26 @@ onMounted(() => {
 }
 .metric-value.warning-price { color: #E6A23C; }
 .metric-value.withdrawal-price { color: #F56C6C; }
+/* 股价趋势颜色：红涨绿跌，横盘灰色（A股惯例） */
+.metric-value.trend-profit { color: #F56C6C; }
+.metric-value.trend-loss { color: #67C23A; }
+.metric-value.trend-flat { color: #909399; }
 
-.review-input-section {
-  margin-bottom: 24px;
+/* 趋势参考：InfoFilled 图标样式（悬停显示规律说明） */
+.metric-value .rule-tip-icon {
+  margin-left: 4px;
+  font-size: 14px;
+  vertical-align: middle;
+  cursor: help;
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+.metric-value .rule-tip-icon:hover {
+  opacity: 1;
 }
 
-.section-title {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 0 0 12px 0;
+.review-input-section {
+  margin-bottom: 0;
 }
 
 .review-textarea {
@@ -784,86 +507,169 @@ onMounted(() => {
   gap: 8px;
 }
 
-/* ===== 股票切换卡片栏 ===== */
-.stock-tab-bar {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 12px 0;
-  margin-bottom: 8px;
-  scrollbar-width: thin;
-  -webkit-overflow-scrolling: touch;
+/* ===== 自定义折叠卡片 ===== */
+.collapse-card {
+  margin-bottom: 16px;
+  border: 1px solid var(--border, #ebeef5);
+  border-radius: 6px;
+  overflow: hidden;
 }
 
-.stock-tab-bar::-webkit-scrollbar {
-  height: 4px;
-}
-
-.stock-tab-bar::-webkit-scrollbar-thumb {
-  background: #dcdfe6;
-  border-radius: 2px;
-}
-
-.stock-tab-item {
-  flex-shrink: 0;
+.collapse-card__header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border: 1px solid #e4e7ed;
-  border-radius: 8px;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #f5f7fa;
   cursor: pointer;
-  transition: all 0.2s;
-  background: #fff;
   user-select: none;
 }
 
-.stock-tab-item:hover {
-  border-color: #409eff;
-  background: #ecf5ff;
+.collapse-card__title {
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.stock-tab-item.is-active {
-  border-color: #409eff;
-  background: #ecf5ff;
-  box-shadow: 0 0 0 1px #409eff;
+.collapse-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.stock-tab-item.is-draft {
-  border-left: 3px solid #e6a23c;
+.collapse-card__arrow {
+  transition: transform 0.25s;
+  font-size: 14px;
 }
 
-.stock-tab-item.is-completed {
-  border-left: 3px solid #67c23a;
+.collapse-card__arrow.is-expanded {
+  transform: rotate(180deg);
 }
 
-.tab-stock-name {
-  font-size: 13px;
+.collapse-card__body {
+  padding: 16px;
+}
+
+/* ===== 盈亏趋势图 ===== */
+.drawdown-chart {
+  width: 100%;
+}
+
+/* ===== 上一条记录 ===== */
+.previous-record {
+  margin-bottom: 16px;
+  padding: 12px;
+  background: #fafafa;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+}
+
+.previous-record-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prev-stock-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prev-stock-name {
   font-weight: 500;
-  color: #303133;
+  font-size: 14px;
 }
 
-.tab-stock-code {
+.prev-review-title {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+  margin-left: 4px;
+}
+
+.prev-review-time {
   font-size: 11px;
-  color: #909399;
+  color: #c0c4cc;
+  margin-left: auto;
 }
 
-.tab-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.prev-loading {
+  font-size: 13px;
+  color: #c0c4cc;
+}
+
+.prev-note {
+  font-size: 13px;
+  color: var(--text-secondary, #909399);
+  line-height: 1.5;
+}
+
+.prev-note.empty {
+  color: #c0c4cc;
+  font-style: italic;
+}
+
+.prev-note-label {
+  color: var(--text-secondary, #909399);
+}
+
+/* ========== 档位卡片：双行显示推荐/实际档位 ========== */
+.grid-tier-metric .metric-value-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tier-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.tier-tag {
+  display: inline-block;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--el-color-info);
+  background-color: var(--el-color-info-light-9);
+  border-radius: 2px;
   flex-shrink: 0;
 }
-
-.tab-status-dot.unedited {
-  background: #c0c4cc;
+.tier-value {
+  font-weight: 500;
 }
 
-.tab-status-dot.draft {
-  background: #e6a23c;
+/* ========== 锁定提示：值后追加红色文字（持仓数量/总价卡片） ========== */
+.lock-tip-text {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--el-color-danger);
+  background-color: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 2px;
+  line-height: 1.4;
 }
 
-.tab-status-dot.completed {
-  background: #67c23a;
+/* ========== 备注字段：有自动提示时输入框边框变红 ========== */
+.note-has-remark :deep(.el-textarea__inner) {
+  border-color: var(--el-color-danger);
+}
+/* 锁定提示追加显示（红色提示框，显示后端自动生成的欠缺提示） */
+.lock-remark-tip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  background-color: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-5);
+  border-radius: 4px;
+  color: var(--el-color-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.lock-remark-tip .el-icon {
+  flex-shrink: 0;
 }
 </style>

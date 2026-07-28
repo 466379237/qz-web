@@ -7,7 +7,8 @@
  *   setupWatchers()  // 在 setup 中调用一次，设置 stockLock ↔ amountLock 互斥监听
  */
 import { reactive, watch } from 'vue'
-import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS } from '@/constants/strategyConfig'
+import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
+import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
 /**
  * 创建策略配置表单模型
@@ -24,19 +25,27 @@ export function useStrategyConfig() {
    * 从后端数据同步到表单
    * @param data 后端返回的股池数据对象
    */
-  function syncFromData(data) {
+  async function syncFromData(data) {
     form.warningLine = data.warningLine
     form.withdrawalLine = data.withdrawalLine
     form.stockStatus = data.stockStatus || '持有'
     form.industry = data.industry || ''
     form.stockSource = data.stockSource || ''
-    // remark 优先（自动生成的锁检查备注），无 remark 时回退到手动 note
-    form.note = data.remark || data.note || ''
+    // 分离 note 和 remark：note 是用户手动备注，remark 是后端自动生成的锁定提示
+    // 不再用 remark 覆盖 note 显示，避免用户备注被覆盖（前端在备注下方追加红色提示框显示 remark）
+    form.note = data.note || ''
     form.remark = data.remark || ''
     form.gridTrading = data.gridTrading || ''
     form.tradingStrategy = data.tradingStrategy || ''
     form.stockLock = data.stockLock
     form.amountLock = data.amountLock
+    // 反查回跌线套餐：从后端值组合成套餐键，仅当匹配到字典选项时才回显
+    await loadDictOptions('pullback_line')
+    const candidate = data.warningLine !== undefined && data.warningLine !== null
+      ? `${data.warningLine}_${data.withdrawalLine}`
+      : ''
+    const opts = getCachedDictOptions('pullback_line')
+    form.pullbackLinePackage = opts.some(o => o.value === candidate) ? candidate : ''
   }
 
   /**
@@ -75,6 +84,14 @@ export function useStrategyConfig() {
     })
     watch(() => form.amountLock, (val) => {
       if (val && val > 0) form.stockLock = undefined
+    })
+    // 回跌线套餐联动：选择套餐时自动填充警戒线/撤离线
+    watch(() => form.pullbackLinePackage, (val) => {
+      const parsed = parsePullbackLinePackage(val)
+      if (parsed) {
+        form.warningLine = parsed.warningLine
+        form.withdrawalLine = parsed.withdrawalLine
+      }
     })
   }
 

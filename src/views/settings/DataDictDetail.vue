@@ -132,7 +132,7 @@ const formRules = {
   dictLabel: [{ required: true, message: '字典标签不能为空', trigger: 'blur' }],
   dictValue: [
     { required: true, message: '字典值不能为空', trigger: 'blur' },
-    { pattern: /^[a-zA-Z0-9_]+$/, message: '字典值只能包含英文、数字和下划线', trigger: 'blur' },
+    { pattern: /^[a-zA-Z0-9_\-./]+$/, message: '字典值只能包含英文、数字、下划线和常用标点符号', trigger: 'blur' },
   ],
 }
 

@@ -97,6 +97,31 @@
                 {{ Number(holding.unrealizedPnl) >= 0 ? '+' : '' }}¥{{ Number(holding.unrealizedPnl).toFixed(2) }}
               </span>
             </div>
+            <div class="info-item" v-if="holding.trendType">
+              <span class="label">股价趋势</span>
+              <span :class="['value', trendValueClass(holding.trendType)]">
+                {{ holding.trendType === '无' ? '无' : `${holding.trendType} 第${holding.trendDays}天` }}
+              </span>
+            </div>
+            <!-- 使用档位：优先用 review_holdings 固化值，回退到 stock_pool 实时数据 -->
+            <div class="info-item" v-if="holding.gridTier || getPoolField(holding.stockCode, 'gridTier')">
+              <span class="label">使用档位</span>
+              <span class="value">{{ holding.gridTier || getPoolField(holding.stockCode, 'gridTier') }}</span>
+            </div>
+            <!-- 警戒价格：优先用 review_holdings 固化值，回退到 stock_pool 实时数据 -->
+            <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
+              <span class="label">警戒价格</span>
+              <span class="value warning-price">
+                {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
+              </span>
+            </div>
+            <!-- 撤离价格：优先用 review_holdings 固化值，回退到 stock_pool 实时数据 -->
+            <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
+              <span class="label">撤离价格</span>
+              <span class="value withdrawal-price">
+                {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
+              </span>
+            </div>
           </div>
 
           <div class="personal-note-section">
@@ -142,6 +167,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, DataAnalysis, ChatDotRound, EditPen, MagicStick, Refresh } from '@element-plus/icons-vue'
 import { BaseCard } from '@/components/base'
 import { getReviewDetail, deleteReview, completeReview, updateHoldingNote } from '@/api/review'
+import { getStockPoolByCode } from '@/api/stockPool'
 import type { ReviewRecord, ReviewHolding } from '@/types'
 import { formatDateTime } from '@/utils/format'
 
@@ -150,6 +176,30 @@ const router = useRouter()
 const loading = ref(false)
 const aiLoading = ref(false)
 const review = ref<ReviewRecord | null>(null)
+
+/** 股池数据映射：stockCode -> 股池数据（用于显示使用档位、警戒价格、撤离价格等实时字段） */
+const stockPoolDataMap = ref<Record<string, any>>({})
+
+/** 获取股池字段值 */
+function getPoolField(stockCode: string, field: string) {
+  const data = stockPoolDataMap.value[stockCode]
+  if (!data) return undefined
+  return data[field]
+}
+
+/** 加载所有持股的股池数据（并行查询） */
+async function loadStockPoolData(holdings: ReviewHolding[]) {
+  const codeList = holdings.map(h => h.stockCode)
+  if (codeList.length === 0) return
+  const results = await Promise.allSettled(
+    codeList.map(code => getStockPoolByCode(code))
+  )
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') {
+      stockPoolDataMap.value[codeList[i]] = result.value.data || {}
+    }
+  })
+}
 
 async function fetchDetail() {
   const uuid = route.query.uuid as string | undefined
@@ -160,6 +210,10 @@ async function fetchDetail() {
     const res = await getReviewDetail(id)
     if (res.code === 0) {
       review.value = res.data
+      // 加载股池数据，用于显示使用档位、警戒价格、撤离价格等
+      if (res.data.holdings?.length) {
+        await loadStockPoolData(res.data.holdings)
+      }
     }
   } catch (e) {
     console.error('获取复盘详情失败', e)
@@ -170,6 +224,14 @@ async function fetchDetail() {
 
 function goBack() {
   router.back()
+}
+
+/** 股价趋势颜色：红涨绿跌，横盘灰色（A股惯例） */
+function trendValueClass(trendType: string) {
+  if (trendType === '连涨') return 'profit-text'
+  if (trendType === '连跌') return 'loss-text'
+  if (trendType === '横盘') return 'flat-text'
+  return ''
 }
 
 function goPersonalReview() {
@@ -341,6 +403,22 @@ onMounted(() => {
 
 .loss-text {
   color: var(--success);
+}
+
+.flat-text {
+  color: #909399;
+}
+
+/* 警戒价格：黄色警示 */
+.value.warning-price {
+  color: #e6a23c;
+  font-weight: 600;
+}
+
+/* 撤离价格：红色强警示 */
+.value.withdrawal-price {
+  color: var(--danger, #f56c6c);
+  font-weight: 600;
 }
 
 .personal-note-section {

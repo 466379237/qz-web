@@ -89,6 +89,12 @@
                 <span class="label">危险等级</span>
                 <el-tag :type="dangerTagType" size="small">{{ dangerLabel }}</el-tag>
               </div>
+              <div class="detail-item">
+                <span class="label">股价趋势</span>
+                <span class="value" :class="trendValueClass(item?.trendType)">
+                  {{ item?.trendType && item.trendType !== '无' ? `${item.trendType} 第${item.trendDays}天` : '-' }}
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -298,7 +304,7 @@ async function loadData() {
     stockName.value = poolRes.data.stockName || ''
     roundRecords.value = recordsRes.data || []
     // 同步编辑表单
-    syncFromData(poolRes.data)
+    await syncFromData(poolRes.data)
   } catch {
     ElMessage.error('加载数据失败')
   } finally {
@@ -327,6 +333,14 @@ const dangerLabel = computed(() => {
   if (item.value?.dangerLevel === 'warning') return '注意'
   return '安全'
 })
+
+/** 股价趋势颜色：红涨绿跌，横盘灰色（复用现有 .up/.down 样式） */
+function trendValueClass(trendType?: string) {
+  if (trendType === '连涨') return 'up'       // 红
+  if (trendType === '连跌') return 'down'     // 绿
+  if (trendType === '横盘') return 'flat-text' // 灰
+  return ''
+}
 
 /* ========== 查看模式字典标签 ========== */
 
@@ -380,8 +394,8 @@ async function handleSaveAll() {
 }
 
 /** 进入编辑模式 */
-function enterEditMode() {
-  if (item.value) syncFromData(item.value)
+async function enterEditMode() {
+  if (item.value) await syncFromData(item.value)
   isEditing.value = true
 }
 
@@ -592,6 +606,12 @@ function goBack() {
 
 .down {
   color: #67c23a;
+  font-weight: 600;
+}
+
+/* 横盘趋势灰色 */
+.flat-text {
+  color: #909399;
   font-weight: 600;
 }
 

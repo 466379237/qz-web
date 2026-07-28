@@ -80,7 +80,7 @@ import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { getCachedDictOptions } from '@/composables/useDataDict'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
-import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS } from '@/constants/strategyConfig'
+import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
 
 const router = useRouter()
 
@@ -170,6 +170,14 @@ const columns: ColumnConfig[] = [
       return found ? found.label : row.stockSource
     }
   },
+  // 股价趋势：连涨/连跌/横盘 第N天
+  {
+    prop: 'trendType', label: '股价趋势', width: 120, align: 'center', sortable: 'custom',
+    formatter: (row) => {
+      if (!row.trendType || row.trendType === '无') return '-'
+      return `${row.trendType} 第${row.trendDays}天`
+    }
+  },
   { prop: 'stockStatus', label: '股票评估', width: 90, sortable: 'custom' },
   {
     prop: 'dangerLevel', label: '危险等级', width: 90, sortable: 'custom',
@@ -219,8 +227,9 @@ const createDialogVisible = ref(false)
 const createForm = reactive({
   stockCode: '',
   stockName: '',
-  warningLine: undefined,
-  withdrawalLine: undefined,
+  pullbackLinePackage: '40_70',
+  warningLine: 40,
+  withdrawalLine: 70,
   stockStatus: '持有',
   industry: '',
   stockSource: '',
@@ -254,6 +263,14 @@ watch(() => createForm.stockLock, (val) => {
 })
 watch(() => createForm.amountLock, (val) => {
   if (val && val > 0) createForm.stockLock = undefined
+})
+/* 回跌线套餐联动：选择套餐时自动填充警戒线/撤离线 */
+watch(() => createForm.pullbackLinePackage, (val) => {
+  const parsed = parsePullbackLinePackage(val)
+  if (parsed) {
+    createForm.warningLine = parsed.warningLine
+    createForm.withdrawalLine = parsed.withdrawalLine
+  }
 })
 
 function handleAdd() {

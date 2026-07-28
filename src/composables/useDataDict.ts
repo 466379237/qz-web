@@ -18,7 +18,7 @@ const pendingRequests = new Map<string, Promise<void>>()
  * @param dictKey 字典 key
  * @param forceRefresh 是否强制刷新缓存
  */
-async function loadDictOptions(dictKey: string, forceRefresh = false): Promise<void> {
+export async function loadDictOptions(dictKey: string, forceRefresh = false): Promise<void> {
   if (!forceRefresh && dictCache.has(dictKey)) return
   if (pendingRequests.has(dictKey)) return pendingRequests.get(dictKey)
 

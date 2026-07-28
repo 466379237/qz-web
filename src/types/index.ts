@@ -224,12 +224,7 @@ export interface SnapshotBatch {
 
 /** 止损配置（含警戒线/撤离线） */
 export interface StopLossConfig {
-  id?: number
-  uuid?: string
   stockCode: string
-  stopLossPrice?: number
-  stopLossRatio?: number
-  trailingStopRatio?: number
   warningLine?: number
   withdrawalLine?: number
   holdingStatus?: string
@@ -241,13 +236,9 @@ export interface StopLossConfig {
 /** 保存止损配置请求 */
 export interface SaveStopLossDto {
   stockCode: string
-  stopLossPrice?: number
-  stopLossRatio?: number
-  trailingStopRatio?: number
   warningLine?: number
   withdrawalLine?: number
   holdingStatus?: string
-  isActive?: boolean
 }
 
 /** 更新持股状态请求 */
@@ -321,6 +312,8 @@ export interface StockPoolItem {
   stockSource?: string
   /** 网格交易策略值（数据字典：grid_trading） */
   gridTrading?: string
+  /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
+  gridTier?: string
   /** 交易策略值（数据字典：trading_strategy） */
   tradingStrategy?: string
   /** 股票锁定数量（与金额锁定二选一） */
@@ -329,6 +322,10 @@ export interface StockPoolItem {
   amountLock?: number
   /** 欠缺备注（上传后自动生成） */
   remark?: string | null
+  /** 股价趋势: 连涨/连跌/横盘/无 */
+  trendType?: string
+  /** 趋势持续天数 */
+  trendDays?: number
   createdAt: string
   updatedAt: string
 }
@@ -346,12 +343,30 @@ export interface StockPoolDto {
   stockSource?: string
   /** 网格交易策略值（数据字典：grid_trading） */
   gridTrading?: string
+  /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
+  gridTier?: string
   /** 交易策略值（数据字典：trading_strategy） */
   tradingStrategy?: string
   /** 股票锁定数量（与金额锁定二选一） */
   stockLock?: number
   /** 金额锁定（与股票锁定二选一） */
   amountLock?: number
+}
+
+// --- 关注列表模块 ---
+
+/** 关注列表条目 */
+export interface WatchlistItem {
+  id: number
+  uuid: string
+  stockCode: string
+  stockName: string
+  source: string
+  sourceChannel?: string
+  note?: string
+  status: string
+  createdAt: string
+  updatedAt: string
 }
 
 // ---------- 股池轮次记录 ----------
@@ -396,6 +411,16 @@ export interface ReviewHolding {
   personalNote?: string
   /** 个人复盘状态：NULL-未编辑, DRAFT-草稿, COMPLETED-已完成 */
   personalReviewStatus?: string | null
+  /** 股价趋势: 连涨/连跌/横盘/无（创建复盘时从快照复制） */
+  trendType?: string
+  /** 趋势持续天数 */
+  trendDays?: number
+  /** 使用档位（完成个人复盘时从 stock_pool 实时数据固化） */
+  gridTier?: string
+  /** 警戒价格（完成个人复盘时从 stock_pool 实时数据固化） */
+  warningPrice?: number
+  /** 撤离价格（完成个人复盘时从 stock_pool 实时数据固化） */
+  withdrawalPrice?: number
   createdAt?: string
   updatedAt?: string
 }

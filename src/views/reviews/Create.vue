@@ -14,13 +14,13 @@
           <el-input v-model="form.title" placeholder="请输入复盘标题，如：2024-01-15 持仓复盘" />
         </el-form-item>
 
-        <el-form-item label="复盘时间" prop="reviewTime">
+        <el-form-item label="复盘日期" prop="reviewTime">
           <el-date-picker
             v-model="form.reviewTime"
-            type="datetime"
-            placeholder="选择复盘时间"
+            type="date"
+            placeholder="选择复盘日期"
             style="width: 100%;"
-            value-format="YYYY-MM-DD HH:mm:ss"
+            value-format="YYYY-MM-DD"
           />
         </el-form-item>
 
@@ -133,13 +133,16 @@ const rules: FormRules = {
   title: [{ required: true, message: '请输入复盘标题', trigger: 'blur' }],
 }
 
-// 从路由 query 中读取 batchId 和标题
+// 设置默认值
+form.title = `${dayjs().format('YYYY-MM-DD')} 持仓复盘`
+form.reviewTime = dayjs().format('YYYY-MM-DD')
+
+// 从路由 query 中读取 batchId 和标题（覆盖默认值）
 if (route.query.batchId) {
   batchId.value = route.query.batchId as string
   if (route.query.title) {
     form.title = route.query.title as string
   }
-  form.reviewTime = dayjs().format('YYYY-MM-DD HH:mm:ss')
 }
 
 function goBack() {

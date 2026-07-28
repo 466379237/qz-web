@@ -4,93 +4,92 @@
  * 使用基础组件：SearchBar 查询栏、BaseTable 表格、EditDialog 弹窗
 -->
 <template>
-  <div>
+  <ListPage>
     <!-- 查询栏 -->
-    <SearchBar
-      :model="filters"
-      :fields="searchFields"
-      @search="handleSearch"
-      @reset="handleReset"
-    >
-      <!-- 右侧新增按钮 -->
-      <template #extra>
-        <el-button type="primary" size="small" @click="openFormDialog(null)">新增类目</el-button>
-      </template>
-
-      <!-- 批量操作区 -->
-      <template v-if="selectedKeys.length > 0" #bottom>
-        <div style="display: flex; gap: 8px; align-items: center; padding-top: 8px;">
-          <el-button size="small" @click="handleBatchToggle(true)">启用</el-button>
-          <el-button size="small" @click="handleBatchToggle(false)">停用</el-button>
-          <el-button size="small" type="danger" @click="handleBatchDelete">删除</el-button>
-          <span style="font-size: 12px; color: var(--text-secondary);">已选 {{ selectedKeys.length }} 项</span>
-        </div>
-      </template>
-    </SearchBar>
-
-    <!-- 类目表格（保留原生 el-table 以支持批量勾选） -->
-    <BaseCard>
-      <el-table
-        v-loading="loading"
-        :data="filteredList"
-        stripe
-        style="width: 100%; font-size: 13px;"
-        @selection-change="handleSelectionChange"
+    <template #search>
+      <SearchBar
+        :model="filters"
+        :fields="searchFields"
+        @search="handleSearch"
+        @reset="handleReset"
       >
-        <el-table-column type="selection" width="45" />
-        <el-table-column label="字典名称" min-width="140">
-          <template #default="{ row }">
-            <el-link type="primary" :underline="false" @click.stop="goToDetail(row)">{{ row.dictName }}</el-link>
-          </template>
-        </el-table-column>
-        <el-table-column prop="dictKey" label="Key 值" min-width="130" />
-        <el-table-column prop="itemCount" label="项数" width="70" align="center" />
-        <el-table-column prop="enabledCount" label="启用数" width="70" align="center" />
-        <el-table-column label="状态" width="120" align="center">
-          <template #default="{ row }">
-            <el-tag v-if="row.enabledCount === row.itemCount" type="success" size="small">全部启用</el-tag>
-            <el-tag v-else-if="row.enabledCount === 0" type="danger" size="small">全部停用</el-tag>
-            <el-tag v-else type="warning" size="small">部分启用</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" type="primary" text @click.stop="openFormDialog(row)">编辑</el-button>
-          </template>
-        </el-table-column>
-        <template #empty>
-          <el-empty description="暂无字典类型" />
+        <!-- 右侧新增按钮 -->
+        <template #extra>
+          <el-button type="primary" size="small" @click="openFormDialog(null)">新增类目</el-button>
         </template>
-      </el-table>
-    </BaseCard>
+
+        <!-- 批量操作区 -->
+        <template v-if="selectedKeys.length > 0" #bottom>
+          <div style="display: flex; gap: 8px; align-items: center; padding-top: 8px;">
+            <el-button size="small" @click="handleBatchToggle(true)">启用</el-button>
+            <el-button size="small" @click="handleBatchToggle(false)">停用</el-button>
+            <el-button size="small" type="danger" @click="handleBatchDelete">删除</el-button>
+            <span style="font-size: 12px; color: var(--text-secondary);">已选 {{ selectedKeys.length }} 项</span>
+          </div>
+        </template>
+      </SearchBar>
+    </template>
+
+    <!-- 表格区域 -->
+    <template #table>
+      <BaseTable
+        :columns="columns"
+        :data="currentPageData"
+        :loading="loading"
+        show-selection
+        show-actions
+        action-width="120"
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        show-column-settings
+        @selection-change="handleSelectionChange"
+        @page-change="handlePageChange"
+        @size-change="handleSizeChange"
+      >
+        <template #col-dictName="{ row }">
+          <el-link type="primary" :underline="false" @click.stop="goToDetail(row)">{{ row.dictName }}</el-link>
+        </template>
+        <template #col-enabledCount="{ row }">
+          <span :class="row.enabledCount === row.itemCount ? 'badge-done' : (row.enabledCount === 0 ? 'badge-cancel' : 'badge-wait')">
+            {{ row.enabledCount }} / {{ row.itemCount }}
+          </span>
+        </template>
+        <template #action="{ row }">
+          <el-button size="small" type="primary" text @click.stop="openFormDialog(row)">编辑</el-button>
+        </template>
+      </BaseTable>
+    </template>
 
     <!-- 新增/编辑类目弹窗 -->
-    <div class="dict-edit-dialog">
-      <EditDialog
-      v-model="dialogVisible"
-      :is-edit="isEditing"
-      edit-title="编辑类目"
-      create-title="新增类目"
-      width="60%"
-      :fields="formFields"
-      :model="form"
-      :rules="formRules"
-      :submitting="saving"
-      label-width="90px"
-      @confirm="handleFormSave"
-      @close="handleFormDialogClosed"
-    />
-    </div>
-  </div>
+    <template #dialog>
+      <div class="dict-edit-dialog">
+        <EditDialog
+          v-model="dialogVisible"
+          :is-edit="isEditing"
+          edit-title="编辑类目"
+          create-title="新增类目"
+          width="60%"
+          :fields="formFields"
+          :model="form"
+          :rules="formRules"
+          :submitting="saving"
+          label-width="90px"
+          @confirm="handleFormSave"
+          @close="handleFormDialogClosed"
+        />
+      </div>
+    </template>
+  </ListPage>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getDataDictTypesSummary, deleteDataDictType, toggleDataDictType, createDataDictType, updateDataDictTypeName } from '@/api/dataDict'
-import { SearchBar, BaseCard, EditDialog } from '@/components/base'
-import type { FieldConfig } from '@/components/base'
+import { ListPage, SearchBar, EditDialog } from '@/components/base'
+import type { FieldConfig, ColumnConfig } from '@/components/base'
 
 /** 类型汇总 */
 interface DictTypeSummary {
@@ -112,7 +111,27 @@ const searchFields: FieldConfig[] = [
   { prop: 'searchQuery', label: '字典名称', type: 'input', placeholder: '搜索字典名称', width: '200px' },
 ]
 
-/** 表格列配置（保留原生 el-table，因需支持批量勾选） */
+/** 表格列配置 */
+const columns: ColumnConfig[] = [
+  { prop: 'dictName', label: '字典名称', minWidth: 140 },
+  { prop: 'dictKey', label: 'Key 值', minWidth: 130 },
+  { prop: 'itemCount', label: '项数', width: 70, align: 'center' },
+  { prop: 'enabledCount', label: '启用数', width: 70, align: 'center' },
+]
+
+/** 分页状态 */
+const page = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
+
+function handlePageChange(p: number) {
+  page.value = p
+}
+
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
 
 /** 弹窗状态 */
 const dialogVisible = ref(false)
@@ -144,6 +163,17 @@ const filteredList = computed(() => {
   )
 })
 
+/** 当前页数据（前端分页） */
+const currentPageData = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredList.value.slice(start, start + pageSize.value)
+})
+
+/** 数据加载后更新总条数 */
+watch(filteredList, (list) => {
+  total.value = list.length
+}, { immediate: true })
+
 async function loadData() {
   loading.value = true
   try {
@@ -158,11 +188,13 @@ async function loadData() {
 
 function handleSearch() {
   filters.value.keyword = filters.value.searchQuery
+  page.value = 1
 }
 
 function handleReset() {
   filters.value.searchQuery = ''
   filters.value.keyword = ''
+  page.value = 1
 }
 
 /** 处理勾选行变化 */

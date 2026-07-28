@@ -25,6 +25,11 @@ export function getReviewDetail(id: number | string) {
   return get<ReviewRecord>(url, params)
 }
 
+/** 查询某只股票的上一条复盘记录 */
+export function getPreviousHoldingReview(stockCode: string, excludeReviewId: number | string) {
+  return get('/reviews/previous-holding-review', { stockCode, excludeReviewId })
+}
+
 /** 创建复盘 */
 export function createReview(data: CreateReviewDto) {
   return post<ReviewRecord>('/reviews', data)
@@ -59,8 +64,19 @@ export function updateHoldingNote(holdingId: number, data: UpdateHoldingNoteDto)
   return putReq<ReviewRecord>(`/reviews/holdings/${holdingId}/note`, data)
 }
 
-/** 保存单只持股的个人复盘信息（笔记 + 标记为草稿） */
-export function saveHoldingReview(holdingId: number, data: { personalNote: string }) {
+/** 保存单只持股的个人复盘信息（笔记 + 标记为草稿 + 固化风控指标） */
+export function saveHoldingReview(
+  holdingId: number,
+  data: {
+    personalNote: string
+    /** 使用档位（从 stock_pool 实时数据固化） */
+    gridTier?: string
+    /** 警戒价格（从 stock_pool 实时数据固化） */
+    warningPrice?: number
+    /** 撤离价格（从 stock_pool 实时数据固化） */
+    withdrawalPrice?: number
+  }
+) {
   return post(`/reviews/holdings/${holdingId}/save-personal-review`, data)
 }
 
