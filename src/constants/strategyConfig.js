@@ -3,7 +3,7 @@
  * 所有页面共享的策略配置字段配置，一处修改全局同步
  */
 
-/** BaseForm 字段配置数组（12 个策略字段） */
+/** BaseForm 字段配置数组（13 个策略字段） */
 export const STRATEGY_CONFIG_FIELDS = [
   // 第1行：回跌线套餐(dict) | 警戒线(禁用) | 撤离线(禁用) | 持股状态(dict)
   { prop: 'pullbackLinePackage', label: '回跌线套餐', type: 'select', dictKey: 'pullback_line', placeholder: '选择套餐', clearable: false, width: '120px' },
@@ -15,7 +15,8 @@ export const STRATEGY_CONFIG_FIELDS = [
   { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源', width: '120px' },
   { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: 'grid_trading', placeholder: '选择网格交易策略', width: '120px' },
   { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略', width: '120px' },
-  // 第3行：股票锁定 | 金额锁定 | 备注(占2列)
+  // 第3行：DK状态 | 股票锁定 | 金额锁定 | 备注(占2列)
+  { prop: 'dkStatus', label: 'DK状态', type: 'select', dictKey: 'dk_status', placeholder: '选择DK状态', width: '120px', clearable: true },
   { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量', width: '120px' },
   { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额', width: '120px' },
   { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息', span: 2 },
@@ -27,6 +28,7 @@ export const STRATEGY_CONFIG_DEFAULTS = {
   warningLine: 40,
   withdrawalLine: 70,
   stockStatus: '持有',
+  dkStatus: '',  // DK状态（D/K，默认空）
   industry: '',
   stockSource: '',
   note: '',

@@ -35,7 +35,7 @@
           />
         </el-form-item>
 
-        <el-form-item label="今日持仓(%)">
+        <el-form-item label="今日持仓(%)" prop="positionPercent">
           <el-input-number
             v-model="form.positionPercent"
             :min="0"
@@ -55,7 +55,7 @@
                 v-model="holdingText"
                 type="textarea"
                 :rows="10"
-                placeholder="请粘贴持股数据，支持CSV格式或空格/逗号分隔：&#10;代码,名称,数量,成本价,现价,市值,盈亏,盈亏率&#10;000001,平安银行,1000,10.50,11.20,11200,700,6.67"
+                placeholder="请粘贴持股数据，支持CSV格式或空格/逗号分隔：&#10;代码,名称,数量,最新价,成本价,市值,盈亏,盈亏率&#10;000001,平安银行,1000,11.20,10.50,11200,700,6.67"
               />
             </el-form-item>
           </el-tab-pane>
@@ -131,6 +131,7 @@ const form = reactive({
 
 const rules: FormRules = {
   title: [{ required: true, message: '请输入复盘标题', trigger: 'blur' }],
+  positionPercent: [{ required: true, message: '请输入今日持仓百分比', trigger: 'blur' }],
 }
 
 // 设置默认值

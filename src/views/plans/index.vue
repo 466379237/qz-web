@@ -84,7 +84,9 @@
       :plans="selectedDatePlans"
       @add="openAddDialog"
       @edit="openEditDialog"
+      @edit-group="handleEditGroup"
       @delete="handleDeletePlan"
+      @delete-batch="handleDeleteBatch"
       @update-status="handleUpdateStatus"
       @review="openReviewDialog"
       @view-review="openViewReviewDialog"
@@ -93,8 +95,10 @@
     <WeeklyPlanDialog
       v-model="planDialogVisible"
       :plan="editingPlan"
+      :plan-group="editingPlanGroup"
       :default-date="selectedDate"
       @confirm="handlePlanConfirm"
+      @confirm-group="handlePlanConfirmGroup"
     />
 
     <ReviewPlanDialog
@@ -118,6 +122,12 @@
           <el-descriptions-item label="目标达成">
             <el-tag v-if="viewingPlan.targetReached" type="success" size="small">已达到目标</el-tag>
             <el-tag v-else type="danger" size="small">未达到目标</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="!viewingPlan.targetReached && viewingPlan.completionRate != null"
+            label="完成度"
+          >
+            <el-tag type="warning" size="small">{{ viewingPlan.completionRate }}%</el-tag>
           </el-descriptions-item>
           <el-descriptions-item v-if="viewingPlan.targetPrice" label="目标价格">
             ¥{{ viewingPlan.targetPrice?.toFixed(3) }}
@@ -172,7 +182,7 @@ import { BaseCard, CalendarPanel } from '@/components/base'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, CalendarEvent } from '@/types'
 import { useCalendarEventStore } from '@/stores/calendarEvent'
-import { getWeeklyPlans, generateReminderPlans as generateReminderPlansApi } from '@/api/weeklyPlan'
+import { getWeeklyPlans, generateReminderPlans as generateReminderPlansApi, createBatchPlans, updateBatchPlans, deleteBatchPlans, getPlansByGroup } from '@/api/weeklyPlan'
 import EventDialog from '@/components/EventDialog.vue'
 import WeeklyPlanDialog from './WeeklyPlanDialog.vue'
 import PlanListDialog from './PlanListDialog.vue'
@@ -190,6 +200,8 @@ const reviewDialogVisible = ref(false)
 const viewReviewVisible = ref(false)
 const selectedDate = ref('')
 const editingPlan = ref<WeeklyPlan | null>(null)
+/** 编辑组计划时传入的组内所有计划（用于回显日期范围和组内记录数） */
+const editingPlanGroup = ref<WeeklyPlan[] | null>(null)
 const reviewingPlan = ref<WeeklyPlan | null>(null)
 const viewingPlan = ref<WeeklyPlan | null>(null)
 
@@ -394,6 +406,7 @@ function handleDeleteEvent(id: number) {
 
 function openAddDialog(date?: string) {
   editingPlan.value = null
+  editingPlanGroup.value = null
   if (date) selectedDate.value = date
   planListVisible.value = false
   planDialogVisible.value = true
@@ -401,23 +414,76 @@ function openAddDialog(date?: string) {
 
 function openEditDialog(plan: WeeklyPlan) {
   editingPlan.value = plan
+  editingPlanGroup.value = null
   planListVisible.value = false
   planDialogVisible.value = true
+}
+
+/** 编辑组计划：先查询组内所有计划，再回显到弹窗 */
+async function handleEditGroup(groupId: string) {
+  try {
+    const res = await getPlansByGroup(groupId)
+    const plans = res.data || []
+    if (plans.length === 0) {
+      ElMessage.warning('组计划不存在或已删除')
+      return
+    }
+    // 取首条作为编辑基准，传入组标识；组内所有计划传给弹窗用于回显日期范围
+    editingPlan.value = plans[0]
+    editingPlanGroup.value = plans
+    planListVisible.value = false
+    planDialogVisible.value = true
+  } catch (e: any) {
+    ElMessage.error(e.message || '查询组计划失败')
+  }
+}
+
+/** 批量删除组计划 */
+async function handleDeleteBatch(payload: { groupId?: string; ids?: number[] }) {
+  try {
+    await deleteBatchPlans(payload)
+    ElMessage.success('批量删除成功')
+    await store.fetchPlans()
+  } catch (e: any) {
+    ElMessage.error(e.message || '批量删除失败')
+  }
 }
 
 async function handlePlanConfirm(data: WeeklyPlanDto) {
   try {
     if (editingPlan.value) {
+      // 编辑单条计划
       await store.updatePlan(editingPlan.value.id, data)
       ElMessage.success('计划更新成功')
+    } else if (data.planEndDate) {
+      // 新建多天计划（日期范围）
+      await createBatchPlans(data)
+      await store.fetchPlans()
+      ElMessage.success('多天计划已创建')
     } else {
+      // 新建单日计划
       await store.createPlan(data)
       ElMessage.success('计划创建成功')
     }
     planDialogVisible.value = false
     editingPlan.value = null
+    editingPlanGroup.value = null
   } catch (e: any) {
     ElMessage.error(e.message || '操作失败')
+  }
+}
+
+/** 组计划同步更新：调用 PUT /weeklyPlans/group/:groupId */
+async function handlePlanConfirmGroup(groupId: string, data: WeeklyPlanDto) {
+  try {
+    await updateBatchPlans(groupId, data)
+    await store.fetchPlans()
+    ElMessage.success('组计划已同步更新')
+    planDialogVisible.value = false
+    editingPlan.value = null
+    editingPlanGroup.value = null
+  } catch (e: any) {
+    ElMessage.error(e.message || '组计划更新失败')
   }
 }
 

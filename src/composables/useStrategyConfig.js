@@ -29,6 +29,7 @@ export function useStrategyConfig() {
     form.warningLine = data.warningLine
     form.withdrawalLine = data.withdrawalLine
     form.stockStatus = data.stockStatus || '持有'
+    form.dkStatus = data.dkStatus || ''
     form.industry = data.industry || ''
     form.stockSource = data.stockSource || ''
     // 分离 note 和 remark：note 是用户手动备注，remark 是后端自动生成的锁定提示
@@ -64,6 +65,7 @@ export function useStrategyConfig() {
       warningLine: form.warningLine,
       withdrawalLine: form.withdrawalLine,
       stockStatus: form.stockStatus,
+      dkStatus: form.dkStatus || undefined,
       industry: form.industry || undefined,
       stockSource: form.stockSource || undefined,
       note: form.note || undefined,

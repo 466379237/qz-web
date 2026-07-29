@@ -81,9 +81,9 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     await fetchPlans()
   }
 
-  /** 根据日期获取计划列表 */
+  /** 根据日期获取计划列表（标准化日期 key，兼容 ISO 格式） */
   function getPlansByDate(dateStr: string) {
-    return plans.value.filter(p => p.planDate === dateStr)
+    return plans.value.filter(p => p.planDate?.slice(0, 10) === dateStr)
   }
 
   return {

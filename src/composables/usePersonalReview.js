@@ -8,22 +8,19 @@ import { useHoldingStore } from '@/stores/holding'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getReviewDetail, saveHoldingReview, batchCompleteHoldings, getPreviousHoldingReview } from '@/api/review'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
-import { createWeeklyPlan } from '@/api/weeklyPlan'
+import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
-import { formatMoney } from '@/utils/format'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
 /**
  * 复盘笔记格式模板
  * 用于在笔记为空时自动填入,引导用户按结构化方式记录复盘思考
- * 包含三个标题：原计划、当时状态、实际动作
+ * 包含两个标题：今天复盘、明天计划
  */
-const REVIEW_NOTE_TEMPLATE = `【原计划】
+const REVIEW_NOTE_TEMPLATE = `【今天复盘】
 
-【当时状态】
-
-【实际动作】`
+【明天计划】`
 
 export function usePersonalReview() {
   const route = useRoute()
@@ -52,13 +49,26 @@ export function usePersonalReview() {
   /** 各折叠卡片展开/收起状态 */
   const sectionCollapseMap = reactive({
     assessment: true,
-    drawdownChart: true,
     strategyConfig: true,
     reviewNotes: true,
+    planReview: true,  // 关联计划卡片默认展开
   })
 
   /** BaseForm 组件 ref */
   const strategyFormRef = ref()
+
+  /**
+   * 策略配置表单校验规则
+   * 股票来源、DK状态为保存必填项，点击「下一只」/「完成个人复盘」时触发校验
+   */
+  const strategyRules = {
+    stockSource: [
+      { required: true, message: '请选择股票来源', trigger: 'change' }
+    ],
+    dkStatus: [
+      { required: true, message: '请选择DK状态', trigger: 'change' }
+    ],
+  }
 
   /** StockAssessment 组件 ref */
   const assessmentRef = ref()
@@ -67,6 +77,17 @@ export function usePersonalReview() {
   const showPlanDialog = ref(false)
   /** 添加计划提交中状态 */
   const planSubmitting = ref(false)
+
+  /** 当前股票的关联计划列表（按股票代码缓存，避免重复查询） */
+  const stockPlansMap = ref({})
+  /** 关联计划加载状态 */
+  const stockPlansLoading = ref(false)
+  /** 计划复盘弹窗显隐 */
+  const showReviewPlanDialog = ref(false)
+  /** 当前复盘的计划对象 */
+  const currentReviewPlan = ref(null)
+  /** 计划复盘提交状态 */
+  const reviewPlanSubmitting = ref(false)
 
   /** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
   const { form: strategyForm, fields: strategyFields, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
@@ -79,6 +100,14 @@ export function usePersonalReview() {
     const uuid = route.query.uuid
     if (uuid) return uuid
     return Number(route.query.id)
+  })
+
+  /** 当前复盘日期（YYYY-MM-DD），用于预填计划弹窗的默认日期 */
+  const currentReviewDate = computed(() => {
+    const reviewTime = review.value?.reviewTime
+    if (!reviewTime) return ''
+    // reviewTime 可能是 ISO 字符串 "2026-07-26T..." 或 "2026-07-26 ..."
+    return String(reviewTime).slice(0, 10)
   })
 
   const currentHolding = computed(() => {
@@ -118,6 +147,22 @@ export function usePersonalReview() {
   const progress = computed(() => {
     if (holdings.value.length === 0) return 0
     return Math.round((completedCount.value / holdings.value.length) * 100)
+  })
+
+  /** 当前股票的全部关联计划 */
+  const currentStockPlans = computed(() => {
+    const code = currentHolding.value?.stockCode
+    return code ? (stockPlansMap.value[code] || []) : []
+  })
+
+  /** 待复盘计划（PENDING + EXECUTED） */
+  const pendingReviewPlans = computed(() => {
+    return currentStockPlans.value.filter(p => p.status === 'PENDING' || p.status === 'EXECUTED')
+  })
+
+  /** 已复盘计划（REVIEWED） */
+  const reviewedPlans = computed(() => {
+    return currentStockPlans.value.filter(p => p.status === 'REVIEWED')
   })
 
   const pnlInfo = computed(() => {
@@ -300,214 +345,16 @@ export function usePersonalReview() {
     return `锁定 ${Number(data.amountLock).toFixed(2)} 元`
   })
 
-  /* ========== 盈亏趋势图 ========== */
-
-  /** 按日期排序的快照数据（过滤 unrealizedPnl 为空） */
-  const sortedSnapshots = computed(() => {
-    const history = holdingStore.snapshotHistory
-    if (!history) return []
-    return [...history]
-      .filter(s => s.unrealizedPnl != null)
-      .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
-  })
-
-  /** 图表可见数据点数量（默认显示最近 5 条） */
-  const visibleCount = ref(5)
-
-  /** 盈亏趋势图 option */
-  const drawdownChartOption = computed(() => {
-    const sorted = sortedSnapshots.value
-    if (sorted.length < 2) return null
-
-    // 计算 dataZoom 起始位置：默认只显示后 visibleCount 条
-    const dataZoomStart = Math.max(0, ((sorted.length - visibleCount.value) / sorted.length) * 100)
-    const dataZoomEnd = 100
-
-    // 计算最高盈利（用于参考线基准和 Y 轴范围）
-    const pnlValues = sorted.map(s => s.unrealizedPnl ?? 0)
-    const maxPnl = Math.max(...pnlValues)
-
-    // 找出最高盈利对应的快照（用于 tooltip 展示金额和对应时间）
-    const maxPnlIndex = pnlValues.indexOf(maxPnl)
-    const maxPnlSnap = sorted[maxPnlIndex]
-
-    // 计算参考线位置：与后端 calculateProfitMetrics 逻辑保持一致
-    // 后端已计算好 warningPrice/withdrawalPrice（含缓冲区阈值双分支逻辑），
-    // 前端将其转换为盈亏金额（Y 轴单位），保证图表参考线与后端数据完全一致
-    //   warningPnl = (warningPrice - costPrice) × quantity
-    //   withdrawalPnl = (withdrawalPrice - costPrice) × quantity
-    let warningPnl
-    let withdrawalPnl
-
-    const wp = currentWarningPrice.value
-    const wdp = currentWithdrawalPrice.value
-    const cp = currentHolding.value?.costPrice
-    const qty = currentHolding.value?.quantity
-
-    if (wp != null && cp != null && qty) {
-      warningPnl = (Number(wp) - Number(cp)) * Number(qty)
-    }
-    if (wdp != null && cp != null && qty) {
-      withdrawalPnl = (Number(wdp) - Number(cp)) * Number(qty)
-    }
-
-    // 判定模式：warningPnl < 0 表示亏损模式（警戒价 < 成本价，走成本锰点）
-    // 盈利模式下 warningPnl = highestProfit × 0.6 >= 0
-    // 亏损模式下 warningPnl = -totalCost × 0.4 < 0
-    const isLossMode = warningPnl != null && warningPnl < 0
-
-    // 亏损模式下使用价格序列作为 Y 轴数据，盈利模式使用盈亏序列
-    const priceValues = sorted.map(s => Number(s.latestPrice) || 0)
-    const seriesData = isLossMode ? priceValues : pnlValues
-
-    // 计算 Y 轴范围，为参考线标签留出空间
-    let yMin, yMax
-    if (isLossMode) {
-      // 亏损模式：基于价格序列 + 警戒价/撤离价
-      const minPrice = Math.min(...priceValues)
-      const maxPrice = Math.max(...priceValues)
-      const allPrices = [minPrice, maxPrice]
-      if (wp != null) allPrices.push(Number(wp))
-      if (wdp != null) allPrices.push(Number(wdp))
-      yMin = Math.min(...allPrices)
-      yMax = Math.max(...allPrices)
-    } else {
-      // 盈利模式：基于盈亏序列 + 警戒盈亏/撤离盈亏
-      const minPnl = Math.min(...pnlValues)
-      const allLineValues = [minPnl, maxPnl]
-      if (warningPnl != null) allLineValues.push(warningPnl)
-      if (withdrawalPnl != null) allLineValues.push(withdrawalPnl)
-      yMin = Math.min(...allLineValues)
-      yMax = Math.max(...allLineValues)
-    }
-    const yPadding = (yMax - yMin) * 0.15 || Math.abs(yMax - yMin) * 0.15 || 100
-
-    return {
-      tooltip: {
-        trigger: 'axis',
-        formatter: (params) => {
-          if (!params || params.length === 0) return ''
-          const param = params[0]
-          const index = param.dataIndex
-          const snap = sorted[index]
-          if (!snap) return ''
-          const pnl = snap.unrealizedPnl ?? 0
-          const pnlColor = pnl >= 0 ? '#67c23a' : '#f56c6c'
-          const price = Number(snap.latestPrice) || 0
-          // 最高盈利信息（只在存在正向盈利时展示）
-          let maxProfitLine = ''
-          if (maxPnlSnap && maxPnl > 0) {
-            const maxPnlDate = maxPnlSnap.snapshotDate || ''
-            const maxPnlColor = '#e6a23c'
-            maxProfitLine = `<div>最高盈利：<b style="color:${maxPnlColor}">${formatMoney(maxPnl)}</b> (${maxPnlDate.slice(0, 10)})</div>`
-          }
-
-          if (isLossMode) {
-            // 亏损模式：以价格为主信息（Y 轴显示价格）
-            return [
-              `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${snap.snapshotDate}</div>`,
-              `<div>价格：<b style="color:#409eff">¥${price.toFixed(3)}</b></div>`,
-              `<div>盈亏：${formatMoney(pnl)}</div>`,
-              maxProfitLine,
-              `<div>成本价：${formatMoney(snap.costPrice ?? 0)}</div>`,
-              `<div>数量：${snap.quantity ?? 0}股</div>`,
-            ].join('')
-          }
-
-          // 盈利模式：保持原逻辑（盈亏为主信息）
-          return [
-            `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${snap.snapshotDate}</div>`,
-            `<div>盈亏：<b style="color:${pnlColor}">${formatMoney(pnl)}</b></div>`,
-            maxProfitLine,
-            `<div>价格：${formatMoney(snap.latestPrice ?? 0)}</div>`,
-            `<div>成本价：${formatMoney(snap.costPrice ?? 0)}</div>`,
-            `<div>数量：${snap.quantity ?? 0}股</div>`,
-          ].join('')
-        },
-      },
-      grid: { left: '3%', right: '4%', bottom: '10%', containLabel: true },
-      dataZoom: [
-        { type: 'inside' },
-        {
-          type: 'slider',
-          start: dataZoomStart,
-          end: dataZoomEnd,
-          height: 16,
-          bottom: 4,
-          borderColor: '#dcdfe6',
-        },
-      ],
-      xAxis: {
-        type: 'category',
-        data: sorted.map(s => s.snapshotDate.slice(5)), // MM-DD
-        axisLabel: { rotate: 45, fontSize: 11 },
-      },
-      yAxis: {
-        type: 'value',
-        min: yMin - yPadding,
-        max: yMax + yPadding,
-        axisLabel: {
-          formatter: (v) => {
-            if (isLossMode) {
-              // 亏损模式：Y 轴显示价格
-              return `¥${v.toFixed(2)}`
-            }
-            // 盈利模式：Y 轴显示盈亏金额
-            if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(2)}万`
-            return v.toFixed(0)
-          },
-        },
-      },
-      series: [{
-        data: seriesData,
-        type: 'line',
-        smooth: true,
-        // 亏损模式绿色（A 股亏损色），盈利模式红色
-        lineStyle: { color: isLossMode ? '#67c23a' : '#f56c6c', width: 2 },
-        itemStyle: { color: isLossMode ? '#67c23a' : '#f56c6c' },
-        areaStyle: {
-          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: isLossMode
-              ? [{ offset: 0, color: 'rgba(103,194,58,0.3)' }, { offset: 1, color: 'rgba(103,194,58,0.02)' }]
-              : [{ offset: 0, color: 'rgba(245,108,108,0.3)' }, { offset: 1, color: 'rgba(245,108,108,0.02)' }]
-          }
-        },
-        // 参考线：警戒线（橙色虚线）+ 撤离线（红色实线）
-        // 亏损模式用价格值作为 Y 值，盈利模式用盈亏金额
-        markLine: {
-          silent: true,
-          data: [
-            ...(warningPnl != null ? [{
-              yAxis: isLossMode ? Number(wp) : warningPnl,
-              lineStyle: { color: '#e6a23c', type: 'dashed', width: 2 },
-              label: {
-                formatter: isLossMode ? `警戒 ¥${Number(wp).toFixed(3)}` : `警戒 ${formatMoney(warningPnl)}`,
-                color: '#e6a23c',
-                fontSize: 11,
-              },
-            }] : []),
-            ...(withdrawalPnl != null ? [{
-              yAxis: isLossMode ? Number(wdp) : withdrawalPnl,
-              lineStyle: { color: '#f56c6c', type: 'solid', width: 2 },
-              label: {
-                formatter: isLossMode ? `撤离 ¥${Number(wdp).toFixed(3)}` : `撤离 ${formatMoney(withdrawalPnl)}`,
-                color: '#f56c6c',
-                fontSize: 11,
-              },
-            }] : []),
-          ],
-        },
-      }],
-    }
-  })
+  /* ========== 图表逻辑已迁移至 useHoldingTrendCharts.js（HoldingTrendCharts.vue 共享组件） ========== */
 
   /* ========== Watcher ========== */
 
-  /** 切换股票时加载快照历史 + 同步表单数据 + 查询历史复盘记录 */
+  /** 切换股票时加载快照历史 + 同步表单数据 + 查询历史复盘记录 + 查询关联计划 */
   watch(currentIndex, () => {
     const code = currentHolding.value?.stockCode
     if (code) {
       holdingStore.fetchSnapshotHistory(code)
+      fetchStockPlans(code)
     }
     if (code && stockPoolDataMap.value[code]) {
       syncFromData(stockPoolDataMap.value[code])
@@ -534,6 +381,60 @@ export function usePersonalReview() {
       previousRecord.value = null
     } finally {
       previousRecordLoading.value = false
+    }
+  }
+
+  /**
+   * 查询当前股票的关联计划
+   * - 已缓存则不重复查询（切换股票后再切回复用缓存）
+   * - 计划复盘后清除缓存重新查询
+   */
+  async function fetchStockPlans(stockCode) {
+    if (!stockCode) return
+    // 已缓存则不重复查询
+    if (stockPlansMap.value[stockCode]) return
+    try {
+      stockPlansLoading.value = true
+      const res = await getWeeklyPlans({ stockCode, pageSize: 100 })
+      // 按计划日期倒序排序（最新的计划显示在前）
+      const plans = (res.data?.list || []).sort((a, b) => {
+        return (b.planDate || '').localeCompare(a.planDate || '')
+      })
+      stockPlansMap.value[stockCode] = plans
+    } catch {
+      stockPlansMap.value[stockCode] = []
+    } finally {
+      stockPlansLoading.value = false
+    }
+  }
+
+  /** 打开计划复盘弹窗（已复盘计划禁止修改） */
+  function handleReviewPlan(plan) {
+    if (plan.status === 'REVIEWED') {
+      ElMessage.info('该计划已复盘，无法修改')
+      return
+    }
+    currentReviewPlan.value = plan
+    showReviewPlanDialog.value = true
+  }
+
+  /** 计划复盘提交确认：调用 API 保存并刷新计划列表 */
+  async function handleReviewPlanConfirm(planId, data) {
+    reviewPlanSubmitting.value = true
+    try {
+      await reviewWeeklyPlan(planId, data)
+      showReviewPlanDialog.value = false
+      ElMessage.success('计划复盘已保存')
+      // 刷新该股票的计划列表（清除缓存重新查询）
+      const code = currentHolding.value?.stockCode
+      if (code) {
+        delete stockPlansMap.value[code]
+        await fetchStockPlans(code)
+      }
+    } catch {
+      ElMessage.error('计划复盘保存失败')
+    } finally {
+      reviewPlanSubmitting.value = false
     }
   }
 
@@ -566,6 +467,10 @@ export function usePersonalReview() {
           currentDrawdown: data.currentDrawdown,
           warningPrice: data.warningPrice,
           withdrawalPrice: data.withdrawalPrice,
+          // DK状态（用户在策略配置中设置，固化到 review_holdings 作为每日历史记录）
+          dkStatus: data.dkStatus || '',
+          // 是否盈利（后端根据 highestProfit >= profit_buffer_threshold 判定，清零时重置为 false）
+          isProfit: data.isProfit ?? false,
         }
         // 首次加载时同步到当前 strategyForm
         if (i === currentIndex.value) {
@@ -610,6 +515,10 @@ export function usePersonalReview() {
         // ★ 首次加载时 currentIndex 保持为 0，watch 不会触发
         // 需手动查询第一只股票的上一条复盘记录
         fetchPreviousRecord()
+        // 首次加载时查询第一只股票的关联计划
+        if (currentHolding.value?.stockCode) {
+          fetchStockPlans(currentHolding.value.stockCode)
+        }
       } else {
         ElMessage.error(res.message || '加载复盘详情失败')
       }
@@ -649,6 +558,8 @@ export function usePersonalReview() {
       gridTier: poolData.gridTier || undefined,
       warningPrice: poolData.warningPrice != null ? Number(poolData.warningPrice) : undefined,
       withdrawalPrice: poolData.withdrawalPrice != null ? Number(poolData.withdrawalPrice) : undefined,
+      // DK状态固化（从 stock_pool 实时数据快照到 review_holdings 作为每日历史记录）
+      dkStatus: poolData.dkStatus || undefined,
     }
 
     await saveHoldingReview(holding.id, { personalNote: note, ...metrics })
@@ -661,6 +572,39 @@ export function usePersonalReview() {
     }
   }
 
+  /**
+   * 保存前必填校验：股票来源、DK状态、复盘笔记
+   * - 股票来源、DK状态：通过 BaseForm 的 validate 方法触发 rules 校验
+   * - 复盘笔记：手动校验非空，且不能只是模板原文（避免用户未补充内容直接提交）
+   * @returns {Promise<boolean>} 校验是否通过
+   */
+  async function validateBeforeSave() {
+    // 1. 校验策略配置 BaseForm（股票来源、DK状态）
+    if (strategyFormRef?.value) {
+      try {
+        await strategyFormRef.value.validate()
+      } catch {
+        ElMessage.error('请完善策略配置必填项（股票来源、DK状态）')
+        return false
+      }
+    }
+
+    // 2. 手动校验复盘笔记非空
+    const note = currentNote.value?.trim() || ''
+    if (!note) {
+      ElMessage.error('请填写复盘笔记')
+      return false
+    }
+
+    // 3. 额外校验：复盘笔记不能只是模板原文（避免用户未补充内容直接提交）
+    if (note === REVIEW_NOTE_TEMPLATE.trim()) {
+      ElMessage.error('请在复盘笔记模板基础上补充内容')
+      return false
+    }
+
+    return true
+  }
+
   const handlePrev = () => {
     if (currentIndex.value > 0) {
       currentIndex.value--
@@ -671,7 +615,11 @@ export function usePersonalReview() {
     // 如果没有未编辑的持股，不执行
     if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
 
-    // 仅当笔记非空时才保存笔记并标记 DRAFT，避免空笔记被误判为已复盘
+    // 保存前必填校验：股票来源、DK状态、复盘笔记
+    const isValid = await validateBeforeSave()
+    if (!isValid) return
+
+    // 校验通过后笔记一定非空，直接保存
     const note = currentNote.value?.trim() || ''
 
     // 先保存评估条件（单独处理，确保错误不被静默吞掉）
@@ -683,12 +631,11 @@ export function usePersonalReview() {
       console.error('保存评估条件失败:', e)
     }
 
+    // note 必填校验已通过，直接保存笔记和策略
     const tasks = [
       saveCurrentStrategy().catch(() => {}),
+      saveCurrentHoldingReview().catch(() => {}),
     ]
-    if (note) {
-      tasks.push(saveCurrentHoldingReview().catch(() => {}))
-    }
     await Promise.all(tasks)
 
     if (assessmentSaved) {
@@ -721,8 +668,8 @@ export function usePersonalReview() {
       }
     }
 
-    // 更新当前持股的本地状态为 DRAFT（仅当笔记非空时）
-    if (holdings.value[currentIndex.value] && note) {
+    // 更新当前持股的本地状态为 DRAFT（note 必填校验已通过，一定非空）
+    if (holdings.value[currentIndex.value]) {
       holdings.value[currentIndex.value].personalReviewStatus = 'DRAFT'
     }
 
@@ -751,26 +698,41 @@ export function usePersonalReview() {
         const reason = nextIsDeficient
           ? `当前处于「欠缺」状态（${nextPoolData.remark || '持仓/市值低于锁定值'}）`
           : `配置了${Number(nextPoolData.stockLock) > 0 ? `股票锁定 ${nextPoolData.stockLock} 股` : `金额锁定 ${nextPoolData.amountLock} 元`}`
+
+        // 记录原索引，用户取消时回退到原股票
+        const originalIndex = currentIndex.value
+
+        // 先切换到下一只股票，让用户看到页面
+        currentIndex.value = nextIndex
+
+        // 等待 DOM 更新完成，再滚动到顶部
+        await nextTick()
+        const mainEl = document.querySelector('main')
+        if (mainEl) {
+          mainEl.scrollTo({ top: 0, behavior: 'smooth' })
+          // 等待平滑滚动完成后再弹框，避免弹框遮挡滚动过程
+          await new Promise(resolve => setTimeout(resolve, 400))
+        }
+
         try {
           await ElMessageBox.confirm(
-            `下一只股票「${nextHolding.stockName}」(${nextHolding.stockCode}) ${reason}，是否添加计划？`,
+            `当前股票「${nextHolding.stockName}」(${nextHolding.stockCode}) ${reason}，是否添加计划？`,
             '锁定配置提醒',
             {
               confirmButtonText: '添加计划',
-              cancelButtonText: '跳过',
+              cancelButtonText: '取消',
               type: 'warning',
               distinguishCancelAndClose: true,
             }
           )
-          // 用户确认 → 切换并打开计划弹窗
-          currentIndex.value = nextIndex
-          nextTick(() => {
-            document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
-            showPlanDialog.value = true
-          })
+          // 用户确认 → 关闭确认框，保持在下一只股票，打开计划弹窗
+          showPlanDialog.value = true
           return
         } catch {
-          // 用户取消 → 不切换，直接返回（保留在当前股票，用户可再次点击「下一只」或手动切换）
+          // 用户取消/关闭 → 关闭确认框，切换回原来的股票
+          currentIndex.value = originalIndex
+          await nextTick()
+          document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
           return
         }
       }
@@ -793,7 +755,13 @@ export function usePersonalReview() {
   const handlePlanConfirm = async (data) => {
     planSubmitting.value = true
     try {
-      await createWeeklyPlan(data)
+      if (data.planEndDate) {
+        // 多天计划：调用批量创建接口，后端按日期范围展开并跳过周末
+        await createBatchPlans(data)
+      } else {
+        // 单日计划
+        await createWeeklyPlan(data)
+      }
       showPlanDialog.value = false
       ElMessage.success('计划已创建')
     } catch {
@@ -816,6 +784,10 @@ export function usePersonalReview() {
       ElMessage.warning(`还有 ${unedited.length} 只股票未完成个人复盘，请先逐只完成后提交：${names}`)
       return
     }
+
+    // 保存前必填校验：当前股票的股票来源、DK状态、复盘笔记
+    const isValid = await validateBeforeSave()
+    if (!isValid) return
 
     // 弹窗确认是否完成所有复盘
     try {
@@ -859,6 +831,8 @@ export function usePersonalReview() {
             gridTrading: data.gridTrading || undefined,
             stockLock: data.stockLock,
             amountLock: data.amountLock,
+            // DK状态保存到 stock_pool
+            dkStatus: data.dkStatus || undefined,
           })
         )
       await Promise.allSettled(savePromises)
@@ -918,24 +892,28 @@ export function usePersonalReview() {
     stockPoolDataMap, stockPoolLoading,
     sectionCollapseMap, strategyFormRef,
     assessmentRef, showPlanDialog, planSubmitting,
+    // 关联计划相关状态
+    stockPlansMap, stockPlansLoading,
+    showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     // 策略配置
-    strategyForm, strategyFields,
+    strategyForm, strategyFields, strategyRules,
     // Store
     holdingStore,
     // 计算属性
-    reviewId, currentHolding, currentNote, isLast,
+    reviewId, currentReviewDate, currentHolding, currentNote, isLast,
     completedCount, uneditedHoldings, allDraft, progress,
+    currentStockPlans, pendingReviewPlans, reviewedPlans,
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
     currentWarningPrice, currentWithdrawalPrice,
     currentWarningLine, currentWithdrawalLine, currentGridTier,
     currentGridTradingLabel,
     totalCostText, stockLockText, amountLockText,
-    // 图表
-    sortedSnapshots, visibleCount, drawdownChartOption,
     // 方法
     loadReview, loadStockPoolData, fetchPreviousRecord,
     saveCurrentStrategy, saveCurrentHoldingReview, saveCurrentAssessment,
+    validateBeforeSave,
     handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
+    handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
     toggleSection,
   }

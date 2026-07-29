@@ -29,6 +29,14 @@
             {{ formatDateTime(row.reviewTime) }}
           </template>
         </el-table-column>
+        <el-table-column prop="positionPercent" label="今日持仓(%)" width="120" align="center">
+          <template #default="{ row }">
+            <span v-if="row.positionPercent !== null && row.positionPercent !== undefined" class="position-percent">
+              {{ row.positionPercent }}%
+            </span>
+            <span v-else class="empty-value">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="120">
           <template #default="{ row }">
             <el-tag v-if="row.status === 'COMPLETED'" type="success" size="small">AI复盘完成</el-tag>
@@ -151,3 +159,14 @@ onMounted(() => {
   fetchReviews()
 })
 </script>
+
+<style scoped>
+.position-percent {
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+
+.empty-value {
+  color: var(--el-text-secondary, #909399);
+}
+</style>

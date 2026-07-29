@@ -30,18 +30,22 @@
       :data="filteredPlans"
       :show-pagination="false"
       show-actions
-      :action-width="220"
+      :action-width="210"
       stripe
     >
-      <!-- 股票列：名称 + 代码，风控提醒计划特殊显示 -->
+      <!-- 股票列：名称 + 代码，风控提醒计划特殊显示，多天计划带「组」标识 -->
       <template #col-stockName="{ row }">
-        <span v-if="row.source === 'SYSTEM' && row.stockCode === 'POS_CTRL'" class="stock-name stock-name--risk">
-          仓位控制 (风控提醒)
-        </span>
-        <template v-else>
-          <span class="stock-name">{{ row.stockName }}</span>
-          <span class="stock-code">{{ row.stockCode }}</span>
-        </template>
+        <div class="stock-cell">
+          <el-tag v-if="row.groupId" type="warning" size="small" effect="dark" class="group-tag">组</el-tag>
+          <span v-if="row.source === 'SYSTEM' && row.stockCode === 'POS_CTRL'" class="stock-name stock-name--risk">
+            仓位控制 (风控提醒)
+          </span>
+          <template v-else-if="row.stockCode">
+            <span class="stock-name">{{ row.stockName }}</span>
+            <span class="stock-code">{{ row.stockCode }}</span>
+          </template>
+          <span v-else class="empty-value">无具体股票</span>
+        </div>
       </template>
 
       <!-- 优先级列：tag 标签 -->
@@ -93,11 +97,12 @@
         <span>{{ row.content || '-' }}</span>
       </template>
 
-      <!-- 操作列：根据状态显示不同按钮，删除按钮始终可见 -->
+      <!-- 操作列：根据状态显示不同按钮，删除按钮始终可见；多天计划显示「编辑组」「删组」按钮 -->
       <template #action="{ row }">
         <template v-if="row.status === 'PENDING'">
           <el-button type="success" link size="small" @click="handleMarkExecuted(row)">标记已执行</el-button>
           <el-button type="primary" link size="small" @click="handleEdit(row)">编辑</el-button>
+          <el-button v-if="row.groupId" type="warning" link size="small" @click="handleEditGroup(row)">编辑组</el-button>
         </template>
         <template v-else-if="row.status === 'EXECUTED'">
           <el-button type="warning" link size="small" @click="handleReview(row)">复盘</el-button>
@@ -106,6 +111,7 @@
           <el-button type="primary" link size="small" @click="handleViewReview(row)">查看复盘</el-button>
         </template>
         <el-button type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
+        <el-button v-if="row.groupId" type="danger" link size="small" @click="handleDeleteGroup(row)">删组</el-button>
       </template>
     </BaseTable>
 
@@ -134,7 +140,11 @@ const emit = defineEmits<{
   'update:modelValue': [v: boolean]
   add: [date: string]
   edit: [plan: WeeklyPlan]
+  /** 编辑组计划：传出 groupId 供父组件查询组计划详情后回显 */
+  'edit-group': [groupId: string]
   delete: [planId: number]
+  /** 批量删除：按 groupId 或 ids 删除 */
+  'delete-batch': [payload: { groupId?: string; ids?: number[] }]
   'update-status': [planId: number, status: string]
   review: [plan: WeeklyPlan]
   'view-review': [plan: WeeklyPlan]
@@ -169,15 +179,14 @@ const filteredPlans = computed(() => {
 /* ==================== 表格列配置 ==================== */
 
 const columns: ColumnConfig[] = [
-  { prop: 'stockName', label: '股票', minWidth: 120 },
+  { prop: 'stockName', label: '股票', minWidth: 100 },
   { prop: 'priority', label: '优先', width: 60 },
   
   { prop: 'planType', label: '类型', width: 80 },
   { prop: 'status', label: '状态', width: 70 },
   { prop: 'content', label: '内容', minWidth: 160 },
 
-  { prop: 'note', label: '备注', minWidth: 90, ellipsis: true },
-  { prop: 'action', label: '操作', width: 65 },
+  { prop: 'action', label: '操作', width: 55 },
 ]
 
 /* ==================== 标签映射 ==================== */
@@ -254,10 +263,29 @@ function handleEdit(plan: WeeklyPlan) {
   emit('edit', plan)
 }
 
+/** 编辑组计划：传出 groupId，父组件负责查询组计划详情后回显到弹窗 */
+function handleEditGroup(plan: WeeklyPlan) {
+  if (!plan.groupId) return
+  emit('edit-group', plan.groupId)
+}
+
 async function handleDelete(plan: WeeklyPlan) {
   try {
-    await ElMessageBox.confirm(`确定删除计划「${plan.stockName}」吗？`, '提示', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除计划「${plan.stockName || plan.content}」吗？`, '提示', { type: 'warning' })
     emit('delete', plan.id)
+  } catch { /* 用户取消 */ }
+}
+
+/** 批量删除组计划：确认后传出 groupId，父组件调用批量删除接口 */
+async function handleDeleteGroup(plan: WeeklyPlan) {
+  if (!plan.groupId) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除组计划「${plan.stockName || plan.content || '(无标题)'}」吗？将同时删除该组所有未删除日期的计划。`,
+      '批量删除提示',
+      { type: 'warning' }
+    )
+    emit('delete-batch', { groupId: plan.groupId })
   } catch { /* 用户取消 */ }
 }
 
@@ -289,6 +317,15 @@ function handleViewReview(plan: WeeklyPlan) {
 }
 .dialog-searchbar :deep(.el-card__body) {
   padding: 0;
+}
+.stock-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.group-tag {
+  flex-shrink: 0;
 }
 .stock-name {
   font-weight: 600;

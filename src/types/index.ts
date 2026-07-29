@@ -147,9 +147,15 @@ export interface WeeklyPlan {
   source?: string
   /** 模板类型标识 */
   planType?: string
+  /** 多天计划组ID（UUID），单日计划为 null */
+  groupId?: string | null
+  /** 多天计划结束日期（含），单日计划为 null */
+  planEndDate?: string | null
   executedTradeId?: number
   executedAt?: string
   targetReached?: boolean
+  /** 完成度(0-100)，未达到目标时必填 */
+  completionRate?: number
   actualPrice?: number
   reviewNote?: string
   reviewedAt?: string
@@ -158,13 +164,17 @@ export interface WeeklyPlan {
 }
 
 export interface WeeklyPlanDto {
-  stockCode: string
-  stockName: string
+  /** 股票代码（多天计划/无具体股票计划可空） */
+  stockCode?: string
+  /** 股票名称（多天计划/无具体股票计划可空） */
+  stockName?: string
   action: WeeklyPlanAction
   targetPrice?: number
   planYear?: number
   planMonth?: number
   planDate?: string
+  /** 多天计划结束日期（含），与 planDate 同时传表示日期范围 */
+  planEndDate?: string
   weekYear?: number
   weekNumber?: number
   note?: string
@@ -173,10 +183,30 @@ export interface WeeklyPlanDto {
   color?: string
   /** 模板类型标识 */
   planType?: string
+  /** 组ID（编辑组计划时传入，新建多天计划由后端自动生成） */
+  groupId?: string
+  /** 计划状态 */
+  status?: string
+}
+
+/** 批量删除计划请求 */
+export interface DeletePlanBatchDto {
+  /** 按 groupId 批量删除 */
+  groupId?: string
+  /** 按 id 列表批量删除 */
+  ids?: number[]
+}
+
+/** 批量删除计划响应 */
+export interface DeletePlanBatchResult {
+  count: number
+  ids: number[]
 }
 
 export interface ReviewPlanDto {
   targetReached: boolean
+  /** 完成度(0-100)，未达到目标时必填 */
+  completionRate?: number
   actualPrice?: number
   reviewNote?: string
 }
@@ -202,6 +232,8 @@ export interface HoldingSnapshot {
   pnlRatio: number
   /** 当前跌落(%)，由后端 ...r spread 返回 */
   currentDrawdown?: number
+  /** DK状态（D/K），由后端 holding_snapshots 表 spread 返回 */
+  dkStatus?: string
 }
 
 /** 上传快照响应 */
@@ -326,6 +358,10 @@ export interface StockPoolItem {
   trendType?: string
   /** 趋势持续天数 */
   trendDays?: number
+  /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
+  dkStatus?: string
+  /** 是否盈利（highestProfit >= profit_buffer_threshold 时为 true，清零时重置为 false） */
+  isProfit?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -351,6 +387,8 @@ export interface StockPoolDto {
   stockLock?: number
   /** 金额锁定（与股票锁定二选一） */
   amountLock?: number
+  /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
+  dkStatus?: string
 }
 
 // --- 关注列表模块 ---
@@ -421,6 +459,8 @@ export interface ReviewHolding {
   warningPrice?: number
   /** 撤离价格（完成个人复盘时从 stock_pool 实时数据固化） */
   withdrawalPrice?: number
+  /** DK状态（创建复盘时从快照复制，完成个人复盘时从 stock_pool 实时数据固化） */
+  dkStatus?: string
   createdAt?: string
   updatedAt?: string
 }

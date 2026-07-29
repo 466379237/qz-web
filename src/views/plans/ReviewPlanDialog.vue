@@ -1,6 +1,8 @@
 <!--
  * ReviewPlanDialog 计划复盘弹窗
- * 用于对已执行的计划进行复盘，记录实际成交价、是否达到目标、复盘备注
+ * 用于对计划进行复盘，记录是否达到目标、完成度、复盘备注
+ * 字段说明：移除"操作方向/目标价格/实际成交价"（局限计划范围），
+ *          新增"计划事件"展示和"完成度"字段，"是否达到目标"必填
 -->
 <template>
   <EditDialog
@@ -19,22 +21,22 @@
         :rules="rules"
         label-width="100px"
       >
-        <!-- 计划信息展示 -->
+        <!-- 计划信息展示（精简：计划事件 + 日期 + 股票） -->
         <el-descriptions :column="1" border size="small" style="margin-bottom: 20px;">
-          <el-descriptions-item label="股票">
+          <el-descriptions-item label="计划事件">
+            {{ plan.content || plan.note || '（无内容）' }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="plan.planDate" label="计划日期">
+            {{ plan.planDate }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="plan.stockCode" label="股票">
             {{ plan.stockName }} ({{ plan.stockCode }})
-          </el-descriptions-item>
-          <el-descriptions-item label="操作方向">
-            <el-tag :type="actionTagType" size="small">{{ actionLabel }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item v-if="plan.targetPrice" label="目标价格">
-            ¥{{ plan.targetPrice?.toFixed(3) }}
           </el-descriptions-item>
         </el-descriptions>
 
-        <!-- 复盘表单 -->
-        <el-form-item label="是否达到目标" prop="targetReached">
-          <el-radio-group v-model="form.targetReached">
+        <!-- 是否达到目标（必填） -->
+        <el-form-item label="是否达到目标" prop="targetReached" required>
+          <el-radio-group v-model="form.targetReached" @change="handleTargetReachedChange">
             <el-radio :value="true">
               <el-text type="success">已达到</el-text>
             </el-radio>
@@ -44,16 +46,22 @@
           </el-radio-group>
         </el-form-item>
 
-        <el-form-item label="实际成交价" prop="actualPrice">
+        <!-- 完成度：仅在"未达到"时显示且必填 -->
+        <el-form-item
+          v-if="form.targetReached === false"
+          label="完成度"
+          prop="completionRate"
+          required
+        >
           <el-input-number
-            v-model="form.actualPrice"
+            v-model="form.completionRate"
             :min="0"
-            :precision="3"
-            :step="0.01"
-            placeholder="实际成交价格"
-            style="width: 200px;"
+            :max="100"
+            :step="10"
+            style="width: 140px;"
           />
-          <span style="margin-left: 8px; color: var(--text-secondary); font-size: 12px;">选填</span>
+          <span style="margin-left: 8px; color: var(--text-secondary); font-size: 12px;">%</span>
+          <span style="margin-left: 12px; color: var(--text-secondary); font-size: 12px;">（0-100，表示计划执行程度）</span>
         </el-form-item>
 
         <el-form-item label="复盘备注" prop="reviewNote">
@@ -70,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch, computed } from 'vue'
+import { ref, reactive, watch } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { WeeklyPlan, ReviewPlanDto } from '@/types'
 import { EditDialog } from '@/components/base'
@@ -93,36 +101,54 @@ watch(() => props.modelValue, (v) => {
   visible.value = v
 })
 
+// 表单状态：targetReached 改为 null 表示未选择，completionRate 新增完成度字段
+const form = reactive({
+  targetReached: null as boolean | null,
+  completionRate: 70 as number | null,
+  reviewNote: '',
+})
+
+// 表单校验规则：是否达到目标必填；完成度仅在未达到时必填（0-100）
+const rules: FormRules = {
+  targetReached: [
+    { required: true, message: '请选择是否达到目标', trigger: 'change' },
+  ],
+  completionRate: [
+    {
+      validator: (_rule, _value, callback) => {
+        if (form.targetReached === false && (form.completionRate == null || form.completionRate < 0 || form.completionRate > 100)) {
+          callback(new Error('未达到时请填写完成度（0-100）'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'blur',
+    },
+  ],
+}
+
+// 弹窗打开时初始化表单数据
 watch(visible, (v) => {
   emit('update:modelValue', v)
   if (v && props.plan) {
-    form.targetReached = props.plan.targetReached ?? true
-    form.actualPrice = props.plan.actualPrice ?? 0
+    form.targetReached = props.plan.targetReached ?? null
+    form.completionRate = props.plan.completionRate ?? 70
     form.reviewNote = props.plan.reviewNote ?? ''
   }
 })
 
-const form = reactive({
-  targetReached: true,
-  actualPrice: 0,
-  reviewNote: '',
-})
-
-const rules: FormRules = {
-  targetReached: [{ required: true, message: '请选择是否达到目标', trigger: 'change' }],
+/**
+ * 切换"是否达到目标"时的处理
+ * - 已达到：清空完成度（提交时也不传）
+ * - 未达到：若完成度为空则填默认值 70%
+ */
+function handleTargetReachedChange(val: boolean | null) {
+  if (val === true) {
+    form.completionRate = null
+  } else if (val === false && form.completionRate == null) {
+    form.completionRate = 70
+  }
 }
-
-const actionLabel = computed(() => {
-  if (!props.plan) return ''
-  const map: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '关注' }
-  return map[props.plan.action] || props.plan.action
-})
-
-const actionTagType = computed(() => {
-  if (!props.plan) return 'info'
-  const map: Record<string, string> = { BUY: 'danger', SELL: 'success', WATCH: '' }
-  return map[props.plan.action] || 'info'
-})
 
 /** 确认提交 - 由 EditDialog 的 @confirm 触发 */
 async function handleConfirm() {
@@ -132,8 +158,9 @@ async function handleConfirm() {
       submitting.value = true
       try {
         emit('confirm', props.plan.id, {
-          targetReached: form.targetReached,
-          actualPrice: form.actualPrice > 0 ? form.actualPrice : undefined,
+          targetReached: form.targetReached as boolean,
+          // 仅未达到时传完成度
+          completionRate: form.targetReached === false ? (form.completionRate ?? 0) : undefined,
           reviewNote: form.reviewNote || undefined,
         })
         visible.value = false

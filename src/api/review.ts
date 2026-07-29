@@ -75,6 +75,8 @@ export function saveHoldingReview(
     warningPrice?: number
     /** 撤离价格（从 stock_pool 实时数据固化） */
     withdrawalPrice?: number
+    /** DK状态（从 stock_pool 实时数据固化，作为每日历史记录） */
+    dkStatus?: string
   }
 ) {
   return post(`/reviews/holdings/${holdingId}/save-personal-review`, data)

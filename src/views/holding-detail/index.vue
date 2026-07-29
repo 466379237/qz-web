@@ -106,6 +106,60 @@
           </div>
         </div>
 
+        <!-- 风控评估：最新档位/警戒价格/撤离价格/股价趋势/盈亏趋势 -->
+        <div class="panel-section">
+          <div class="section-header">
+            <span class="section-title">风控评估</span>
+            <el-button link type="primary" @click="toggleSection('riskAssessment')">
+              <el-icon><ArrowUp v-if="expandedSections.riskAssessment" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.riskAssessment" class="section-content">
+            <!-- 指标网格：档位/警戒价格/撤离价格/股价趋势 -->
+            <div class="info-grid">
+              <div class="info-item grid-tier-item">
+                <span class="label">档位</span>
+                <div class="tier-rows">
+                  <div class="tier-row">
+                    <span class="tier-tag">推荐</span>
+                    <span class="tier-value">{{ stockPoolData?.gridTier || '-' }}</span>
+                  </div>
+                  <div class="tier-row">
+                    <span class="tier-tag">实际</span>
+                    <span class="tier-value">{{ gridTradingLabel }}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="info-item">
+                <span class="label">警戒价格</span>
+                <span class="value warning-price">
+                  {{ stockPoolData?.warningPrice != null ? Number(stockPoolData.warningPrice).toFixed(3) : '-' }}
+                </span>
+              </div>
+              <div class="info-item">
+                <span class="label">撤离价格</span>
+                <span class="value withdrawal-price">
+                  {{ stockPoolData?.withdrawalPrice != null ? Number(stockPoolData.withdrawalPrice).toFixed(3) : '-' }}
+                </span>
+              </div>
+              <div class="info-item">
+                <span class="label">股价趋势</span>
+                <span class="value" :class="trendClass">{{ trendText }}</span>
+              </div>
+            </div>
+
+            <!-- 股价趋势图 + 盈亏趋势图（共享组件，与个人复盘页面共用） -->
+            <HoldingTrendCharts
+              :snapshots="snapshotHistory"
+              :cost-price="detail?.avgCostPrice"
+              :quantity="detail?.holdingQuantity"
+              :warning-price="stockPoolData?.warningPrice"
+              :withdrawal-price="stockPoolData?.withdrawalPrice"
+              :is-profit="stockPoolData?.isProfit"
+            />
+          </div>
+        </div>
+
         <!-- 股票评估：条件穿梭框 -->
         <div class="panel-section">
           <div class="section-header">
@@ -176,12 +230,14 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, WarningFilled, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { getHoldingDetail } from '@/api/holding'
+import { getStockPoolByCode } from '@/api/stockPool'
 import { getDataDicts } from '@/api/dataDict'
+import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useHoldingStore } from '@/stores/holding'
 import StatCard from '@/views/dashboard/StatCard.vue'
 import RiskConfigDialog from './RiskConfigDialog.vue'
-import { StockAssessment } from '@/components/stock'
+import { StockAssessment, HoldingTrendCharts } from '@/components/stock'
 import { BaseCard, BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 
@@ -194,6 +250,8 @@ const stockCode = route.query.stockCode as string
 const stockName = ref('')
 /** 当前轮次信息（含 roundNumber、openDate），用于过滤快照 */
 const currentRound = ref<{ roundNumber: number; openDate: string } | null>(null)
+/** 股池数据（实时风控指标来源：档位/警戒价格/撤离价格/趋势等） */
+const stockPoolData = ref<any>(null)
 
 /** 预警设置弹窗显隐 */
 const riskDialogVisible = ref(false)
@@ -202,6 +260,7 @@ const riskDialogVisible = ref(false)
 const expandedSections = ref({
   status: true,
   holding: true,
+  riskAssessment: true,
   assessment: true,
   upload: true,
 })
@@ -219,6 +278,31 @@ const stockSourceLabel = computed(() => {
   if (!detail.value?.stockSource) return '-'
   const found = stockSourceOptions.value.find(o => o.value === detail.value.stockSource)
   return found ? found.label : detail.value.stockSource
+})
+
+/** 实际档位标签（将 gridTrading 值转义为字典 label） */
+const gridTradingLabel = computed(() => {
+  const v = stockPoolData.value?.gridTrading
+  if (!v) return '-'
+  const opts = getCachedDictOptions('grid_trading')
+  const found = opts.find(o => o.value === v)
+  return found ? found.label : v
+})
+
+/** 股价趋势文案（"连涨 第3天" / "无"） */
+const trendText = computed(() => {
+  const t = stockPoolData.value?.trendType
+  if (!t || t === '无') return '无'
+  return `${t} 第${stockPoolData.value?.trendDays}天`
+})
+
+/** 趋势颜色 class（红涨绿跌灰横盘，A 股惯例） */
+const trendClass = computed(() => {
+  const t = stockPoolData.value?.trendType
+  if (t === '连涨') return 'trend-profit'
+  if (t === '连跌') return 'trend-loss'
+  if (t === '横盘') return 'trend-flat'
+  return ''
 })
 
 function statusTagLabel(dangerLevel?: string): string {
@@ -310,6 +394,16 @@ async function loadDetail() {
   }
 }
 
+/** 加载股池数据（实时档位/警戒价格/撤离价格/趋势等） */
+async function loadStockPoolData() {
+  try {
+    const res = await getStockPoolByCode(stockCode)
+    stockPoolData.value = res.data || null
+  } catch {
+    stockPoolData.value = null
+  }
+}
+
 /** StockAssessment 保存评估后的回调：重新加载详情 */
 function handleAssessmentSaved() {
   loadDetail()
@@ -319,6 +413,10 @@ onMounted(async () => {
   loadDetail()
   // 加载快照历史记录
   holdingStore.fetchSnapshotHistory(stockCode)
+  // 加载股池数据（实时档位/警戒价格/撤离价格/趋势等）
+  loadStockPoolData()
+  // 预加载 grid_trading 字典（用于实际档位 label 转义）
+  loadDictOptions('grid_trading')
   // 加载股票来源数据字典
   try {
     const res = await getDataDicts('stock_source')
@@ -475,4 +573,42 @@ onMounted(async () => {
   color: #67c23a;
   font-weight: 600;
 }
+
+/* ===== 风控评估分区样式 ===== */
+
+/* 档位双行卡片 */
+.grid-tier-item .tier-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.grid-tier-item .tier-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.grid-tier-item .tier-tag {
+  display: inline-block;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--el-color-info);
+  background-color: var(--el-color-info-light-9);
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.grid-tier-item .tier-value {
+  font-weight: 500;
+}
+
+/* 警戒/撤离/趋势颜色（红涨绿跌灰横盘，A 股惯例） */
+.value.warning-price { color: #E6A23C; }
+.value.withdrawal-price { color: #F56C6C; }
+.value.trend-profit { color: #F56C6C; }
+.value.trend-loss { color: #67C23A; }
+.value.trend-flat { color: #909399; }
 </style>

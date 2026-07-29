@@ -140,22 +140,15 @@
         </div>
 
 
-        <!-- 盈亏趋势图 -->
-        <div class="collapse-card">
-          <div class="collapse-card__header" @click="toggleSection('drawdownChart')">
-            <span class="collapse-card__title">盈亏趋势</span>
-            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.drawdownChart }">
-              <ArrowDown />
-            </el-icon>
-          </div>
-          <el-collapse-transition>
-            <div v-show="sectionCollapseMap.drawdownChart" class="collapse-card__body">
-              <div v-if="drawdownChartOption" class="drawdown-chart">
-                <VChart :option="drawdownChartOption" autoresize style="height: 240px;" />
-              </div>
-            </div>
-          </el-collapse-transition>
-        </div>
+        <!-- 股价趋势图 + 盈亏趋势图（共享组件，与 holding-detail 页面共用） -->
+        <HoldingTrendCharts
+          :snapshots="holdingStore.snapshotHistory"
+          :cost-price="currentHolding?.costPrice"
+          :quantity="currentHolding?.quantity"
+          :warning-price="currentWarningPrice"
+          :withdrawal-price="currentWithdrawalPrice"
+          :is-profit="currentRiskStatus?.isProfit"
+        />
         <!-- 股票评估 -->
         <div class="collapse-card">
           <div class="collapse-card__header" @click="toggleSection('assessment')">
@@ -195,6 +188,7 @@
                 ref="strategyFormRef"
                 :fields="strategyFields"
                 :model="strategyForm"
+                :rules="strategyRules"
                 :columns="4"
                 label-width="100px"
                 size="small"
@@ -218,10 +212,119 @@
           </el-collapse-transition>
         </div>
 
+        <!-- 关联计划卡片：紧邻复盘笔记，便于对照计划做复盘 -->
+        <div class="collapse-card plan-review-card">
+          <div class="collapse-card__header" @click="toggleSection('planReview')">
+            <span class="collapse-card__title">
+              关联计划
+              <el-badge
+                v-if="pendingReviewPlans.length > 0"
+                :value="pendingReviewPlans.length"
+                type="danger"
+                class="plan-badge"
+              />
+            </span>
+            <div class="collapse-card__actions">
+              <el-button size="small" type="primary" @click.stop="handleAddPlan">
+                <el-icon><Plus /></el-icon> 添加计划
+              </el-button>
+              <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.planReview }">
+                <ArrowDown />
+              </el-icon>
+            </div>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.planReview" class="collapse-card__body">
+              <!-- 加载中 -->
+              <div v-if="stockPlansLoading" class="plan-loading">
+                <el-skeleton :rows="3" animated />
+              </div>
+
+              <!-- 空状态 -->
+              <el-empty
+                v-else-if="currentStockPlans.length === 0"
+                description="该股票暂无关联计划"
+                :image-size="60"
+              >
+                <el-button type="primary" size="small" @click="handleAddPlan">添加计划</el-button>
+              </el-empty>
+
+              <template v-else>
+                <!-- 待复盘组 -->
+                <div v-if="pendingReviewPlans.length > 0" class="plan-group">
+                  <div class="plan-group__title">待复盘（{{ pendingReviewPlans.length }}）</div>
+                  <div
+                    v-for="plan in pendingReviewPlans"
+                    :key="plan.id"
+                    class="plan-item"
+                  >
+                    <div class="plan-item__main">
+                      <div class="plan-item__header">
+                        <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
+                          {{ actionLabel(plan.action) }}
+                        </el-tag>
+                        <span v-if="plan.targetPrice" class="plan-item__price">¥{{ plan.targetPrice?.toFixed(3) }} 目标价</span>
+                        <span class="plan-item__date">📅 {{ plan.planDate }}</span>
+                        <el-tag :type="planStatusTagType(plan.status)" size="small" effect="plain">
+                          {{ planStatusLabel(plan.status) }}
+                        </el-tag>
+                      </div>
+                      <div v-if="plan.content" class="plan-item__content">{{ plan.content }}</div>
+                    </div>
+                    <el-button size="small" type="primary" @click="handleReviewPlan(plan)">复盘</el-button>
+                  </div>
+                </div>
+
+                <!-- 已复盘组（默认折叠） -->
+                <div v-if="reviewedPlans.length > 0" class="plan-group plan-group--reviewed">
+                  <el-collapse v-model="reviewedPlansCollapsed">
+                    <el-collapse-item name="reviewed">
+                      <template #title>
+                        <span class="plan-group__title">已复盘（{{ reviewedPlans.length }}）</span>
+                      </template>
+                      <div
+                        v-for="plan in reviewedPlans"
+                        :key="plan.id"
+                        class="plan-item plan-item--reviewed"
+                      >
+                        <div class="plan-item__main">
+                          <div class="plan-item__header">
+                            <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
+                              {{ actionLabel(plan.action) }}
+                            </el-tag>
+                            <span class="plan-item__date">📅 {{ plan.planDate }}</span>
+                            <el-tag type="success" size="small" effect="plain">已复盘</el-tag>
+                            <el-tag :type="plan.targetReached ? 'success' : 'danger'" size="small">
+                              {{ plan.targetReached ? '✓ 已达标' : '✗ 未达标' }}
+                            </el-tag>
+                            <span
+                              v-if="!plan.targetReached && plan.completionRate != null"
+                              class="plan-item__completion"
+                            >
+                              完成度 {{ plan.completionRate }}%
+                            </span>
+                          </div>
+                          <div v-if="plan.reviewNote" class="plan-item__content">{{ plan.reviewNote }}</div>
+                        </div>
+                        <el-button size="small" link @click="handleViewReviewedPlan(plan)">查看详情</el-button>
+                      </div>
+                    </el-collapse-item>
+                  </el-collapse>
+                </div>
+
+                <!-- 引导提示：完成上方计划复盘后再进行下方股票复盘 -->
+                <div v-if="pendingReviewPlans.length > 0" class="plan-review-tip">
+                  ↑ 完成上方计划复盘后，再进行下方股票复盘
+                </div>
+              </template>
+            </div>
+          </el-collapse-transition>
+        </div>
+
         <!-- 复盘笔记（含上一条记录 + 笔记输入） -->
         <div class="collapse-card">
           <div class="collapse-card__header" @click="toggleSection('reviewNotes')">
-            <span class="collapse-card__title">复盘笔记</span>
+            <span class="collapse-card__title">复盘笔记<span style="color: #f56c6c; margin-left: 4px;">*</span></span>
             <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.reviewNotes }">
               <ArrowDown />
             </el-icon>
@@ -291,21 +394,31 @@
     v-model="showPlanDialog"
     :stock-code="currentHolding?.stockCode || ''"
     :stock-name="currentHolding?.stockName || ''"
+    :default-date="currentReviewDate"
     :loading="planSubmitting"
     @confirm="handlePlanConfirm"
+  />
+
+  <!-- 计划复盘弹窗 -->
+  <ReviewPlanDialog
+    v-model="showReviewPlanDialog"
+    :plan="currentReviewPlan"
+    :submitting="reviewPlanSubmitting"
+    @confirm="handleReviewPlanConfirm"
   />
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
+import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, InfoFilled, WarningFilled } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
+import { HoldingTrendCharts } from '@/components/stock'
 import { BaseForm } from '@/components/base'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
+import ReviewPlanDialog from '@/views/plans/ReviewPlanDialog.vue'
 import { usePersonalReview } from '@/composables/usePersonalReview'
-import VChart from 'vue-echarts'
-import 'echarts'
 
 const {
   // 状态
@@ -313,25 +426,53 @@ const {
   previousRecord, previousRecordLoading,
   sectionCollapseMap, strategyFormRef,
   assessmentRef, showPlanDialog, planSubmitting,
+  // 关联计划相关状态
+  stockPlansLoading,
+  showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   // 策略配置
-  strategyForm, strategyFields,
+  strategyForm, strategyFields, strategyRules,
   // Store
   holdingStore,
   // 计算属性
-  currentHolding, currentNote,
+  currentHolding, currentNote, currentReviewDate,
   completedCount, uneditedHoldings, allDraft, progress,
+  currentStockPlans, pendingReviewPlans, reviewedPlans,
   pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
   currentWarningPrice, currentWithdrawalPrice,
   currentWarningLine, currentWithdrawalLine, currentGridTier,
   currentGridTradingLabel,
   totalCostText, stockLockText, amountLockText,
-  // 图表
-  drawdownChartOption,
   // 方法
   handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
+  handleReviewPlan, handleReviewPlanConfirm,
   handleComplete, handleBack, handleTabClick,
   toggleSection,
 } = usePersonalReview()
+
+/** 已复盘组折叠状态（默认折叠） */
+const reviewedPlansCollapsed = ref<string[]>([])
+
+/** 操作方向标签映射（红涨绿跌，A股惯例） */
+const actionLabelMap: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '关注' }
+const actionLabel = (action: string) => actionLabelMap[action] || action
+const actionTagTypeMap: Record<string, string> = { BUY: 'danger', SELL: 'success', WATCH: 'info' }
+const actionTagType = (action: string) => actionTagTypeMap[action] || 'info'
+
+/** 计划状态标签映射 */
+const planStatusLabelMap: Record<string, string> = {
+  PENDING: '待执行', EXECUTED: '已执行', REVIEWED: '已复盘', CANCELLED: '已取消', SKIPPED: '已跳过',
+}
+const planStatusLabel = (status: string) => planStatusLabelMap[status] || status
+const planStatusTagTypeMap: Record<string, string> = {
+  PENDING: '', EXECUTED: 'warning', REVIEWED: 'success', CANCELLED: 'info', SKIPPED: 'info',
+}
+const planStatusTagType = (status: string) => planStatusTagTypeMap[status] || 'info'
+
+/** 查看已复盘计划详情（只读提示，已复盘计划不可修改） */
+function handleViewReviewedPlan(plan: any) {
+  const completion = plan.completionRate != null ? `，完成度 ${plan.completionRate}%` : ''
+  ElMessage.info(`已复盘计划不可修改：${plan.targetReached ? '已达标' : '未达标'}${completion}`)
+}
 
 /** 股价趋势文案（统一格式："连涨 第3天" / "连跌 第2天" / "横盘 第5天"） */
 const trendText = computed(() => {
@@ -549,8 +690,109 @@ function showAddConditionDialog() {
   padding: 16px;
 }
 
+/* ===== 关联计划卡片 ===== */
+.plan-review-card {
+  margin-bottom: 12px;
+}
+
+.plan-badge {
+  margin-left: 8px;
+}
+
+.plan-loading {
+  padding: 16px;
+}
+
+.plan-group {
+  margin-bottom: 12px;
+}
+
+.plan-group__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  margin-bottom: 8px;
+  padding: 4px 0;
+}
+
+.plan-group--reviewed {
+  border-top: 1px dashed var(--border-lighter, #ebeef5);
+  padding-top: 8px;
+}
+
+.plan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  margin-bottom: 8px;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+  border: 1px solid var(--border-lighter, #ebeef5);
+}
+
+.plan-item--reviewed {
+  background: var(--fill-color-lighter, #f9fafb);
+  opacity: 0.85;
+}
+
+.plan-item__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-item__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.plan-item__price {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+}
+
+.plan-item__date {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+}
+
+.plan-item__completion {
+  font-size: 12px;
+  color: var(--el-color-warning, #e6a23c);
+  font-weight: 600;
+}
+
+.plan-item__content {
+  font-size: 12px;
+  color: var(--text-regular, #606266);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plan-review-tip {
+  margin-top: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--el-color-warning, #e6a23c);
+  background: var(--el-color-warning-light-9, #fdf6ec);
+  border-radius: 4px;
+  text-align: center;
+  font-style: italic;
+}
+
 /* ===== 盈亏趋势图 ===== */
 .drawdown-chart {
+  width: 100%;
+}
+
+/* ===== 股价趋势图 ===== */
+.stock-price-chart {
   width: 100%;
 }
 
