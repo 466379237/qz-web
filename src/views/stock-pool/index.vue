@@ -37,6 +37,20 @@
           </el-tag>
           <span v-else>持有</span>
         </template>
+        <!-- 行业：多值用 tag 展示 -->
+        <template #col-industry="{ row }">
+          <template v-if="row.industry">
+            <el-tag
+              v-for="code in industryList(row.industry)"
+              :key="code"
+              size="small"
+              style="margin-right: 4px;"
+            >
+              {{ industryLabel(code) }}
+            </el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
         <!-- 操作列 -->
         <template #action="{ row }">
           <el-button size="small" type="primary" link @click="handleDetail(row)">详情</el-button>
@@ -78,7 +92,7 @@ import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/com
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
-import { getCachedDictOptions } from '@/composables/useDataDict'
+import { useDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
 
@@ -90,7 +104,8 @@ const store = useStockPoolStore()
 const searchFields: FieldConfig[] = [
   { prop: 'stockCode', label: '证券代码', type: 'input', width: '150px', placeholder: '股票代码' },
   { prop: 'stockName', label: '证券名称', type: 'input', width: '150px', placeholder: '股票名称' },
-  { prop: 'industry', label: '行业', type: 'input', width: '150px', placeholder: '所属行业' },
+  { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, width: '220px', placeholder: '选择行业（可多选）' },
+  { prop: 'securityType', label: '类型', type: 'select', width: '110px', placeholder: '类型', dictKey: 'security_type' },
   { prop: 'stockSource', label: '股票来源', type: 'select', width: '140px', placeholder: '股票来源', dictKey: 'stock_source' },
 ]
 
@@ -98,7 +113,8 @@ const searchFields: FieldConfig[] = [
 const filters = reactive({
   stockCode: '',
   stockName: '',
-  industry: '',
+  industry: [],  // 行业（多选，数组形式）
+  securityType: '',  // 类型（股票/ETF/可转债）
   stockSource: '',
 })
 
@@ -114,11 +130,26 @@ function statusTagType(status: string): 'success' | 'warning' | 'danger' | 'info
   }
 }
 
+/** 行业：逗号分隔串拆分为字典值数组（空值返回空数组） */
+function industryList(industry: string): string[] {
+  return String(industry || '').split(',').map(s => s.trim()).filter(Boolean)
+}
+
+/** 行业字典选项（挂载时自动加载，保证标签响应式回显） */
+const { options: industryOptions } = useDictOptions('industry')
+
+/** 行业：字典值 → 字典标签（未匹配时显示原值） */
+function industryLabel(code: string): string {
+  const found = industryOptions.value.find(o => o.value === code)
+  return found ? found.label : code
+}
+
 /** 表格列配置（展示 stock_pool 全部字段） */
 const columns: ColumnConfig[] = [
   // --- 基本信息 ---
   { prop: 'stockCode', label: '证券代码', width: 100, fixed: true, sortable: 'custom' },
   { prop: 'stockName', label: '证券名称', minWidth: 120, fixed: true, sortable: 'custom' },
+  { prop: 'securityType', label: '类型', width: 80, align: 'center', dictKey: 'security_type' },
   { prop: 'version', label: '本轮次数', width: 90, align: 'center',
     formatter: (row) => (row.version ?? 0) + 1 },
 
@@ -200,7 +231,8 @@ function handleSearch() {
   store.fetchList({
     stockCode: filters.stockCode || undefined,
     stockName: filters.stockName || undefined,
-    industry: filters.industry || undefined,
+    industry: filters.industry?.length ? filters.industry.join(',') : undefined,
+    securityType: filters.securityType || undefined,
     stockSource: filters.stockSource || undefined,
   })
 }
@@ -209,7 +241,8 @@ function handleSearch() {
 function handleReset() {
   filters.stockCode = ''
   filters.stockName = ''
-  filters.industry = ''
+  filters.industry = []
+  filters.securityType = ''
   filters.stockSource = ''
   store.page = 1
   store.fetchList()
@@ -231,7 +264,7 @@ const createForm = reactive({
   warningLine: 40,
   withdrawalLine: 70,
   stockStatus: '持有',
-  industry: '',
+  industry: [],  // 行业（多选，数组形式）
   stockSource: '',
   note: '',
   gridTrading: '',
@@ -276,7 +309,8 @@ watch(() => createForm.pullbackLinePackage, (val) => {
 function handleAdd() {
   createForm.stockCode = ''
   createForm.stockName = ''
-  Object.assign(createForm, STRATEGY_CONFIG_DEFAULTS)
+  // industry 为多选数组，需显式创建新数组，避免操作共享的默认数组引用
+  Object.assign(createForm, { ...STRATEGY_CONFIG_DEFAULTS, industry: [] })
   createDialogVisible.value = true
 }
 
@@ -289,7 +323,7 @@ async function handleCreateConfirm() {
       warningLine: createForm.warningLine,
       withdrawalLine: createForm.withdrawalLine,
       stockStatus: createForm.stockStatus,
-      industry: createForm.industry || undefined,
+      industry: createForm.industry?.length ? createForm.industry.join(',') : undefined,
       stockSource: createForm.stockSource || undefined,
       note: createForm.note || undefined,
       gridTrading: createForm.gridTrading || undefined,

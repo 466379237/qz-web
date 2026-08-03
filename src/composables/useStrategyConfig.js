@@ -18,8 +18,8 @@ export function useStrategyConfig() {
   /** 表单数据模型 */
   const form = reactive({ ...STRATEGY_CONFIG_DEFAULTS })
 
-  /** 字段配置（引用常量，可外部追加额外字段） */
-  const fields = STRATEGY_CONFIG_FIELDS
+  /** 字段配置（深拷贝常量，使 pullbackLinePackage.dictKey 可按盈亏模式动态切换） */
+  const fields = reactive(STRATEGY_CONFIG_FIELDS.map(f => ({ ...f })))
 
   /**
    * 从后端数据同步到表单
@@ -29,8 +29,7 @@ export function useStrategyConfig() {
     form.warningLine = data.warningLine
     form.withdrawalLine = data.withdrawalLine
     form.stockStatus = data.stockStatus || '持有'
-    form.dkStatus = data.dkStatus || ''
-    form.industry = data.industry || ''
+    form.industry = data.industry ? String(data.industry).split(',').map(s => s.trim()).filter(Boolean) : []
     form.stockSource = data.stockSource || ''
     // 分离 note 和 remark：note 是用户手动备注，remark 是后端自动生成的锁定提示
     // 不再用 remark 覆盖 note 显示，避免用户备注被覆盖（前端在备注下方追加红色提示框显示 remark）
@@ -40,20 +39,33 @@ export function useStrategyConfig() {
     form.tradingStrategy = data.tradingStrategy || ''
     form.stockLock = data.stockLock
     form.amountLock = data.amountLock
-    // 反查回跌线套餐：从后端值组合成套餐键，仅当匹配到字典选项时才回显
-    await loadDictOptions('pullback_line')
+    // 反查回跌线套餐：按盈亏模式选择对应字典
+    // 盈利模式→pullback_line（默认 40_70），亏损模式→pullback_line_loss（默认 6_10）
+    // isProfit 缺省时兜底为盈利模式，保持原有行为
+    const isProfit = data.isProfit === true
+    const pullbackDictKey = isProfit ? 'pullback_line' : 'pullback_line_loss'
+
+    // 动态切换 pullbackLinePackage 字段的 dictKey（响应式，触发 DictSelect 重新加载选项）
+    const pullbackField = fields.find(f => f.prop === 'pullbackLinePackage')
+    if (pullbackField && pullbackField.dictKey !== pullbackDictKey) {
+      pullbackField.dictKey = pullbackDictKey
+    }
+
+    // 加载对应字典并反查套餐：从后端值组合成套餐键，仅当匹配到字典选项时才回显
+    await loadDictOptions(pullbackDictKey)
     const candidate = data.warningLine !== undefined && data.warningLine !== null
       ? `${data.warningLine}_${data.withdrawalLine}`
       : ''
-    const opts = getCachedDictOptions('pullback_line')
+    const opts = getCachedDictOptions(pullbackDictKey)
     form.pullbackLinePackage = opts.some(o => o.value === candidate) ? candidate : ''
   }
 
   /**
    * 重置表单为默认值
+   * 注意：industry 为多选数组，需每次创建新数组，避免操作共享的默认数组引用
    */
   function resetForm() {
-    Object.assign(form, { ...STRATEGY_CONFIG_DEFAULTS })
+    Object.assign(form, { ...STRATEGY_CONFIG_DEFAULTS, industry: [] })
   }
 
   /**
@@ -65,8 +77,7 @@ export function useStrategyConfig() {
       warningLine: form.warningLine,
       withdrawalLine: form.withdrawalLine,
       stockStatus: form.stockStatus,
-      dkStatus: form.dkStatus || undefined,
-      industry: form.industry || undefined,
+      industry: Array.isArray(form.industry) && form.industry.length ? form.industry.join(',') : undefined,
       stockSource: form.stockSource || undefined,
       note: form.note || undefined,
       gridTrading: form.gridTrading || undefined,

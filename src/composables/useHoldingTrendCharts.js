@@ -1,24 +1,27 @@
 /**
  * useHoldingTrendCharts 持仓趋势图表共享 Composable
- * 提供「股价趋势图」和「盈亏趋势图」的 ECharts option 计算
+ * 提供「K线图（股价趋势）」和「盈亏趋势图」的 ECharts option 计算
  * 供 holding-detail 页面和 PersonalReview 页面共用，实现"改一处两边同步"
  */
-import { ref, computed, unref } from 'vue'
+import { ref, computed, unref, watch } from 'vue'
 import { formatMoney } from '@/utils/format'
+import { getStockKline } from '@/api/stockKline'
 
 /**
  * @param {Object} params
  * @param {import('vue').Ref<Array>|Array} params.snapshots - 快照历史数组（holding_snapshots 原始数据）
+ * @param {import('vue').Ref<string>|string} params.stockCode - 股票代码（K线图数据源，东方财富日K）
  * @param {import('vue').Ref<number|null>|number|null} params.costPrice - 成本价
  * @param {import('vue').Ref<number|null>|number|null} params.quantity - 持仓数量
  * @param {import('vue').Ref<number|null>|number|null} params.warningPrice - 警戒价格
- * @param {import('vue').Ref<number|null>|number|null} params.withdrawalPrice - 撤离价格
- * @param {import('vue').Ref<boolean|null>|boolean|null} params.isProfit - 是否盈利模式
- * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, stockPriceChartOption: import('vue').ComputedRef }}
+ * @param {import('vue').Ref<number|null>|number|null> params.withdrawalPrice - 撤离价格
+ * @param {import('vue').Ref<boolean|null>|boolean|null> params.isProfit - 是否盈利模式
+ * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef }}
  */
 export function useHoldingTrendCharts(params) {
   const {
     snapshots,
+    stockCode,
     costPrice,
     quantity,
     warningPrice,
@@ -41,6 +44,39 @@ export function useHoldingTrendCharts(params) {
 
   /** 图表可见数据点数量（默认显示最近 5 条） */
   const visibleCount = ref(5)
+
+  /* ========== K线图（股价趋势，东方财富日K） ========== */
+
+  /** 股票代码（统一解包，兼容 ref/裸值；空串时不加载） */
+  const stockCodeValue = computed(() => (unwrap(stockCode) || '').toString())
+
+  /** K线数据（东方财富日K OHLC） */
+  const klineData = ref([])
+  /** K线加载状态 */
+  const klineLoading = ref(false)
+
+  /** 加载股票K线数据（stockCode 变化时自动重新拉取） */
+  async function loadKline() {
+    const code = stockCodeValue.value
+    if (!code) {
+      klineData.value = []
+      return
+    }
+    klineLoading.value = true
+    try {
+      const res = await getStockKline(code)
+      klineData.value = res.data?.klines || []
+    } catch (e) {
+      // K线获取失败仅显示空态，不影响页面其他功能
+      console.error('获取K线数据失败', e)
+      klineData.value = []
+    } finally {
+      klineLoading.value = false
+    }
+  }
+
+  // 股票切换时自动重新加载K线（首次进入立即加载一次）
+  watch(stockCodeValue, loadKline, { immediate: true })
 
   /* ========== 盈亏趋势图 ========== */
 
@@ -84,11 +120,11 @@ export function useHoldingTrendCharts(params) {
     // 判定模式：优先使用后端 isProfit 字段（highestProfit >= profit_buffer_threshold 时由后端显式标记）
     // 盈利模式下 warningPnl = highestProfit × 0.6 >= 0
     // 亏损模式下 warningPnl = -totalCost × 0.4 < 0
-    // 兜底：如果没有 isProfit 字段（旧数据），回退到原有逻辑
+    // 兜底：isProfit 未传入时，maxPnl <= 0（无正向盈利）即判定为亏损模式，不依赖 warningPnl
     const profitFlag = unwrap(isProfit)
     const isLossMode = profitFlag != null
       ? !profitFlag
-      : (warningPnl != null && warningPnl < 0 && !(maxPnl > 0))
+      : !(maxPnl > 0)
 
     // 亏损模式下使用价格序列作为 Y 轴数据，盈利模式使用盈亏序列
     const priceValues = sorted.map(s => Number(s.latestPrice) || 0)
@@ -128,9 +164,9 @@ export function useHoldingTrendCharts(params) {
           const pnl = snap.unrealizedPnl ?? 0
           const pnlColor = pnl >= 0 ? '#67c23a' : '#f56c6c'
           const price = Number(snap.latestPrice) || 0
-          // 最高盈利信息（只在存在正向盈利时展示）
+          // 最高盈利信息（只要存在快照即展示，亏损模式下也显示历史最好表现）
           let maxProfitLine = ''
-          if (maxPnlSnap && maxPnl > 0) {
+          if (maxPnlSnap) {
             const maxPnlDate = (maxPnlSnap.snapshotDate || '').slice(0, 10)
             const maxPnlColor = '#e6a23c'
             maxProfitLine = `<div>最高盈利：<b style="color:${maxPnlColor}">${formatMoney(maxPnl)}</b></div><div>最高盈利日期：${maxPnlDate}</div>`
@@ -235,79 +271,73 @@ export function useHoldingTrendCharts(params) {
     }
   })
 
-  /* ========== 股价趋势图 ========== */
+  /* ========== K线图 option ========== */
 
   /**
-   * 股价趋势图 option
-   * 折线显示股价走势，数据点根据 DK 状态着色：
-   *   D 状态 = 红色 (#f56c6c)
-   *   K 状态 = 绿色 (#67c23a)
-   *   未设置 = 灰色 (#909399)
-   * 参考线显示成本价
+   * K线图（蜡烛图）option
+   * 数据源：东方财富日K OHLC（红涨绿跌，A股惯例）
+   * 参考线显示成本价，dataZoom 默认聚焦最近 30 根
    */
-  const stockPriceChartOption = computed(() => {
-    const sorted = sortedSnapshots.value
-    if (sorted.length < 2) return null
-
-    // 数据点颜色：根据 dkStatus 着色（遵循 A 股颜色惯例：D=红 / K=绿）
-    const pieceColors = sorted.map(s => {
-      if (s.dkStatus === 'D') return '#f56c6c'  // 红
-      if (s.dkStatus === 'K') return '#67c23a'  // 绿
-      return '#909399'  // 灰（未设置）
-    })
+  const klineOption = computed(() => {
+    const data = klineData.value
+    if (!data || data.length < 2) return null
 
     const cp = unwrap(costPrice)
+    // 默认只显示最近 30 根，剩余通过 dataZoom 滚动查看
+    const zoomVisible = 30
+    const dataZoomStart = Math.max(0, ((data.length - zoomVisible) / data.length) * 100)
 
     return {
       tooltip: {
         trigger: 'axis',
+        axisPointer: { type: 'cross' },
         formatter: (params) => {
           if (!params || params.length === 0) return ''
-          const index = params[0].dataIndex
-          const snap = sorted[index]
-          if (!snap) return ''
-          const price = Number(snap.latestPrice) || 0
-          const dkLabel = snap.dkStatus === 'D' ? 'D状态'
-            : snap.dkStatus === 'K' ? 'K状态' : '未设置'
-          const dkColor = snap.dkStatus === 'D' ? '#f56c6c'
-            : snap.dkStatus === 'K' ? '#67c23a' : '#909399'
+          const item = data[params[0].dataIndex]
+          if (!item) return ''
+          const changeColor = item.close >= item.open ? '#f56c6c' : '#67c23a'
           return [
-            `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${(snap.snapshotDate || '').slice(0, 10)}</div>`,
-            `<div>价格：<b style="color:#409eff">¥${price.toFixed(3)}</b></div>`,
-            `<div>DK状态：<b style="color:${dkColor}">${dkLabel}</b></div>`,
-            `<div>成本价：${formatMoney(snap.costPrice ?? 0)}</div>`,
-            `<div>盈亏：${formatMoney(snap.unrealizedPnl ?? 0)}</div>`,
+            `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${item.date}</div>`,
+            `<div>开盘：<b>${item.open.toFixed(2)}</b></div>`,
+            `<div>收盘：<b style="color:${changeColor}">${item.close.toFixed(2)}</b></div>`,
+            `<div>最高：${item.high.toFixed(2)}</div>`,
+            `<div>最低：${item.low.toFixed(2)}</div>`,
+            `<div>成交量：${formatMoney(item.volume)}</div>`,
           ].join('')
         },
       },
       grid: { left: '3%', right: '4%', bottom: '10%', containLabel: true },
+      dataZoom: [
+        { type: 'inside' },
+        {
+          type: 'slider',
+          start: dataZoomStart,
+          end: 100,
+          height: 16,
+          bottom: 4,
+          borderColor: '#dcdfe6',
+        },
+      ],
       xAxis: {
         type: 'category',
-        data: sorted.map(s => s.snapshotDate.slice(5)),  // MM-DD
+        data: data.map(k => k.date.slice(5)),  // MM-DD
         axisLabel: { rotate: 45, fontSize: 11 },
       },
       yAxis: {
         type: 'value',
+        scale: true,
         axisLabel: { formatter: (v) => `¥${v.toFixed(2)}` },
       },
       series: [{
-        // 每个数据点单独指定颜色（按 DK 状态）
-        data: sorted.map((s, i) => ({
-          value: Number(s.latestPrice) || 0,
-          itemStyle: { color: pieceColors[i] },
-        })),
-        type: 'line',
-        smooth: true,
-        // 折线统一使用中性蓝色，突出数据点颜色差异
-        lineStyle: { color: '#409eff', width: 2 },
-        itemStyle: { color: '#409eff' },
-        areaStyle: {
-          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: 'rgba(64,158,255,0.2)' },
-              { offset: 1, color: 'rgba(64,158,255,0.02)' }
-            ]
-          }
+        type: 'candlestick',
+        // ECharts candlestick 数据顺序：开盘、收盘、最低、最高
+        data: data.map(k => [k.open, k.close, k.low, k.high]),
+        // 红涨绿跌（A股惯例）：color=阳线红，color0=阴线绿
+        itemStyle: {
+          color: '#f56c6c',
+          color0: '#67c23a',
+          borderColor: '#f56c6c',
+          borderColor0: '#67c23a',
         },
         // 参考线：成本价
         markLine: {
@@ -327,6 +357,8 @@ export function useHoldingTrendCharts(params) {
     sortedSnapshots,
     visibleCount,
     drawdownChartOption,
-    stockPriceChartOption,
+    klineData,
+    klineLoading,
+    klineOption,
   }
 }

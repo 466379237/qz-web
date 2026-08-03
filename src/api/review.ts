@@ -30,9 +30,9 @@ export function getPreviousHoldingReview(stockCode: string, excludeReviewId: num
   return get('/reviews/previous-holding-review', { stockCode, excludeReviewId })
 }
 
-/** 创建复盘 */
+/** 创建复盘（后端同步执行 AI 复盘，最长等待 120s，覆盖全局 15s 超时） */
 export function createReview(data: CreateReviewDto) {
-  return post<ReviewRecord>('/reviews', data)
+  return post<ReviewRecord>('/reviews', data, { timeout: 120000 })
 }
 
 /** 更新复盘（支持 uuid 或数字 id） */

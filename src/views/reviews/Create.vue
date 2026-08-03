@@ -90,7 +90,7 @@
 
         <el-form-item>
           <el-button type="primary" @click="handleSubmit" :loading="submitting">
-            提交并开始个人复盘
+            {{ submitting ? '正在创建并AI复盘分析（约30-60秒）...' : '提交并开始个人复盘' }}
           </el-button>
           <el-button @click="goBack">取消</el-button>
         </el-form-item>
@@ -206,7 +206,11 @@ async function handleSubmit() {
       })
 
       // 跳转到个人复盘页面（使用uuid）
-      ElMessage.success('复盘创建成功，请开始个人复盘')
+      if (reviewRes.data.aiStatus === 'failed') {
+        ElMessage.warning('复盘已创建，但AI分析失败，可在详情页重新生成')
+      } else {
+        ElMessage.success('复盘创建成功，AI复盘已完成，请开始个人复盘')
+      }
       router.push({ path: '/reviews/personal', query: { uuid: reviewRes.data.uuid } })
     } catch (e: any) {
       ElMessage.error(e.response?.data?.message || e.message || '创建失败')

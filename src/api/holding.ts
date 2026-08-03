@@ -65,6 +65,11 @@ export function updateStockSource(stockCode: string, stockSource: string) {
   return patch(`/holdings/stock-source/${stockCode}`, { stockSource })
 }
 
+/** 更新股票标签 */
+export function updateStockTags(stockCode: string, stockTags: string) {
+  return patch(`/holdings/stock-tags/${stockCode}`, { stockTags })
+}
+
 /** 获取上传批次列表 */
 export function getSnapshotBatches(params?: Record<string, string>) {
   return get<SnapshotBatch[]>('/holdings/snapshot-batches', params)

@@ -66,6 +66,8 @@ export interface HoldingItem {
   dangerLevel?: 'safe' | 'warning' | 'danger'
   /** 股票来源（数据字典：stock_source） */
   stockSource?: string
+  /** 股票标签（逗号分隔，数据字典：stock_tags，如 "长期,龙头"） */
+  stockTags?: string
   /** 当前跌落(%) */
   currentDrawdown?: number
 }
@@ -319,6 +321,8 @@ export interface StockPoolItem {
   uuid: string
   stockCode: string
   stockName: string
+  /** 证券类型（STOCK/ETF/CB，数据字典：security_type） */
+  securityType?: string
   quantity?: number
   costPrice?: number
   latestPrice?: number
@@ -474,6 +478,8 @@ export interface ReviewRecord {
   content?: string
   holdingData?: any
   aiReviewResult?: any
+  /** 创建时同步 AI 复盘的结果标记：success-成功 failed-失败（仅创建接口返回） */
+  aiStatus?: 'success' | 'failed'
   status: ReviewStatus
   note?: string
   /** 今天总体感受 */
@@ -557,4 +563,186 @@ export interface CalendarEvent {
   note: string
   createdAt: string
   updatedAt: string
+}
+
+// ---------- AI 技能 ----------
+/** AI 技能记录（当前版本） */
+export interface AiSkillRecord {
+  id: number
+  uuid: string
+  /** 技能标识（如 qz-planner），创建后不可修改 */
+  skillKey: string
+  /** 技能名称（中文） */
+  skillName: string
+  /** 技能描述 */
+  description: string | null
+  /** 技能分类 */
+  category: string
+  /** 技能文件路径 */
+  path: string | null
+  /** 技能内容（SKILL.md 全文，AI 评估时作为数据来源） */
+  content: string | null
+  /** 当前版本号 */
+  version: number
+  /** 是否启用 */
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** AI 技能历史版本记录 */
+export interface AiSkillVersionRecord {
+  id: number
+  uuid: string
+  skillId: number
+  version: number
+  skillKey: string
+  skillName: string
+  description: string | null
+  category: string
+  path: string | null
+  /** 变更说明（如「回滚自 v2」） */
+  changeNote: string | null
+  createdAt: string
+}
+
+/** 创建/更新 AI 技能请求 */
+export interface SaveAiSkillDto {
+  skillKey?: string
+  skillName?: string
+  description?: string
+  category?: string
+  path?: string
+  /** 技能内容（SKILL.md 全文） */
+  content?: string
+  enabled?: boolean
+  /** 变更说明（编辑保存时记录） */
+  changeNote?: string
+}
+
+// ---------- AI 大模型 ----------
+/** AI 大模型配置记录（apiKey 为后端脱敏后的值） */
+export interface AiModelRecord {
+  id: number
+  uuid: string
+  /** 模型名称（用户自定义，如 DeepSeek-V3） */
+  modelName: string
+  /** API 地址 */
+  apiUrl: string
+  /** API Key（脱敏：前 6 位 + 掩码） */
+  apiKey: string
+  /** 模型名（如 deepseek-chat） */
+  model: string
+  /** 请求超时（毫秒） */
+  timeout: number
+  /** 备注 */
+  remark: string | null
+  /** 是否启用 */
+  enabled: boolean
+  /** 是否默认模型 */
+  isDefault: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** 创建/更新 AI 大模型请求 */
+export interface SaveAiModelDto {
+  modelName?: string
+  apiUrl?: string
+  /** 编辑时留空表示不修改原 Key */
+  apiKey?: string
+  model?: string
+  timeout?: number
+  remark?: string
+  enabled?: boolean
+}
+
+// ---------- AI 模式（大模型 + Skills 调试台） ----------
+/** 绑定技能摘要（列表/详情展示用） */
+export interface AiModeSkill {
+  id: number
+  skillName: string
+  skillKey: string
+}
+
+/** AI 模式记录 */
+export interface AiModeRecord {
+  id: number
+  uuid: string
+  /** 模式名称 */
+  modeName: string
+  /** 说明 */
+  description: string | null
+  /** 自定义系统提示词（可空，技能内容自动追加在后） */
+  systemPrompt: string | null
+  /** 绑定技能 ID 列表 */
+  skillIds: string | null
+  /** 绑定技能详情（后端聚合返回） */
+  skills: AiModeSkill[]
+  /** 是否启用 */
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** 创建/更新 AI 模式请求 */
+export interface SaveAiModeDto {
+  modeName?: string
+  description?: string
+  systemPrompt?: string
+  skillIds?: number[]
+  enabled?: boolean
+}
+
+/** AI 模式调试运行请求 */
+export interface RunAiModeDto {
+  /** 实际调用的大模型 id */
+  modelId: number
+  /** 测试输入内容 */
+  input: string
+  /** 临时覆盖技能 ID 列表（缺省用模式绑定） */
+  skillIds?: number[]
+  /** 临时覆盖系统提示词（缺省用模式配置） */
+  systemPrompt?: string
+}
+
+/** AI 模式调试运行结果 */
+export interface AiModeRunResult {
+  /** 落库后的运行记录 */
+  run: AiModeRunRecord
+  /** 拼装后的完整请求（URL/模型/messages 全文） */
+  requestLog: string
+  /** LLM 原始返回文本 */
+  responseLog: string
+  /** 解析出的 JSON 对象（失败时为 null） */
+  parseResult: Record<string, any> | null
+  /** 解析状态：success|failed|none */
+  parseStatus: string
+}
+
+/** AI 模式运行记录（历史回看） */
+export interface AiModeRunRecord {
+  id: number
+  uuid: string
+  modeId: number
+  modelId: number
+  /** 模型名称（冗余） */
+  modelName: string
+  /** 测试输入内容 */
+  inputContent: string
+  /** 拼装后的完整请求 */
+  requestLog: string | null
+  /** LLM 原始返回文本 */
+  responseLog: string | null
+  /** 解析结果 JSON 字符串 */
+  parseResult: string | null
+  /** 解析状态：none|success|failed */
+  parseStatus: string
+  /** 调用状态：success|error */
+  status: string
+  /** 调用失败的错误信息 */
+  errorMessage: string | null
+  /** 调用耗时（毫秒） */
+  durationMs: number | null
+  createdAt: string
 }

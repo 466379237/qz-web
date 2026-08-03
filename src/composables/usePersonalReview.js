@@ -10,6 +10,7 @@ import { getReviewDetail, saveHoldingReview, batchCompleteHoldings, getPreviousH
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
+import { useStockIndicator } from '@/composables/useStockIndicator'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
@@ -48,8 +49,10 @@ export function usePersonalReview() {
 
   /** 各折叠卡片展开/收起状态 */
   const sectionCollapseMap = reactive({
+    aiReview: true,  // AI 复盘总览卡片默认展开
     assessment: true,
     strategyConfig: true,
+    indicator: true,  // 股票指标卡片默认展开
     reviewNotes: true,
     planReview: true,  // 关联计划卡片默认展开
   })
@@ -59,16 +62,23 @@ export function usePersonalReview() {
 
   /**
    * 策略配置表单校验规则
-   * 股票来源、DK状态为保存必填项，点击「下一只」/「完成个人复盘」时触发校验
+   * 股票来源为保存必填项，点击「下一只」/「完成个人复盘」时触发校验
    */
   const strategyRules = {
     stockSource: [
       { required: true, message: '请选择股票来源', trigger: 'change' }
     ],
+  }
+
+  /** 股票指标表单校验规则（DK状态为保存必填项） */
+  const indicatorRules = {
     dkStatus: [
       { required: true, message: '请选择DK状态', trigger: 'change' }
     ],
   }
+
+  /** 股票指标 BaseForm 组件 ref */
+  const indicatorFormRef = ref()
 
   /** StockAssessment 组件 ref */
   const assessmentRef = ref()
@@ -93,6 +103,9 @@ export function usePersonalReview() {
   const { form: strategyForm, fields: strategyFields, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
   setupWatchers()
 
+  /** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
+  const { form: indicatorForm, fields: indicatorFields, syncFromData: syncIndicatorFromData, getSaveData: getIndicatorSaveData } = useStockIndicator()
+
   /* ========== 计算属性 ========== */
 
   /** 从路由获取 reviewId（优先使用 uuid） */
@@ -113,6 +126,9 @@ export function usePersonalReview() {
   const currentHolding = computed(() => {
     return holdings.value[currentIndex.value] || null
   })
+
+  /** AI 复盘结果（JSON 对象；创建时后端同步执行大模型 AI 复盘，失败时为 null） */
+  const aiReviewResult = computed(() => review.value?.aiReviewResult || null)
 
   const currentNote = computed({
     get: () => {
@@ -358,11 +374,24 @@ export function usePersonalReview() {
     }
     if (code && stockPoolDataMap.value[code]) {
       syncFromData(stockPoolDataMap.value[code])
+      syncIndicatorFromData(stockPoolDataMap.value[code])
     } else {
       resetForm()
     }
     fetchPreviousRecord()
   })
+
+  /**
+   * 套餐变化时重新计算警戒价/撤离价，驱动盈亏趋势图参考线重渲染
+   * 说明：syncFromData 同步后端值时也会触发，但因公式一致结果幂等，无副作用
+   */
+  watch(
+    () => [strategyForm.warningLine, strategyForm.withdrawalLine],
+    () => {
+      const code = currentHolding.value?.stockCode
+      if (code) recalcWarningPrices(code)
+    }
+  )
 
   /* ========== 方法 ========== */
 
@@ -471,14 +500,54 @@ export function usePersonalReview() {
           dkStatus: data.dkStatus || '',
           // 是否盈利（后端根据 highestProfit >= profit_buffer_threshold 判定，清零时重置为 false）
           isProfit: data.isProfit ?? false,
+          // 最高盈利（供套餐变化时前端重算 warningPrice/withdrawalPrice，与后端公式保持一致）
+          highestProfit: data.highestProfit != null ? Number(data.highestProfit) : 0,
         }
-        // 首次加载时同步到当前 strategyForm
+        // 首次加载时同步到当前 strategyForm 与 indicatorForm
         if (i === currentIndex.value) {
           syncFromData(data)
+          syncIndicatorFromData(data)
         }
       }
     })
     stockPoolLoading.value = false
+  }
+
+  /**
+   * 套餐变化后重新计算警戒价/撤离价（与后端 calculateProfitMetrics 公式保持一致）
+   * 盈利模式：warningPnl = highestProfit × (100 - warningLine) / 100
+   * 亏损模式：warningPnl = -totalCost × warningLine / 100
+   * 价格 = costPrice + warningPnl / quantity，保留 3 位小数对齐后端 decimal(10,3)
+   * @param {string} code 股票代码
+   */
+  function recalcWarningPrices(code) {
+    const data = stockPoolDataMap.value[code]
+    const holding = holdings.value.find(h => h.stockCode === code)
+    if (!data || !holding) return
+    const costPrice = Number(holding.costPrice)
+    const quantity = Number(holding.quantity)
+    const warningLine = Number(strategyForm.warningLine)
+    const withdrawalLine = Number(strategyForm.withdrawalLine)
+    if (!costPrice || !quantity || !warningLine || !withdrawalLine) return
+
+    const totalCost = costPrice * quantity
+    const isProfit = data.isProfit === true
+    const highestProfit = Number(data.highestProfit) || 0
+
+    let warningPnl, withdrawalPnl
+    if (isProfit && highestProfit > 0) {
+      // 盈利模式：以历史最高盈利为锚点
+      warningPnl = highestProfit * (100 - warningLine) / 100
+      withdrawalPnl = highestProfit * (100 - withdrawalLine) / 100
+    } else {
+      // 亏损模式：以成本总额为锚点
+      warningPnl = -totalCost * warningLine / 100
+      withdrawalPnl = -totalCost * withdrawalLine / 100
+    }
+
+    // 保留 3 位小数，与后端 decimal(10,3) 对齐
+    data.warningPrice = Math.round((costPrice + warningPnl / quantity) * 1000) / 1000
+    data.withdrawalPrice = Math.round((costPrice + withdrawalPnl / quantity) * 1000) / 1000
   }
 
   const loadReview = async () => {
@@ -537,7 +606,7 @@ export function usePersonalReview() {
     const data = stockPoolDataMap.value[code]
     if (!data?.stockPoolId) return
 
-    const saveData = getSaveData()
+    const saveData = { ...getSaveData(), ...getIndicatorSaveData() }
     Object.assign(data, saveData)
 
     await updateStockPool(data.stockPoolId, saveData)
@@ -573,30 +642,40 @@ export function usePersonalReview() {
   }
 
   /**
-   * 保存前必填校验：股票来源、DK状态、复盘笔记
-   * - 股票来源、DK状态：通过 BaseForm 的 validate 方法触发 rules 校验
+   * 保存前必填校验：股票来源（策略配置）、DK状态（股票指标）、复盘笔记
+   * - 股票来源、DK状态：分别通过策略配置/股票指标 BaseForm 的 validate 方法触发 rules 校验
    * - 复盘笔记：手动校验非空，且不能只是模板原文（避免用户未补充内容直接提交）
    * @returns {Promise<boolean>} 校验是否通过
    */
   async function validateBeforeSave() {
-    // 1. 校验策略配置 BaseForm（股票来源、DK状态）
+    // 1. 校验策略配置 BaseForm（股票来源）
     if (strategyFormRef?.value) {
       try {
         await strategyFormRef.value.validate()
       } catch {
-        ElMessage.error('请完善策略配置必填项（股票来源、DK状态）')
+        ElMessage.error('请完善策略配置必填项（股票来源）')
         return false
       }
     }
 
-    // 2. 手动校验复盘笔记非空
+    // 2. 校验股票指标 BaseForm（DK状态）
+    if (indicatorFormRef?.value) {
+      try {
+        await indicatorFormRef.value.validate()
+      } catch {
+        ElMessage.error('请选择DK状态')
+        return false
+      }
+    }
+
+    // 3. 手动校验复盘笔记非空
     const note = currentNote.value?.trim() || ''
     if (!note) {
       ElMessage.error('请填写复盘笔记')
       return false
     }
 
-    // 3. 额外校验：复盘笔记不能只是模板原文（避免用户未补充内容直接提交）
+    // 4. 额外校验：复盘笔记不能只是模板原文（避免用户未补充内容直接提交）
     if (note === REVIEW_NOTE_TEMPLATE.trim()) {
       ElMessage.error('请在复盘笔记模板基础上补充内容')
       return false
@@ -897,10 +976,12 @@ export function usePersonalReview() {
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     // 策略配置
     strategyForm, strategyFields, strategyRules,
+    // 股票指标
+    indicatorForm, indicatorFields, indicatorRules, indicatorFormRef,
     // Store
     holdingStore,
     // 计算属性
-    reviewId, currentReviewDate, currentHolding, currentNote, isLast,
+    reviewId, currentReviewDate, currentHolding, aiReviewResult, currentNote, isLast,
     completedCount, uneditedHoldings, allDraft, progress,
     currentStockPlans, pendingReviewPlans, reviewedPlans,
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,

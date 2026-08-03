@@ -44,6 +44,16 @@
               :value="opt.value"
             />
           </el-select>
+          <!-- dictPicker - 数据字典查询弹出框（支持多选） -->
+          <DictPickerInput
+            v-else-if="field.type === 'dictPicker' && field.dictKey"
+            v-model="model[field.prop]"
+            :dict-key="field.dictKey"
+            :multiple="field.multiple"
+            :placeholder="field.placeholder || '全部'"
+            :clearable="field.clearable !== false"
+            :width="field.width"
+          />
           <!-- date -->
           <el-date-picker
             v-else-if="field.type === 'date'"
@@ -95,6 +105,7 @@
 <script setup lang="ts">
 import type { FieldConfig } from './types'
 import DictSelect from './DictSelect.vue'
+import DictPickerInput from './DictPickerInput.vue'
 
 /**
  * SearchBar 查询栏

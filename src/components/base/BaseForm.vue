@@ -115,6 +115,7 @@
                 v-else-if="field.type === 'dictPicker' && field.dictKey"
                 v-model="model[field.prop]"
                 :dict-key="field.dictKey"
+                :multiple="field.multiple"
                 :placeholder="field.placeholder || '请选择'"
                 :clearable="field.clearable"
                 :disabled="field.disabled"

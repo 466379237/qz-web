@@ -31,6 +31,75 @@
         @select="handleTabClick"
       />
 
+      <!-- AI 复盘总览（上传后后端先执行 AI 复盘的结果展示） -->
+      <div class="collapse-card ai-review-card">
+        <div class="collapse-card__header" @click="toggleSection('aiReview')">
+          <span class="collapse-card__title">
+            <el-icon class="ai-review-title-icon"><DataAnalysis /></el-icon>
+            AI 复盘总览
+          </span>
+          <div class="collapse-card__actions">
+            <el-tag v-if="aiReviewResult?.summary" size="small" type="success">AI分析已完成</el-tag>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.aiReview }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+        </div>
+        <el-collapse-transition>
+          <div v-show="sectionCollapseMap.aiReview" class="collapse-card__body">
+            <!-- 无 AI 结果（创建时 AI 复盘失败，可在详情页重新生成） -->
+            <div v-if="!aiReviewResult" class="ai-review-empty">
+              <el-empty description="AI分析暂不可用（可稍后在详情页重新生成）" :image-size="60" />
+            </div>
+            <template v-else>
+              <!-- summary 概览 -->
+              <div v-if="aiReviewResult.summary" class="ai-summary-grid">
+                <div class="ai-summary-item">
+                  <span class="ai-summary-label">复盘日期</span>
+                  <span class="ai-summary-value">{{ aiReviewResult.summary.date || '-' }}</span>
+                </div>
+                <div class="ai-summary-item">
+                  <span class="ai-summary-label">持仓股票</span>
+                  <span class="ai-summary-value">{{ aiReviewResult.summary.totalStocks ?? '-' }} 只</span>
+                </div>
+                <div class="ai-summary-item">
+                  <span class="ai-summary-label">总市值</span>
+                  <span class="ai-summary-value">{{ formatMoney(aiReviewResult.summary.totalMarketValue) }}</span>
+                </div>
+                <div class="ai-summary-item">
+                  <span class="ai-summary-label">总盈亏率</span>
+                  <span class="ai-summary-value" :class="pnlClass(aiReviewResult.summary.totalPnlRatio)">
+                    {{ formatPnl(aiReviewResult.summary.totalPnlRatio) }}
+                  </span>
+                </div>
+                <div v-if="aiReviewResult.summary.riskStats" class="ai-summary-item">
+                  <span class="ai-summary-label">风险统计</span>
+                  <span class="ai-summary-value ai-risk-stats">
+                    <el-tag size="small" type="danger">{{ aiReviewResult.summary.riskStats.danger ?? 0 }} 危险</el-tag>
+                    <el-tag size="small" type="warning">{{ aiReviewResult.summary.riskStats.warning ?? 0 }} 注意</el-tag>
+                    <el-tag size="small" type="success">{{ aiReviewResult.summary.riskStats.safe ?? 0 }} 安全</el-tag>
+                  </span>
+                </div>
+              </div>
+
+              <!-- 整体分析 -->
+              <div v-if="aiReviewResult.overallAnalysis" class="ai-overall">
+                <div class="section-label"><el-icon><DataAnalysis /></el-icon> 整体分析</div>
+                <div class="ai-overall-text">{{ aiReviewResult.overallAnalysis }}</div>
+              </div>
+
+              <!-- 操作建议列表 -->
+              <div v-if="aiReviewResult.suggestions?.length" class="ai-suggestions">
+                <div class="section-label"><el-icon><ChatDotRound /></el-icon> 操作建议</div>
+                <ol class="ai-suggestions-list">
+                  <li v-for="(item, index) in aiReviewResult.suggestions" :key="index">{{ item }}</li>
+                </ol>
+              </div>
+            </template>
+          </div>
+        </el-collapse-transition>
+      </div>
+
       <div v-if="holdings.length === 0" class="empty-holdings">
         <el-empty description="该复盘没有持股数据，请返回重新创建" />
         <el-button type="primary" @click="handleBack">返回复盘列表</el-button>
@@ -140,15 +209,33 @@
         </div>
 
 
-        <!-- 股价趋势图 + 盈亏趋势图（共享组件，与 holding-detail 页面共用） -->
+        <!-- K线图 + 盈亏趋势图（共享组件，与 holding-detail 页面共用） -->
         <HoldingTrendCharts
           :snapshots="holdingStore.snapshotHistory"
+          :stock-code="currentHolding?.stockCode"
           :cost-price="currentHolding?.costPrice"
           :quantity="currentHolding?.quantity"
           :warning-price="currentWarningPrice"
           :withdrawal-price="currentWithdrawalPrice"
           :is-profit="currentRiskStatus?.isProfit"
         />
+
+        <!-- AI 复盘结果（创建时后端已先执行 AI 复盘，供个人复盘对照参考） -->
+        <div v-if="currentHolding.aiAnalysis || currentHolding.aiSuggestion" class="ai-section">
+          <div class="ai-section__title">
+            <el-icon><DataAnalysis /></el-icon>
+            AI 复盘
+          </div>
+          <div v-if="currentHolding.aiAnalysis" class="ai-section__block">
+            <div class="section-label"><el-icon><DataAnalysis /></el-icon> AI分析</div>
+            <div class="section-content">{{ currentHolding.aiAnalysis }}</div>
+          </div>
+          <div v-if="currentHolding.aiSuggestion" class="ai-section__block">
+            <div class="section-label"><el-icon><ChatDotRound /></el-icon> AI建议</div>
+            <div class="section-content suggestion">{{ currentHolding.aiSuggestion }}</div>
+          </div>
+        </div>
+
         <!-- 股票评估 -->
         <div class="collapse-card">
           <div class="collapse-card__header" @click="toggleSection('assessment')">
@@ -208,6 +295,29 @@
                   </div>
                 </template>
               </BaseForm>
+            </div>
+          </el-collapse-transition>
+        </div>
+
+        <!-- 股票指标 -->
+        <div class="collapse-card">
+          <div class="collapse-card__header" @click="toggleSection('indicator')">
+            <span class="collapse-card__title">股票指标</span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.indicator }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.indicator" class="collapse-card__body">
+              <BaseForm
+                ref="indicatorFormRef"
+                :fields="indicatorFields"
+                :model="indicatorForm"
+                :rules="indicatorRules"
+                :columns="4"
+                label-width="100px"
+                size="small"
+              />
             </div>
           </el-collapse-transition>
         </div>
@@ -411,7 +521,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, InfoFilled, WarningFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, InfoFilled, WarningFilled, DataAnalysis, ChatDotRound } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
 import { HoldingTrendCharts } from '@/components/stock'
 import { BaseForm } from '@/components/base'
@@ -431,10 +541,12 @@ const {
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   // 策略配置
   strategyForm, strategyFields, strategyRules,
+  // 股票指标
+  indicatorForm, indicatorFields, indicatorRules, indicatorFormRef,
   // Store
   holdingStore,
   // 计算属性
-  currentHolding, currentNote, currentReviewDate,
+  currentHolding, currentNote, currentReviewDate, aiReviewResult,
   completedCount, uneditedHoldings, allDraft, progress,
   currentStockPlans, pendingReviewPlans, reviewedPlans,
   pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
@@ -474,6 +586,28 @@ function handleViewReviewedPlan(plan: any) {
   ElMessage.info(`已复盘计划不可修改：${plan.targetReached ? '已达标' : '未达标'}${completion}`)
 }
 
+/** 金额格式化：≥1万显示"xx.xx 万"，否则保留两位小数 */
+function formatMoney(val: any): string {
+  const num = Number(val)
+  if (isNaN(num)) return '-'
+  if (Math.abs(num) >= 10000) return `${(num / 10000).toFixed(2)} 万`
+  return num.toFixed(2)
+}
+
+/** 盈亏率格式化：带正负号与百分号 */
+function formatPnl(val: any): string {
+  const num = Number(val)
+  if (isNaN(num)) return '-'
+  return `${num >= 0 ? '+' : ''}${num.toFixed(2)}%`
+}
+
+/** 盈亏颜色类名：红盈绿亏（A股惯例） */
+function pnlClass(val: any): string {
+  const num = Number(val)
+  if (isNaN(num)) return ''
+  return num >= 0 ? 'ai-pnl-profit' : 'ai-pnl-loss'
+}
+
 /** 股价趋势文案（统一格式："连涨 第3天" / "连跌 第2天" / "横盘 第5天"） */
 const trendText = computed(() => {
   const t = currentHolding.value?.trendType
@@ -481,8 +615,18 @@ const trendText = computed(() => {
   return `${t} 第${currentHolding.value?.trendDays}天`
 })
 
-/** 趋势颜色：红涨绿跌（A股惯例），横盘灰色 */
+/**
+ * 趋势颜色：红涨绿跌（A股惯例），横盘灰色
+ * 优先使用当前选择的 DK 状态颜色（用户在策略配置中保存后立即反映在 UI 上）
+ * 未设置 DK 状态时，回退到基于 trendType（后端基于价格序列计算）的颜色
+ */
 const trendClass = computed(() => {
+  // 优先：当前 DK 状态（D=红 / K=绿）
+  const dk = currentRiskStatus.value?.dkStatus
+  if (dk === 'D') return 'trend-profit'   // 红
+  if (dk === 'K') return 'trend-loss'     // 绿
+
+  // 回退：trendType（连涨=红 / 连跌=绿 / 横盘=灰）
   const t = currentHolding.value?.trendType
   if (t === '连涨') return 'trend-profit'   // 红
   if (t === '连跌') return 'trend-loss'     // 绿
@@ -913,5 +1057,127 @@ function showAddConditionDialog() {
 }
 .lock-remark-tip .el-icon {
   flex-shrink: 0;
+}
+
+/* ===== AI 复盘总览卡片 ===== */
+.ai-review-card {
+  margin-bottom: 16px;
+}
+
+.ai-review-title-icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+  color: var(--el-color-primary);
+}
+
+.ai-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ai-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: var(--bg-light, #f5f7fa);
+  border-radius: 6px;
+}
+
+.ai-summary-label {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+}
+
+.ai-summary-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 盈亏颜色：红盈绿亏（A股惯例） */
+.ai-pnl-profit { color: #f56c6c; }
+.ai-pnl-loss { color: #67c23a; }
+
+.ai-risk-stats {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.ai-overall {
+  margin-bottom: 12px;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  margin-bottom: 6px;
+}
+
+.ai-overall-text {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text-regular, #606266);
+  line-height: 1.6;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+}
+
+.ai-suggestions-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-regular, #606266);
+  line-height: 1.8;
+}
+
+.ai-review-empty {
+  padding: 8px 0;
+}
+
+/* ===== 每股 AI 复盘区块（左侧主色竖条，与详情页 ai-section 视觉一致） ===== */
+.ai-section {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: linear-gradient(90deg, rgba(64, 158, 255, 0.06), rgba(64, 158, 255, 0.02));
+  border-left: 3px solid var(--el-color-primary);
+  border-radius: 4px;
+}
+
+.ai-section__title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+
+.ai-section__block {
+  margin-bottom: 8px;
+}
+
+.ai-section__block:last-child {
+  margin-bottom: 0;
+}
+
+.section-content {
+  font-size: 13px;
+  color: var(--text-regular, #606266);
+  line-height: 1.6;
+}
+
+.section-content.suggestion {
+  color: var(--el-color-primary);
 }
 </style>

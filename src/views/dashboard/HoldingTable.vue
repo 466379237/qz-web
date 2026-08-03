@@ -43,6 +43,22 @@
           :value="opt.value"
         />
       </el-select>
+      <el-select
+        v-model="stockTagsFilter"
+        placeholder="标签"
+        clearable
+        multiple
+        collapse-tags
+        style="width: 180px;"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="opt in stockTagsOptions"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
+      </el-select>
       <el-button type="primary" @click="handleSearch">查询</el-button>
     </div>
 
@@ -142,6 +158,25 @@
           {{ stockSourceOptions.find(o => o.value === row.stockSource)?.label || row.stockSource || '---' }}
         </span>
       </template>
+      <!-- 标签列：双击编辑，多标签展示 -->
+      <template #col-stockTags="{ row }">
+        <span
+          style="cursor: pointer; display: inline-flex; gap: 4px; flex-wrap: wrap;"
+          @dblclick="handleEditStockTags(row)"
+        >
+          <template v-if="row.stockTags">
+            <el-tag
+              v-for="tag in row.stockTags.split(',').filter(Boolean)"
+              :key="tag"
+              :type="tagTypeMap[tag] || ''"
+              size="small"
+            >
+              {{ tag }}
+            </el-tag>
+          </template>
+          <span v-else style="color: var(--text-secondary);">---</span>
+        </span>
+      </template>
       <!-- 操作列：详情按钮 -->
       <template #action="{ row }">
         <el-button size="small" type="primary" link @click="emit('detail', row.stockCode)">
@@ -156,6 +191,31 @@
       :row="editingStockRow"
       @confirm="handleStockSourceConfirm"
     />
+
+    <!-- 编辑股票标签弹窗 -->
+    <el-dialog v-model="stockTagsDialogVisible" title="编辑股票标签" width="400px" :close-on-click-modal="false" draggable>
+      <div style="margin-bottom: 12px; font-size: 14px;">
+        <strong>{{ editingStockTagsRow?.stockName }}</strong>（{{ editingStockTagsRow?.stockCode }}）
+      </div>
+      <el-select
+        v-model="editingStockTagsValue"
+        placeholder="选择标签"
+        multiple
+        clearable
+        style="width: 100%;"
+      >
+        <el-option
+          v-for="opt in stockTagsOptions"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
+      </el-select>
+      <template #footer>
+        <el-button @click="stockTagsDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingStockTags" @click="handleStockTagsConfirm">保存</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 关注列表查询弹框 -->
     <WatchlistQueryDialog v-model="watchlistDialogVisible" />
@@ -231,7 +291,7 @@ import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
-import { uploadSnapshot, batchAiAssessment, updateStockSource, syncStockPrices } from '@/api/holding'
+import { uploadSnapshot, batchAiAssessment, updateStockSource, updateStockTags, syncStockPrices } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
 import EditStockSourceDialog from './EditStockSourceDialog.vue'
 import WatchlistQueryDialog from '@/components/WatchlistQueryDialog.vue'
@@ -289,6 +349,17 @@ const holdingStatusOptions = ref<DictOption[]>([])
 const stockSourceFilter = ref('')
 const stockSourceOptions = ref<DictOption[]>([])
 
+/** 标签筛选项 */
+const stockTagsFilter = ref<string[]>([])
+const stockTagsOptions = ref<DictOption[]>([])
+
+/** 标签颜色映射 */
+const tagTypeMap: Record<string, string> = {
+  '长期': 'success',
+  '龙头': 'warning',
+  '核心': 'danger',
+}
+
 /** 从持仓数据汇总总盈亏 */
 const totalPnl = computed(() => {
   return props.holdings.reduce((sum, h) => sum + (h.unrealizedPnl || 0), 0)
@@ -305,6 +376,34 @@ const totalPnlRatio = computed(() => {
 
 const stockSourceDialogVisible = ref(false)
 const editingStockRow = ref<HoldingItem | null>(null)
+
+/** 标签编辑弹窗 */
+const stockTagsDialogVisible = ref(false)
+const editingStockTagsRow = ref<HoldingItem | null>(null)
+const editingStockTagsValue = ref<string[]>([])
+const savingStockTags = ref(false)
+
+function handleEditStockTags(row: HoldingItem) {
+  editingStockTagsRow.value = row
+  editingStockTagsValue.value = (row.stockTags || '').split(',').filter(Boolean)
+  stockTagsDialogVisible.value = true
+}
+
+async function handleStockTagsConfirm() {
+  if (!editingStockTagsRow.value) return
+  savingStockTags.value = true
+  try {
+    const tagsStr = editingStockTagsValue.value.join(',')
+    await updateStockTags(editingStockTagsRow.value.stockCode, tagsStr)
+    ElMessage.success('股票标签更新成功')
+    stockTagsDialogVisible.value = false
+    emit('refresh')
+  } catch {
+    ElMessage.error('更新失败')
+  } finally {
+    savingStockTags.value = false
+  }
+}
 
 /** 关注列表查询弹框显隐 */
 const watchlistDialogVisible = ref(false)
@@ -351,6 +450,15 @@ onMounted(async () => {
   } catch {
     stockSourceOptions.value = []
   }
+  try {
+    const res = await getDataDicts('stock_tags')
+    stockTagsOptions.value = (res.data || [])
+      .filter((item: any) => item.dictLabel)
+      .sort((a: any, b: any) => (a.sort || 0) - (b.sort || 0))
+      .map((item: any) => ({ label: item.dictLabel, value: item.dictValue }))
+  } catch {
+    stockTagsOptions.value = []
+  }
 })
 
 /** 根据搜索关键词、评估筛选过滤持仓数据，并按股票评估优先级排序 */
@@ -368,6 +476,12 @@ const filteredHoldings = computed(() => {
   }
   if (stockSourceFilter.value) {
     result = result.filter(h => h.stockSource === stockSourceFilter.value)
+  }
+  if (stockTagsFilter.value.length > 0) {
+    result = result.filter(h => {
+      const tags = (h.stockTags || '').split(',').filter(Boolean)
+      return stockTagsFilter.value.some(tag => tags.includes(tag))
+    })
   }
   // 按股票评估优先级排序：撤离(最高) > 紧急 > 稳定 > 试探 > 持有
   const statusPriority = { '撤离': 0, '紧急': 1, '稳定': 2, '试探': 3, '持有': 4 }
@@ -493,6 +607,7 @@ const columns: ColumnConfig[] = [
   { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
   { prop: 'holdingStatus', label: '股票评估', width: 85 },
   { prop: 'stockSource', label: '股票来源', width: 90 },
+  { prop: 'stockTags', label: '标签', width: 130 },
   { prop: 'warningLine', label: '警戒线', width: 80, align: 'right' },
   { prop: 'withdrawalLine', label: '撤离线', width: 80, align: 'right' },
   { prop: 'currentDrawdown', label: '回跌率', width: 100, align: 'right' },

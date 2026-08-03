@@ -8,7 +8,8 @@
             返回
           </el-button>
           <span style="font-size: 18px; font-weight: 600;">{{ review?.title }}</span>
-          <el-tag v-if="review?.status === 'COMPLETED'" type="success" size="small">AI复盘完成</el-tag>
+          <el-tag v-if="review?.status === 'COMPLETED' && review?.aiReviewResult" type="success" size="small">AI复盘完成</el-tag>
+          <el-tag v-else-if="review?.status === 'COMPLETED'" type="warning" size="small">已复盘，AI待重试</el-tag>
           <el-tag v-else-if="review?.status === 'PERSONAL_REVIEWED'" type="primary" size="small">待AI复盘</el-tag>
           <el-tag v-else-if="review?.status === 'PENDING'" type="warning" size="small">待个人复盘</el-tag>
           <el-tag v-else type="danger" size="small">失败</el-tag>

@@ -1,23 +1,23 @@
 <!--
  * HoldingTrendCharts 持仓趋势图表共享组件
- * 包含「股价趋势图」和「盈亏趋势图」两个折叠卡片
+ * 包含「K线图（股价趋势）」和「盈亏趋势图」两个折叠卡片
  * 供 holding-detail 页面和 PersonalReview 页面共用，实现"改一处两边同步"
 -->
 <template>
-  <!-- 股价趋势图（按 DK 状态着色：D=红 / K=绿） -->
+  <!-- K线图（股价趋势，东方财富日K OHLC，红涨绿跌） -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('stockPriceChart')">
-      <span class="collapse-card__title">股价趋势</span>
+      <span class="collapse-card__title">K线图（股价趋势）</span>
       <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.stockPriceChart }">
         <ArrowDown />
       </el-icon>
     </div>
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.stockPriceChart" class="collapse-card__body">
-        <div v-if="stockPriceChartOption" class="stock-price-chart">
-          <VChart :option="stockPriceChartOption" autoresize style="height: 240px;" />
+        <div v-if="klineOption" class="stock-price-chart">
+          <VChart :option="klineOption" autoresize style="height: 240px;" />
         </div>
-        <el-empty v-else description="暂无足够股价数据" :image-size="60" />
+        <el-empty v-else description="暂无K线数据" :image-size="60" />
       </div>
     </el-collapse-transition>
   </div>
@@ -49,10 +49,15 @@ import 'echarts'
 import { useHoldingTrendCharts } from '@/composables/useHoldingTrendCharts'
 
 const props = defineProps({
-  /** 快照历史数组（holding_snapshots 原始数据） */
+  /** 快照历史数组（holding_snapshots 原始数据，盈亏趋势图使用） */
   snapshots: {
     type: Array,
     default: () => [],
+  },
+  /** 股票代码（K线图数据源，东方财富日K OHLC） */
+  stockCode: {
+    type: String,
+    default: '',
   },
   /** 成本价（用于参考线和盈亏换算） */
   costPrice: {
@@ -98,8 +103,9 @@ function toggleSection(key) {
 }
 
 /** 使用共享 composable 计算图表 option（用 toRef 保持响应式） */
-const { drawdownChartOption, stockPriceChartOption } = useHoldingTrendCharts({
+const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   snapshots: toRef(props, 'snapshots'),
+  stockCode: toRef(props, 'stockCode'),
   costPrice: toRef(props, 'costPrice'),
   quantity: toRef(props, 'quantity'),
   warningPrice: toRef(props, 'warningPrice'),

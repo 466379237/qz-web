@@ -42,6 +42,18 @@ const routes: RouteRecordRaw[] = [
           { path: 'data-dict/detail', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理' } },
         ],
       },
+      {
+        path: 'ai',
+        component: () => import('@/views/ai/Layout.vue'),
+        meta: { title: 'AI 管理' },
+        redirect: '/ai/settings',
+        children: [
+          { path: 'settings', name: 'AiSettings', component: () => import('@/views/ai/AISetting.vue'), meta: { title: 'AI 设置' } },
+          { path: 'skills', name: 'AiSkills', component: () => import('@/views/ai/SkillsManage.vue'), meta: { title: 'skills 管理' } },
+          { path: 'modes', name: 'AiModes', component: () => import('@/views/ai/AiModeList.vue'), meta: { title: 'AI 模式' } },
+          { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: 'AI 模式调试' } },
+        ],
+      },
     ],
   },
 ]

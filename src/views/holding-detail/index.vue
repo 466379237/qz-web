@@ -148,9 +148,10 @@
               </div>
             </div>
 
-            <!-- 股价趋势图 + 盈亏趋势图（共享组件，与个人复盘页面共用） -->
+            <!-- K线图 + 盈亏趋势图（共享组件，与个人复盘页面共用） -->
             <HoldingTrendCharts
               :snapshots="snapshotHistory"
+              :stock-code="stockCode"
               :cost-price="detail?.avgCostPrice"
               :quantity="detail?.holdingQuantity"
               :warning-price="stockPoolData?.warningPrice"

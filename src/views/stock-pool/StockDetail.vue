@@ -124,7 +124,19 @@
               </div>
               <div class="detail-item">
                 <span class="label">行业</span>
-                <span class="value">{{ item?.industry || '-' }}</span>
+                <span class="value">
+                  <template v-if="industryList.length">
+                    <el-tag
+                      v-for="code in industryList"
+                      :key="code"
+                      size="small"
+                      style="margin-right: 4px;"
+                    >
+                      {{ industryLabel(code) }}
+                    </el-tag>
+                  </template>
+                  <template v-else>-</template>
+                </span>
               </div>
               <div class="detail-item">
                 <span class="label">股票来源</span>
@@ -158,6 +170,35 @@
               :fields="editFields"
               :model="editForm"
               :rules="editRules"
+              label-width="100px"
+              size="small"
+            />
+          </div>
+        </div>
+
+        <!-- 股票指标 -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('indicator')">
+            <span class="section-title">股票指标</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.indicator" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.indicator" class="section-content">
+            <!-- 查看模式 -->
+            <div v-if="!isEditing" class="detail-grid">
+              <div class="detail-item">
+                <span class="label">DK状态</span>
+                <span class="value">
+                  <el-tag :type="dkStatusTagType" size="small">{{ dkStatusLabel }}</el-tag>
+                </span>
+              </div>
+            </div>
+            <!-- 编辑模式 -->
+            <BaseForm
+              v-else
+              :fields="indicatorFields"
+              :model="indicatorForm"
               label-width="100px"
               size="small"
             />
@@ -252,7 +293,8 @@ import { ArrowLeft, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { BaseCard, BaseForm, ConfirmDialog } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
-import { getCachedDictOptions } from '@/composables/useDataDict'
+import { useStockIndicator } from '@/composables/useStockIndicator'
+import { getCachedDictOptions, useDictOptions } from '@/composables/useDataDict'
 import type { StockPoolItem, StockRoundRecord } from '@/types'
 import {
   getStockPoolByCode,
@@ -279,6 +321,7 @@ const isEditing = ref(false)
 const expandedSections = ref({
   info: true,
   edit: true,
+  indicator: true,
   round: true,
   assessment: true,
 })
@@ -344,6 +387,21 @@ function trendValueClass(trendType?: string) {
 
 /* ========== 查看模式字典标签 ========== */
 
+/** 行业（多选）：逗号分隔串拆分为字典值数组 */
+const industryList = computed(() => {
+  const val = item.value?.industry
+  return val ? String(val).split(',').map(s => s.trim()).filter(Boolean) : []
+})
+
+/** 行业字典选项（挂载时自动加载，保证标签响应式回显） */
+const { options: industryOptions } = useDictOptions('industry')
+
+/** 行业：字典值 → 字典标签（未匹配时显示原值） */
+function industryLabel(code: string): string {
+  const found = industryOptions.value.find(o => o.value === code)
+  return found ? found.label : code
+}
+
 const stockSourceLabel = computed(() => {
   if (!item.value?.stockSource) return '-'
   const opts = getCachedDictOptions('stock_source')
@@ -370,15 +428,35 @@ const tradingStrategyLabel = computed(() => {
 /** 策略配置组合式函数 */
 const { form: editForm, fields: editFields, syncFromData, getSaveData, setupWatchers } = useStrategyConfig()
 setupWatchers()
+
+/** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
+const { form: indicatorForm, fields: indicatorFields, syncFromData: syncIndicatorFromData, getSaveData: getIndicatorSaveData } = useStockIndicator()
+
+/** DK状态标签（D=红/K=绿/未设置=灰，遵循A股红涨绿跌惯例） */
+const dkStatusLabel = computed(() => {
+  const dk = item.value?.dkStatus
+  if (dk === 'D') return 'D状态'
+  if (dk === 'K') return 'K状态'
+  return '未设置'
+})
+
+/** DK状态标签颜色（D=红/K=绿/未设置=灰） */
+const dkStatusTagType = computed(() => {
+  const dk = item.value?.dkStatus
+  if (dk === 'D') return 'danger'
+  if (dk === 'K') return 'success'
+  return 'info'
+})
+
 const formRef = ref()
 const editSaving = ref(false)
 const editRules = {}
 
-/** 统一保存：同时保存编辑信息和股票评估 */
+/** 统一保存：同时保存编辑信息、股票指标和股票评估 */
 async function handleSaveAll() {
   editSaving.value = true
   try {
-    await updateStockPool(item.value!.id, getSaveData())
+    await updateStockPool(item.value!.id, { ...getSaveData(), ...getIndicatorSaveData() })
     // 同时保存股票评估
     if (assessmentRef.value?.saveAssessment) {
       await assessmentRef.value.saveAssessment()
@@ -396,6 +474,7 @@ async function handleSaveAll() {
 /** 进入编辑模式 */
 async function enterEditMode() {
   if (item.value) await syncFromData(item.value)
+  if (item.value) syncIndicatorFromData(item.value)
   isEditing.value = true
 }
 

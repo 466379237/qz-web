@@ -23,8 +23,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useDictOptions } from '@/composables/useDataDict'
+import { computed, watch } from 'vue'
+import { useDictOptions, loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
 /**
  * DictSelect 字典下拉选择器
@@ -53,6 +53,16 @@ const emit = defineEmits<{
 }>()
 
 const { options, loading } = useDictOptions(props.dictKey)
+
+// dictKey 变化时重新加载字典选项（支持盈亏模式切换 pullback_line ↔ pullback_line_loss）
+watch(() => props.dictKey, (newKey) => {
+  if (!newKey) return
+  loading.value = true
+  loadDictOptions(newKey).finally(() => {
+    options.value = getCachedDictOptions(newKey)
+    loading.value = false
+  })
+})
 
 const value = computed({
   get: () => props.modelValue ?? '',

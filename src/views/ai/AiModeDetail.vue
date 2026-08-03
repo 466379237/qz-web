@@ -1,0 +1,493 @@
+<!--
+ * AI 模式调试台（详情页）
+ * 选择大模型 + 绑定技能 + 自定义系统提示词 + 测试输入 → 一键调试
+ * 完整展示：请求日志（拼装后的 system/user 消息）、返回日志（LLM 原始回复）、解析结果（提取的结构化 JSON）
+ * 每次运行落库保存，下方可回看该模式的历史调试记录
+-->
+<template>
+  <div class="ai-mode-detail">
+    <!-- 顶部：模式信息 -->
+    <BaseCard>
+      <div class="detail-header">
+        <div>
+          <h3 class="mode-title">{{ mode?.modeName || 'AI 模式调试' }}</h3>
+          <p v-if="mode?.description" class="mode-desc">{{ mode.description }}</p>
+        </div>
+        <div class="header-actions">
+          <el-tag v-if="mode" :type="mode.enabled ? 'success' : 'danger'" size="small">
+            {{ mode.enabled ? '已启用' : '已停用' }}
+          </el-tag>
+          <el-button size="small" text @click="router.back()">返回列表</el-button>
+        </div>
+      </div>
+    </BaseCard>
+
+    <!-- 配置区 -->
+    <BaseCard title="调试配置">
+      <el-form label-width="90px" label-position="left">
+        <el-form-item label="大模型选择" required>
+          <el-select
+            v-model="debugForm.modelId"
+            placeholder="请选择大模型"
+            style="width: 320px;"
+          >
+            <el-option
+              v-for="opt in modelOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+          <span v-if="!modelOptions.length" class="form-tip">暂无大模型，请先在「AI 设置」中配置</span>
+        </el-form-item>
+
+        <el-form-item label="调用 Skills">
+          <el-select
+            v-model="debugForm.skillIds"
+            multiple
+            clearable
+            collapse-tags
+            collapse-tags-tooltip
+            placeholder="选择要调用的技能（默认已预填模式绑定）"
+            style="width: 100%;"
+          >
+            <el-option
+              v-for="opt in skillOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item label="系统提示词">
+          <el-input
+            v-model="debugForm.systemPrompt"
+            type="textarea"
+            :rows="4"
+            placeholder="自定义系统提示词（留空则仅使用技能内容），技能内容会自动追加在后"
+          />
+        </el-form-item>
+
+        <el-form-item label="测试输入" required>
+          <el-input
+            v-model="debugForm.input"
+            type="textarea"
+            :rows="4"
+            placeholder="输入测试内容，如一条股票短信、一段文本等"
+          />
+        </el-form-item>
+
+        <el-form-item>
+          <el-button type="primary" :loading="running" @click="handleRun">
+            发送调试
+          </el-button>
+          <span class="form-tip">多技能大请求 LLM 处理可能较慢（最长约 60 秒），请耐心等待</span>
+        </el-form-item>
+      </el-form>
+    </BaseCard>
+
+    <!-- 结果区 -->
+    <BaseCard title="调试结果">
+      <el-tabs v-model="activeTab">
+        <!-- 请求日志 -->
+        <el-tab-pane label="请求日志" name="request">
+          <div v-if="requestLog" class="log-block">
+            <pre class="log-pre">{{ requestLog }}</pre>
+          </div>
+          <el-empty v-else description="尚未调试，点击「发送调试」生成请求日志" :image-size="60" />
+        </el-tab-pane>
+
+        <!-- 返回日志 -->
+        <el-tab-pane label="返回日志" name="response">
+          <template v-if="runStatus === 'error'">
+            <el-alert
+              v-if="errorMessage"
+              :title="errorMessage"
+              type="error"
+              :closable="false"
+              show-icon
+            />
+            <el-empty v-else description="调用失败" :image-size="60" />
+          </template>
+          <div v-else-if="responseLog" class="log-block">
+            <pre class="log-pre">{{ responseLog }}</pre>
+          </div>
+          <el-empty v-else description="尚未调试，点击「发送调试」生成返回日志" :image-size="60" />
+        </el-tab-pane>
+
+        <!-- 解析结果 -->
+        <el-tab-pane label="解析结果" name="parse">
+          <div v-if="parseResult" class="log-block">
+            <div class="parse-header">
+              <el-tag size="small" type="success">解析成功</el-tag>
+            </div>
+            <pre class="log-pre">{{ parseResultText }}</pre>
+          </div>
+          <el-empty
+            v-else-if="parseStatus === 'failed'"
+            description="解析失败：返回内容中未提取到有效 JSON"
+            :image-size="60"
+          />
+          <el-empty v-else description="尚未调试，点击「发送调试」生成解析结果" :image-size="60" />
+        </el-tab-pane>
+      </el-tabs>
+    </BaseCard>
+
+    <!-- 历史运行记录 -->
+    <BaseCard title="历史调试记录">
+      <BaseTable
+        :columns="runColumns"
+        :data="runsList"
+        :loading="runsLoading"
+        show-actions
+        :action-width="90"
+        :total="runsTotal"
+        :page="runsPage"
+        :page-size="runsPageSize"
+        @page-change="handlePageChange"
+        @size-change="handleSizeChange"
+      >
+        <!-- 状态列 -->
+        <template #col-status="{ row }">
+          <el-tag size="small" :type="row.status === 'success' ? 'success' : 'danger'">
+            {{ row.status === 'success' ? '成功' : '失败' }}
+          </el-tag>
+        </template>
+
+        <!-- 解析状态列 -->
+        <template #col-parseStatus="{ row }">
+          <el-tag
+            size="small"
+            :type="row.parseStatus === 'success' ? 'success' : row.parseStatus === 'failed' ? 'danger' : 'info'"
+          >
+            {{ parseStatusText(row.parseStatus) }}
+          </el-tag>
+        </template>
+
+        <!-- 时间列 -->
+        <template #col-createdAt="{ row }">
+          {{ formatTime(row.createdAt) }}
+        </template>
+
+        <!-- 空数据 -->
+        <template #empty>
+          <el-empty description="暂无调试记录" />
+        </template>
+
+        <!-- 操作列 -->
+        <template #action="{ row }">
+          <el-button size="small" type="primary" text @click="openRunDetail(row)">查看</el-button>
+        </template>
+      </BaseTable>
+    </BaseCard>
+
+    <!-- 运行记录详情弹窗 -->
+    <el-dialog
+      v-model="runDetailVisible"
+      :title="`调试记录 #${runDetail?.id || ''}`"
+      width="820px"
+      destroy-on-close
+    >
+      <div v-if="runDetail" class="run-detail">
+        <div class="run-meta">
+          <el-tag size="small" :type="runDetail.status === 'success' ? 'success' : 'danger'">
+            {{ runDetail.status === 'success' ? '成功' : '失败' }}
+          </el-tag>
+          <span class="run-meta-item">模型：{{ runDetail.modelName }}</span>
+          <span class="run-meta-item">耗时：{{ runDetail.durationMs != null ? `${runDetail.durationMs}ms` : '—' }}</span>
+          <span class="run-meta-item">时间：{{ formatTime(runDetail.createdAt) }}</span>
+        </div>
+        <el-alert
+          v-if="runDetail.errorMessage"
+          :title="runDetail.errorMessage"
+          type="error"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 12px;"
+        />
+        <el-tabs>
+          <el-tab-pane label="请求日志">
+            <pre class="log-pre">{{ runDetail.requestLog || '无' }}</pre>
+          </el-tab-pane>
+          <el-tab-pane label="返回日志">
+            <pre class="log-pre">{{ runDetail.responseLog || '无' }}</pre>
+          </el-tab-pane>
+          <el-tab-pane label="解析结果">
+            <pre class="log-pre">{{ formatParseResult(runDetail.parseResult) }}</pre>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { getAiModes, runAiMode, getAiModeRuns } from '@/api/aiMode'
+import { getAiModels } from '@/api/aiModel'
+import { getAiSkills } from '@/api/aiSkills'
+import { BaseCard, BaseTable } from '@/components/base'
+import type { ColumnConfig } from '@/components/base'
+import type { AiModeRecord, AiModeRunRecord, AiModelRecord } from '@/types'
+
+const route = useRoute()
+const router = useRouter()
+const modeId = computed(() => Number(route.query.modeId) || 0)
+
+/** 模式数据（从列表接口按 id 查找） */
+const mode = ref<AiModeRecord | null>(null)
+
+/** 大模型列表与下拉选项 */
+const models = ref<AiModelRecord[]>([])
+const modelOptions = computed(() =>
+  models.value.map((m) => ({ label: `${m.modelName}（${m.model}）`, value: m.id }))
+)
+
+/** 技能列表与下拉选项 */
+const skillsList = ref<any[]>([])
+const skillOptions = computed(() =>
+  skillsList.value.map((s) => ({ label: `${s.skillName}（${s.skillKey}）`, value: s.id }))
+)
+
+/** 调试表单（预填模式配置，可临时调整） */
+const debugForm = reactive({
+  modelId: 0 as number,
+  skillIds: [] as number[],
+  systemPrompt: '',
+  input: '',
+})
+
+/** 调试结果 */
+const running = ref(false)
+const activeTab = ref('request')
+const requestLog = ref('')
+const responseLog = ref('')
+const parseResult = ref<Record<string, any> | null>(null)
+const parseStatus = ref('none')
+const runStatus = ref('success')
+const errorMessage = ref('')
+
+/** 解析结果格式化文本 */
+const parseResultText = computed(() => {
+  if (!parseResult.value) return ''
+  try {
+    return JSON.stringify(parseResult.value, null, 2)
+  } catch {
+    return String(parseResult.value)
+  }
+})
+
+/** 加载模式：从列表中找到当前 modeId 的模式，并预填配置 */
+async function loadMode() {
+  const res = await getAiModes()
+  const found = (res.data || []).find((m: AiModeRecord) => m.id === modeId.value)
+  if (!found) {
+    ElMessage.warning('AI 模式不存在或已删除')
+    return
+  }
+  mode.value = found
+  debugForm.skillIds = found.skills?.map((s) => s.id) || []
+  debugForm.systemPrompt = found.systemPrompt || ''
+}
+
+/** 加载大模型：默认选中默认模型（无默认则选第一个） */
+async function loadModels() {
+  const res = await getAiModels()
+  models.value = res.data || []
+  const defaultModel = models.value.find((m) => m.isDefault) || models.value[0]
+  if (defaultModel) debugForm.modelId = defaultModel.id
+}
+
+/** 加载技能列表 */
+async function loadSkills() {
+  const res = await getAiSkills()
+  skillsList.value = res.data || []
+}
+
+/** 发送调试：调 LLM + 解析 + 落库 */
+async function handleRun() {
+  if (!debugForm.modelId) {
+    ElMessage.warning('请选择大模型')
+    return
+  }
+  if (!debugForm.input.trim()) {
+    ElMessage.warning('请输入测试内容')
+    return
+  }
+  running.value = true
+  try {
+    const res = await runAiMode(modeId.value, {
+      modelId: debugForm.modelId,
+      input: debugForm.input,
+      skillIds: debugForm.skillIds,
+      systemPrompt: debugForm.systemPrompt,
+    })
+    const data = res.data
+    // 展示结果（成功或失败均落库返回）
+    requestLog.value = data.requestLog
+    responseLog.value = data.responseLog
+    parseResult.value = data.parseResult
+    parseStatus.value = data.parseStatus
+    runStatus.value = data.run?.status || 'success'
+    errorMessage.value = data.run?.errorMessage || ''
+    activeTab.value = 'response'
+    if (data.run?.status === 'error') {
+      ElMessage.error(data.run.errorMessage || '调试失败')
+    } else {
+      ElMessage.success('调试完成')
+    }
+    await loadRuns()
+  } catch (e: any) {
+    // 业务失败（模式停用/模型缺失等），拦截器已提示
+    errorMessage.value = e?.message || ''
+    runStatus.value = 'error'
+    activeTab.value = 'response'
+  } finally {
+    running.value = false
+  }
+}
+
+/** 历史运行记录 */
+const runsList = ref<AiModeRunRecord[]>([])
+const runsLoading = ref(false)
+const runsTotal = ref(0)
+const runsPage = ref(1)
+const runsPageSize = ref(10)
+
+const runColumns: ColumnConfig[] = [
+  { prop: 'createdAt', label: '时间', minWidth: 150 },
+  { prop: 'modelName', label: '模型', minWidth: 120 },
+  { prop: 'status', label: '状态', width: 80, align: 'center' },
+  { prop: 'parseStatus', label: '解析', width: 90, align: 'center' },
+  { prop: 'durationMs', label: '耗时(ms)', width: 100, align: 'right' },
+  { prop: 'inputContent', label: '测试输入', minWidth: 200, ellipsis: true },
+]
+
+async function loadRuns() {
+  runsLoading.value = true
+  try {
+    const res = await getAiModeRuns(modeId.value, { page: runsPage.value, pageSize: runsPageSize.value })
+    runsList.value = res.data?.list || []
+    runsTotal.value = res.data?.total || 0
+  } catch (e: any) {
+    ElMessage.error(e?.message || '加载调试记录失败')
+  } finally {
+    runsLoading.value = false
+  }
+}
+
+function handlePageChange(p: number) {
+  runsPage.value = p
+  loadRuns()
+}
+
+function handleSizeChange(size: number) {
+  runsPageSize.value = size
+  runsPage.value = 1
+  loadRuns()
+}
+
+/** 查看运行记录详情 */
+const runDetailVisible = ref(false)
+const runDetail = ref<AiModeRunRecord | null>(null)
+
+function openRunDetail(row: AiModeRunRecord) {
+  runDetail.value = row
+  runDetailVisible.value = true
+}
+
+/** 解析状态文案 */
+function parseStatusText(status: string) {
+  if (status === 'success') return '成功'
+  if (status === 'failed') return '失败'
+  return '无'
+}
+
+/** 格式化解析结果（字符串 → 美化 JSON） */
+function formatParseResult(parseResultStr: string | null) {
+  if (!parseResultStr) return '无'
+  try {
+    return JSON.stringify(JSON.parse(parseResultStr), null, 2)
+  } catch {
+    return parseResultStr
+  }
+}
+
+/** 时间格式化 */
+function formatTime(time: string) {
+  if (!time) return '—'
+  const d = new Date(time)
+  if (isNaN(d.getTime())) return time
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+onMounted(async () => {
+  if (!modeId.value) {
+    ElMessage.warning('缺少模式 ID，请从列表页进入')
+    return
+  }
+  await Promise.all([loadMode(), loadModels(), loadSkills()])
+  await loadRuns()
+})
+</script>
+
+<style scoped>
+.detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.mode-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.mode-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.form-tip {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.log-block {
+  background: #f7f8fa;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px;
+  max-height: 420px;
+  overflow: auto;
+}
+.log-pre {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+.parse-header {
+  margin-bottom: 8px;
+}
+.run-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.run-meta-item {
+  color: var(--text-secondary);
+}
+</style>
