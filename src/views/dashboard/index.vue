@@ -1,43 +1,30 @@
 <!--
  * 持仓看板模块
- * 数据来自 /holdings
- * 统计卡片按股票来源（自选/北向大师/乘风而上/早盘之星）展示持仓数量和盈亏情况
+ * 数据来自 /holdings 和 /holdings/source-stats
+ * 统计卡片按股票来源（自选/北向大师/乘风而上/早盘之星）展示：
+ *   - 主数字：累计盈亏（本轮未实现盈亏 + 历史已结束轮盈亏）
+ *   - hover tooltip：本轮/历史分项明细
 -->
 <template>
   <div v-if="!loading">
-    <!-- 统计卡片：按股票来源分组统计持仓数量 -->
+    <!-- 统计卡片：按股票来源展示「本轮+历史结束轮」累计盈亏 -->
     <div class="stats-grid">
       <StatCard
-        title="自选"
-        :value="`${sourcePnlStats.SELF_SELECT.count} 只`"
-        :change="`${formatMoney(sourcePnlStats.SELF_SELECT.totalPnl)} (${formatPercent(calcGroupPnlRatio(sourcePnlStats.SELF_SELECT.totalPnl, sourcePnlStats.SELF_SELECT.totalCost))})`"
-        :change-type="sourcePnlStats.SELF_SELECT.totalPnl >= 0 ? 'up' : 'down'"
-        theme-color="#409EFF"
-        :loading="loading"
-      />
-      <StatCard
-        title="北向大师"
-        :value="`${sourcePnlStats.NORTH_MASTER.count} 只`"
-        :change="`${formatMoney(sourcePnlStats.NORTH_MASTER.totalPnl)} (${formatPercent(calcGroupPnlRatio(sourcePnlStats.NORTH_MASTER.totalPnl, sourcePnlStats.NORTH_MASTER.totalCost))})`"
-        :change-type="sourcePnlStats.NORTH_MASTER.totalPnl >= 0 ? 'up' : 'down'"
-        theme-color="#722ED1"
-        :loading="loading"
-      />
-      <StatCard
-        title="乘风而上"
-        :value="`${sourcePnlStats.RIDE_THE_WIND.count} 只`"
-        :change="`${formatMoney(sourcePnlStats.RIDE_THE_WIND.totalPnl)} (${formatPercent(calcGroupPnlRatio(sourcePnlStats.RIDE_THE_WIND.totalPnl, sourcePnlStats.RIDE_THE_WIND.totalCost))})`"
-        :change-type="sourcePnlStats.RIDE_THE_WIND.totalPnl >= 0 ? 'up' : 'down'"
-        theme-color="#FA8C16"
-        :loading="loading"
-      />
-      <StatCard
-        title="早盘之星"
-        :value="`${sourcePnlStats.MORNING_STAR.count} 只`"
-        :change="`${formatMoney(sourcePnlStats.MORNING_STAR.totalPnl)} (${formatPercent(calcGroupPnlRatio(sourcePnlStats.MORNING_STAR.totalPnl, sourcePnlStats.MORNING_STAR.totalCost))})`"
-        :change-type="sourcePnlStats.MORNING_STAR.totalPnl >= 0 ? 'up' : 'down'"
-        theme-color="#13C2C2"
-        :loading="loading"
+        v-for="item in sourceStatsList"
+        :key="item.stockSource"
+        :title="sourceLabelMap[item.stockSource] || item.stockSource"
+        :value="`${item.count} 只`"
+        :change="`${formatMoney(item.totalPnl)} (${formatPercent(item.totalPnlRatio)})`"
+        :change-type="item.totalPnl >= 0 ? 'up' : 'down'"
+        :theme-color="sourceColorMap[item.stockSource]"
+        :loading="sourceStatsLoading"
+        :detail="{
+          currentPnl: item.currentPnl,
+          currentPnlRatio: calcGroupPnlRatio(item.currentPnl, item.currentCost),
+          count: item.count,
+          closedPnl: item.closedPnl,
+          closedRoundCount: item.closedRoundCount,
+        }"
       />
     </div>
 
@@ -69,38 +56,47 @@ const loading = ref(true)
 const summary = computed(() => holdingStore.summary)
 const holdings = computed(() => holdingStore.holdings || [])
 
-/** 按股票来源分组统计持仓数量和盈亏 */
-const sourcePnlStats = computed(() => {
-  const stats: Record<string, { count: number; totalPnl: number; totalCost: number }> = {
-    SELF_SELECT: { count: 0, totalPnl: 0, totalCost: 0 },
-    NORTH_MASTER: { count: 0, totalPnl: 0, totalCost: 0 },
-    RIDE_THE_WIND: { count: 0, totalPnl: 0, totalCost: 0 },
-    MORNING_STAR: { count: 0, totalPnl: 0, totalCost: 0 },
-  }
-  holdings.value.forEach(h => {
-    const key = h.stockSource || ''
-    if (key in stats) {
-      stats[key].count++
-      stats[key].totalPnl += h.unrealizedPnl || 0
-      stats[key].totalCost += h.totalCost || 0
-    }
-  })
-  return stats
-})
+/** 来源统计列表（来自后端聚合接口：本轮 + 历史结束轮） */
+const sourceStatsList = computed(() => holdingStore.sourceStats || [])
+const sourceStatsLoading = computed(() => holdingStore.sourceStatsLoading)
 
-/** 计算来源组的加权盈亏率（总盈亏 / 总成本 * 100） */
-function calcGroupPnlRatio(totalPnl: number, totalCost: number): number {
-  return totalCost > 0 ? (totalPnl / totalCost) * 100 : 0
+/** 来源标签映射（中文名称） */
+const sourceLabelMap: Record<string, string> = {
+  SELF_SELECT: '自选',
+  NORTH_MASTER: '北向大师',
+  RIDE_THE_WIND: '乘风而上',
+  MORNING_STAR: '早盘之星',
+}
+
+/** 来源主题色映射 */
+const sourceColorMap: Record<string, string> = {
+  SELF_SELECT: '#409EFF',
+  NORTH_MASTER: '#722ED1',
+  RIDE_THE_WIND: '#FA8C16',
+  MORNING_STAR: '#13C2C2',
+}
+
+/** 计算来源组的本轮盈亏率（本轮盈亏 / 本轮总成本 * 100） */
+function calcGroupPnlRatio(currentPnl: number, currentCost: number): number {
+  return currentCost > 0 ? (currentPnl / currentCost) * 100 : 0
 }
 
 onMounted(async () => {
-  await Promise.all([holdingStore.fetchSummary(), holdingStore.fetchHoldings()])
+  await Promise.all([
+    holdingStore.fetchSummary(),
+    holdingStore.fetchHoldings(),
+    holdingStore.fetchSourceStats(),
+  ])
   loading.value = false
 })
 
-/** 刷新持仓数据（同步股价后调用） */
+/** 刷新持仓数据（同步股价后调用，同步刷新来源统计） */
 async function refreshHoldings() {
-  await Promise.all([holdingStore.fetchSummary(), holdingStore.fetchHoldings()])
+  await Promise.all([
+    holdingStore.fetchSummary(),
+    holdingStore.fetchHoldings(),
+    holdingStore.fetchSourceStats(),
+  ])
 }
 
 // ---------- 持仓详情跳转 ----------

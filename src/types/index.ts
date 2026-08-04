@@ -72,6 +72,26 @@ export interface HoldingItem {
   currentDrawdown?: number
 }
 
+/** 按来源聚合的盈亏统计项（本轮 + 历史结束轮，与后端 SourceStatsItem 对齐） */
+export interface SourceStatsItem {
+  /** 股票来源（数据字典：stock_source） */
+  stockSource: string
+  /** 本轮（当前持仓）股票数量 */
+  count: number
+  /** 本轮未实现盈亏 */
+  currentPnl: number
+  /** 本轮总成本（用于计算盈亏率） */
+  currentCost: number
+  /** 历史已结束轮次数 */
+  closedRoundCount: number
+  /** 历史已结束轮次累计盈亏 */
+  closedPnl: number
+  /** 累计盈亏 = currentPnl + closedPnl */
+  totalPnl: number
+  /** 累计盈亏率（基于本轮总成本） */
+  totalPnlRatio: number
+}
+
 // ---------- 交易 ----------
 export interface TradeItem {
   id: number
@@ -95,6 +115,61 @@ export interface TradeDto {
   price: number
   tradeDate: string
   note?: string
+}
+
+// ---------- 交易轮次（历史记录模块） ----------
+/** 交易轮次 */
+export interface TradingRound {
+  id: number
+  uuid: string
+  stockCode: string
+  stockName: string
+  /** 股票来源（数据字典：stock_source） */
+  stockSource?: string
+  /** 轮次序号（同一股票递增） */
+  roundNumber: number
+  /** 轮次状态：ACTIVE-进行中 CLOSED-已结束 */
+  status: 'ACTIVE' | 'CLOSED'
+  /** 开仓时间 */
+  openDate: string
+  /** 平仓时间 */
+  closeDate?: string
+  /** 本轮次总盈亏 */
+  totalProfit?: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** 轮次期间某次复盘中的持股明细 */
+export interface RoundReviewHolding {
+  /** 复盘时间 */
+  reviewTime: string
+  /** 复盘标题 */
+  reviewTitle: string
+  /** 持仓数量 */
+  quantity: number | null
+  /** 成本价 */
+  costPrice: number | null
+  /** 现价 */
+  latestPrice: number | null
+  /** 市值 */
+  marketValue: number | null
+  /** 盈亏 */
+  unrealizedPnl: number | null
+  /** 盈亏率 */
+  pnlRatio: number | null
+  /** 个人复盘笔记 */
+  personalNote: string | null
+  /** AI复盘分析 */
+  aiAnalysis: string | null
+  /** AI建议 */
+  aiSuggestion: string | null
+}
+
+/** 轮次详情（含关联交易 + 轮次期间的复盘数据） */
+export interface RoundDetail extends TradingRound {
+  trades: TradeItem[]
+  reviewHoldings: RoundReviewHolding[]
 }
 
 // ---------- 计划管理 ----------
@@ -236,6 +311,8 @@ export interface HoldingSnapshot {
   currentDrawdown?: number
   /** DK状态（D/K），由后端 holding_snapshots 表 spread 返回 */
   dkStatus?: string
+  /** BOLL指标（上区/下区/持续突破/持续下跌），由后端 holding_snapshots 表 spread 返回 */
+  bollStatus?: string
 }
 
 /** 上传快照响应 */
@@ -364,6 +441,8 @@ export interface StockPoolItem {
   trendDays?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
+  /** BOLL指标（上区/下区/持续突破/持续下跌，用户在股票指标中设置，每日历史记录） */
+  bollStatus?: string
   /** 是否盈利（highestProfit >= profit_buffer_threshold 时为 true，清零时重置为 false） */
   isProfit?: boolean
   createdAt: string
@@ -393,6 +472,8 @@ export interface StockPoolDto {
   amountLock?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
+  /** BOLL指标（上区/下区/持续突破/持续下跌，用户在股票指标中设置，每日历史记录） */
+  bollStatus?: string
 }
 
 // --- 关注列表模块 ---
@@ -465,6 +546,8 @@ export interface ReviewHolding {
   withdrawalPrice?: number
   /** DK状态（创建复盘时从快照复制，完成个人复盘时从 stock_pool 实时数据固化） */
   dkStatus?: string
+  /** BOLL指标（创建复盘时从快照复制，完成个人复盘时从 stock_pool 实时数据固化） */
+  bollStatus?: string
   createdAt?: string
   updatedAt?: string
 }

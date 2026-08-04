@@ -1,9 +1,14 @@
 import { get, post, patch, del } from './request'
-import type { HoldingItem, DashboardSummary, UploadSnapshotResult, HoldingSnapshot, SnapshotBatch, AssessmentConditionItem } from '@/types'
+import type { HoldingItem, DashboardSummary, UploadSnapshotResult, HoldingSnapshot, SnapshotBatch, AssessmentConditionItem, SourceStatsItem } from '@/types'
 
 /** 查询当前持仓列表 */
 export function getHoldings() {
   return get<HoldingItem[]>('/holdings')
+}
+
+/** 按股票来源聚合统计「本轮 + 历史结束轮」盈亏 */
+export function getSourceStats() {
+  return get<SourceStatsItem[]>('/holdings/source-stats')
 }
 
 /** 查询单只股票持仓 */

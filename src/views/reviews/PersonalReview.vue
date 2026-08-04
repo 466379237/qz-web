@@ -9,7 +9,7 @@
       <el-empty description="复盘记录不存在" />
     </div>
 
-    <div v-else class="wizard-container">
+  <div v-else class="wizard-container">
       <div class="header-left">
         <el-button link @click="handleBack">
           <el-icon><ArrowLeft /></el-icon>
@@ -17,19 +17,7 @@
         </el-button>
         <h2 class="page-title">个人复盘 - {{ review?.title }}</h2>
       </div>
-      <el-progress
-        :percentage="progress"
-        :stroke-width="8"
-        :format="() => `${completedCount}/${holdings.length}`"
-        class="wizard-progress"
-      />
-
-      <!-- 股票切换卡片栏 -->
-      <StockTabBar
-        :holdings="holdings"
-        :current-index="currentIndex"
-        @select="handleTabClick"
-      />
+     
 
       <!-- AI 复盘总览（上传后后端先执行 AI 复盘的结果展示） -->
       <div class="collapse-card ai-review-card">
@@ -98,8 +86,20 @@
             </template>
           </div>
         </el-collapse-transition>
-      </div>
+    </div>
 
+     <el-progress
+        :percentage="progress"
+        :stroke-width="8"
+        :format="() => `${completedCount}/${holdings.length}`"
+        class="wizard-progress"
+      />
+   <!-- 股票切换卡片栏 -->
+      <StockTabBar
+        :holdings="holdings"
+        :current-index="currentIndex"
+        @select="handleTabClick"
+      />
       <div v-if="holdings.length === 0" class="empty-holdings">
         <el-empty description="该复盘没有持股数据，请返回重新创建" />
         <el-button type="primary" @click="handleBack">返回复盘列表</el-button>
@@ -137,16 +137,29 @@
         </div>
 
         <div class="holding-metrics">
+          
+          <div class="metric-item">
+            <span class="metric-label">成本价</span>
+            <span class="metric-value">{{ currentHolding.costPrice || '-' }}</span>
+          </div>
+           <div class="metric-item">
+            <span class="metric-label">现价</span>
+            <span class="metric-value">{{ currentHolding.latestPrice || '-' }}</span>
+          </div>
+              <div class="metric-item">
+            <span class="metric-label">警戒价格</span>
+            <span class="metric-value warning-price">{{ currentWarningPrice != null ? currentWarningPrice.toFixed(3) : '-' }}</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">撤离价格</span>
+            <span class="metric-value withdrawal-price">{{ currentWithdrawalPrice != null ? currentWithdrawalPrice.toFixed(3) : '-' }}</span>
+          </div>
           <div class="metric-item">
             <span class="metric-label">持仓数量</span>
             <span class="metric-value">
               {{ currentHolding.quantity || '-' }}
               <span v-if="stockLockText" class="lock-tip-text">{{ stockLockText }}</span>
             </span>
-          </div>
-          <div class="metric-item">
-            <span class="metric-label">成本价</span>
-            <span class="metric-value">{{ currentHolding.costPrice || '-' }}</span>
           </div>
           <!-- 总价卡片（成本价 × 持仓数量）+ 金额锁定红色提示 -->
           <div class="metric-item">
@@ -156,10 +169,7 @@
               <span v-if="amountLockText" class="lock-tip-text">{{ amountLockText }}</span>
             </span>
           </div>
-          <div class="metric-item">
-            <span class="metric-label">现价</span>
-            <span class="metric-value">{{ currentHolding.latestPrice || '-' }}</span>
-          </div>
+         
           <div class="metric-item">
             <span class="metric-label">回跌率</span>
             <span class="metric-value" :class="currentDrawdownFormatted !== '0.00%' ? 'down' : ''">
@@ -180,14 +190,7 @@
               </div>
             </div>
           </div>
-          <div class="metric-item">
-            <span class="metric-label">警戒价格</span>
-            <span class="metric-value warning-price">{{ currentWarningPrice != null ? currentWarningPrice.toFixed(3) : '-' }}</span>
-          </div>
-          <div class="metric-item">
-            <span class="metric-label">撤离价格</span>
-            <span class="metric-value withdrawal-price">{{ currentWithdrawalPrice != null ? currentWithdrawalPrice.toFixed(3) : '-' }}</span>
-          </div>
+      
           <div class="metric-item">
             <span class="metric-label">股价趋势</span>
             <span class="metric-value" :class="trendClass">{{ trendText }}</span>
@@ -218,6 +221,7 @@
           :warning-price="currentWarningPrice"
           :withdrawal-price="currentWithdrawalPrice"
           :is-profit="currentRiskStatus?.isProfit"
+          :chart-display-days="chartDisplayDays"
         />
 
         <!-- AI 复盘结果（创建时后端已先执行 AI 复盘，供个人复盘对照参考） -->
@@ -448,7 +452,31 @@
                     <span class="prev-stock-name">{{ previousRecord.stockName }}</span>
                     <el-tag size="small" type="info">{{ previousRecord.stockCode }}</el-tag>
                     <span class="prev-review-title">{{ previousRecord.reviewTitle }}</span>
-                    <span class="prev-review-time">{{ previousRecord.reviewTime?.slice(0, 10) }}</span>
+                    <!-- 多条历史记录时：时间可点击，下拉切换其他时间的记录 -->
+                    <el-dropdown
+                      v-if="previousRecordList.length > 1"
+                      trigger="click"
+                      class="prev-review-time prev-review-time--switchable"
+                      @command="handleSwitchPreviousRecord"
+                    >
+                      <span class="prev-review-time__trigger">
+                        {{ previousRecord.reviewTime?.slice(0, 10) }}
+                        <el-icon class="prev-review-time__arrow"><ArrowDown /></el-icon>
+                      </span>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item
+                            v-for="(record, index) in previousRecordList"
+                            :key="record.reviewId ?? index"
+                            :command="index"
+                            :disabled="index === currentPreviousIndex"
+                          >
+                            {{ record.reviewTime?.slice(0, 10) }} {{ record.reviewTitle }}
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                    <span v-else class="prev-review-time">{{ previousRecord.reviewTime?.slice(0, 10) }}</span>
                   </div>
                   <div v-if="previousRecord.note" class="prev-note">
                     <span class="prev-note-label">笔记：</span>
@@ -533,7 +561,7 @@ import { usePersonalReview } from '@/composables/usePersonalReview'
 const {
   // 状态
   loading, submitting, review, holdings, currentIndex,
-  previousRecord, previousRecordLoading,
+  previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
   sectionCollapseMap, strategyFormRef,
   assessmentRef, showPlanDialog, planSubmitting,
   // 关联计划相关状态
@@ -554,9 +582,12 @@ const {
   currentWarningLine, currentWithdrawalLine, currentGridTier,
   currentGridTradingLabel,
   totalCostText, stockLockText, amountLockText,
+  // 图表配置
+  chartDisplayDays,
   // 方法
   handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
   handleReviewPlan, handleReviewPlanConfirm,
+  handleSwitchPreviousRecord,
   handleComplete, handleBack, handleTabClick,
   toggleSection,
 } = usePersonalReview()
@@ -976,6 +1007,24 @@ function showAddConditionDialog() {
   font-size: 11px;
   color: #c0c4cc;
   margin-left: auto;
+}
+
+/* 可切换态：多条历史记录时时间可点击（下拉切换） */
+.prev-review-time--switchable {
+  cursor: pointer;
+  color: #909399;
+  transition: color 0.2s;
+}
+.prev-review-time--switchable:hover {
+  color: var(--el-color-primary, #409eff);
+}
+.prev-review-time__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.prev-review-time__arrow {
+  font-size: 10px;
 }
 
 .prev-loading {

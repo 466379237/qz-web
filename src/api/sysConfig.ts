@@ -6,6 +6,11 @@ export function getSysConfigs(group?: string) {
   return get<any[]>('/sys-configs', params)
 }
 
+/** 按 key 查询单个配置 */
+export function getSysConfigByKey(key: string) {
+  return get<any>(`/sys-configs/key/${key}`)
+}
+
 /** 创建系统配置 */
 export function createSysConfig(data: any) {
   return post('/sys-configs', data)

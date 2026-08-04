@@ -15,7 +15,8 @@ import { getStockKline } from '@/api/stockKline'
  * @param {import('vue').Ref<number|null>|number|null} params.quantity - 持仓数量
  * @param {import('vue').Ref<number|null>|number|null} params.warningPrice - 警戒价格
  * @param {import('vue').Ref<number|null>|number|null> params.withdrawalPrice - 撤离价格
- * @param {import('vue').Ref<boolean|null>|boolean|null> params.isProfit - 是否盈利模式
+ * @param {import('vue').Ref<boolean|null>|boolean|null} params.isProfit - 是否盈利模式
+ * @param {import('vue').Ref<number>|number} params.chartDisplayDays - 图表默认显示天数（常用配置统一控制）
  * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef }}
  */
 export function useHoldingTrendCharts(params) {
@@ -27,6 +28,7 @@ export function useHoldingTrendCharts(params) {
     warningPrice,
     withdrawalPrice,
     isProfit,
+    chartDisplayDays,
   } = params
 
   /** 统一解包 ref/原始值（兼容 ref 和裸值两种传参方式） */
@@ -42,8 +44,8 @@ export function useHoldingTrendCharts(params) {
       .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
   })
 
-  /** 图表可见数据点数量（默认显示最近 5 条） */
-  const visibleCount = ref(5)
+  /** 图表可见数据点数量（由常用配置 chartDisplayDays 统一控制，默认 30） */
+  const visibleCount = computed(() => Number(unwrap(chartDisplayDays)) || 30)
 
   /* ========== K线图（股价趋势，东方财富日K） ========== */
 
@@ -195,7 +197,12 @@ export function useHoldingTrendCharts(params) {
           ].join('')
         },
       },
-      grid: { left: '3%', right: '4%', bottom: '10%', containLabel: true },
+      // 图例：点击可控制线条显示/隐藏
+      legend: {
+        data: [isLossMode ? '价格' : '盈亏', '警戒线', '撤离线'],
+        top: 0,
+      },
+      grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
       dataZoom: [
         { type: 'inside' },
         {
@@ -228,46 +235,43 @@ export function useHoldingTrendCharts(params) {
           },
         },
       },
-      series: [{
-        data: seriesData,
-        type: 'line',
-        smooth: true,
-        // 亏损模式绿色（A 股亏损色），盈利模式红色
-        lineStyle: { color: isLossMode ? '#67c23a' : '#f56c6c', width: 2 },
-        itemStyle: { color: isLossMode ? '#67c23a' : '#f56c6c' },
-        areaStyle: {
-          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: isLossMode
-              ? [{ offset: 0, color: 'rgba(103,194,58,0.3)' }, { offset: 1, color: 'rgba(103,194,58,0.02)' }]
-              : [{ offset: 0, color: 'rgba(245,108,108,0.3)' }, { offset: 1, color: 'rgba(245,108,108,0.02)' }]
-          }
+      series: [
+        // 主数据线：亏损模式显示价格，盈利模式显示盈亏
+        {
+          name: isLossMode ? '价格' : '盈亏',
+          data: seriesData,
+          type: 'line',
+          smooth: true,
+          // 亏损模式绿色（A 股亏损色），盈利模式红色
+          lineStyle: { color: isLossMode ? '#67c23a' : '#f56c6c', width: 2 },
+          itemStyle: { color: isLossMode ? '#67c23a' : '#f56c6c' },
+          areaStyle: {
+            color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+              colorStops: isLossMode
+                ? [{ offset: 0, color: 'rgba(103,194,58,0.3)' }, { offset: 1, color: 'rgba(103,194,58,0.02)' }]
+                : [{ offset: 0, color: 'rgba(245,108,108,0.3)' }, { offset: 1, color: 'rgba(245,108,108,0.02)' }]
+            }
+          },
         },
-        // 参考线：警戒线（橙色虚线）+ 撤离线（红色实线）
-        // 亏损模式用价格值作为 Y 值，盈利模式用盈亏金额
-        markLine: {
-          silent: true,
-          data: [
-            ...(warningPnl != null ? [{
-              yAxis: isLossMode ? Number(wp) : warningPnl,
-              lineStyle: { color: '#e6a23c', type: 'dashed', width: 2 },
-              label: {
-                formatter: isLossMode ? `警戒 ¥${Number(wp).toFixed(3)}` : `警戒 ${formatMoney(warningPnl)}`,
-                color: '#e6a23c',
-                fontSize: 11,
-              },
-            }] : []),
-            ...(withdrawalPnl != null ? [{
-              yAxis: isLossMode ? Number(wdp) : withdrawalPnl,
-              lineStyle: { color: '#f56c6c', type: 'solid', width: 2 },
-              label: {
-                formatter: isLossMode ? `撤离 ¥${Number(wdp).toFixed(3)}` : `撤离 ${formatMoney(withdrawalPnl)}`,
-                color: '#f56c6c',
-                fontSize: 11,
-              },
-            }] : []),
-          ],
-        },
-      }],
+        // 警戒线（辅助 line series，替代 markLine 以支持 legend 点击显隐）
+        ...(warningPnl != null ? [{
+          name: '警戒线',
+          type: 'line',
+          data: sorted.map(() => isLossMode ? Number(wp) : warningPnl),
+          lineStyle: { color: '#e6a23c', type: 'dashed', width: 2 },
+          symbol: 'none',
+          tooltip: { show: false },
+        }] : []),
+        // 撤离线（辅助 line series，替代 markLine 以支持 legend 点击显隐）
+        ...(withdrawalPnl != null ? [{
+          name: '撤离线',
+          type: 'line',
+          data: sorted.map(() => isLossMode ? Number(wdp) : withdrawalPnl),
+          lineStyle: { color: '#f56c6c', type: 'solid', width: 2 },
+          symbol: 'none',
+          tooltip: { show: false },
+        }] : []),
+      ],
     }
   })
 
@@ -276,15 +280,15 @@ export function useHoldingTrendCharts(params) {
   /**
    * K线图（蜡烛图）option
    * 数据源：东方财富日K OHLC（红涨绿跌，A股惯例）
-   * 参考线显示成本价，dataZoom 默认聚焦最近 30 根
+   * 参考线显示成本价，dataZoom 默认聚焦最近 chartDisplayDays 根
    */
   const klineOption = computed(() => {
     const data = klineData.value
     if (!data || data.length < 2) return null
 
     const cp = unwrap(costPrice)
-    // 默认只显示最近 30 根，剩余通过 dataZoom 滚动查看
-    const zoomVisible = 30
+    // 显示天数由常用配置统一控制，默认 30
+    const zoomVisible = Number(unwrap(chartDisplayDays)) || 30
     const dataZoomStart = Math.max(0, ((data.length - zoomVisible) / data.length) * 100)
 
     return {
@@ -306,7 +310,12 @@ export function useHoldingTrendCharts(params) {
           ].join('')
         },
       },
-      grid: { left: '3%', right: '4%', bottom: '10%', containLabel: true },
+      // 图例：点击可控制线条显示/隐藏
+      legend: {
+        data: ['日K', '成本价'],
+        top: 0,
+      },
+      grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
       dataZoom: [
         { type: 'inside' },
         {
@@ -328,28 +337,30 @@ export function useHoldingTrendCharts(params) {
         scale: true,
         axisLabel: { formatter: (v) => `¥${v.toFixed(2)}` },
       },
-      series: [{
-        type: 'candlestick',
-        // ECharts candlestick 数据顺序：开盘、收盘、最低、最高
-        data: data.map(k => [k.open, k.close, k.low, k.high]),
-        // 红涨绿跌（A股惯例）：color=阳线红，color0=阴线绿
-        itemStyle: {
-          color: '#f56c6c',
-          color0: '#67c23a',
-          borderColor: '#f56c6c',
-          borderColor0: '#67c23a',
+      series: [
+        {
+          name: '日K',
+          type: 'candlestick',
+          // ECharts candlestick 数据顺序：开盘、收盘、最低、最高
+          data: data.map(k => [k.open, k.close, k.low, k.high]),
+          // 红涨绿跌（A股惯例）：color=阳线红，color0=阴线绿
+          itemStyle: {
+            color: '#f56c6c',
+            color0: '#67c23a',
+            borderColor: '#f56c6c',
+            borderColor0: '#67c23a',
+          },
         },
-        // 参考线：成本价
-        markLine: {
-          silent: true,
+        // 成本价（辅助 line series，替代 markLine 以支持 legend 点击显隐）
+        {
+          name: '成本价',
+          type: 'line',
+          data: data.map(() => Number(cp) || 0),
+          lineStyle: { color: '#909399', type: 'dashed', width: 1 },
           symbol: 'none',
-          data: [{
-            yAxis: Number(cp) || 0,
-            lineStyle: { color: '#909399', type: 'dashed', width: 1 },
-            label: { formatter: '成本', color: '#909399', fontSize: 11 },
-          }],
+          tooltip: { show: false },
         },
-      }],
+      ],
     }
   })
 

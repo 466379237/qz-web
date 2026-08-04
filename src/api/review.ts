@@ -30,6 +30,11 @@ export function getPreviousHoldingReview(stockCode: string, excludeReviewId: num
   return get('/reviews/previous-holding-review', { stockCode, excludeReviewId })
 }
 
+/** 查询某只股票的历史复盘记录列表（排除当前复盘，按时间倒序），供「上一条记录」时间下拉切换使用 */
+export function getPreviousHoldingReviewList(stockCode: string, excludeReviewId: number | string) {
+  return get('/reviews/previous-holding-review-list', { stockCode, excludeReviewId })
+}
+
 /** 创建复盘（后端同步执行 AI 复盘，最长等待 120s，覆盖全局 15s 超时） */
 export function createReview(data: CreateReviewDto) {
   return post<ReviewRecord>('/reviews', data, { timeout: 120000 })
@@ -77,6 +82,8 @@ export function saveHoldingReview(
     withdrawalPrice?: number
     /** DK状态（从 stock_pool 实时数据固化，作为每日历史记录） */
     dkStatus?: string
+    /** BOLL指标（从 stock_pool 实时数据固化，作为每日历史记录） */
+    bollStatus?: string
   }
 ) {
   return post(`/reviews/holdings/${holdingId}/save-personal-review`, data)

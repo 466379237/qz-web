@@ -193,6 +193,12 @@
                   <el-tag :type="dkStatusTagType" size="small">{{ dkStatusLabel }}</el-tag>
                 </span>
               </div>
+              <div class="detail-item">
+                <span class="label">BOLL</span>
+                <span class="value">
+                  <el-tag :type="bollStatusTagType" size="small">{{ bollStatusLabel }}</el-tag>
+                </span>
+              </div>
             </div>
             <!-- 编辑模式 -->
             <BaseForm
@@ -263,6 +269,19 @@
             <StockAssessment ref="assessmentRef" :stock-code="stockCode" :editable="isEditing" />
           </div>
         </div>
+
+        <!-- 历史记录：交易轮次 + 复盘数据 -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('history')">
+            <span class="section-title">历史记录</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.history" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.history" class="section-content">
+            <TradeHistorySection :stock-code="stockCode" />
+          </div>
+        </div>
       </div>
     </div>
 
@@ -304,6 +323,7 @@ import {
   deleteRoundRecord,
 } from '@/api/stockPool'
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
+import TradeHistorySection from './TradeHistorySection.vue'
 import { StockAssessment } from '@/components/stock'
 
 const route = useRoute()
@@ -324,6 +344,7 @@ const expandedSections = ref({
   indicator: true,
   round: true,
   assessment: true,
+  history: false, // 历史记录默认收起，避免初始加载请求轮次数据
 })
 
 /** 切换模块展开/收起 */
@@ -446,6 +467,14 @@ const dkStatusTagType = computed(() => {
   if (dk === 'D') return 'danger'
   if (dk === 'K') return 'success'
   return 'info'
+})
+
+/** BOLL指标标签（字典值直存中文，直接显示；未设置显示灰色「未设置」） */
+const bollStatusLabel = computed(() => item.value?.bollStatus || '未设置')
+
+/** BOLL指标标签颜色（未设置=灰，已设置=默认主色） */
+const bollStatusTagType = computed(() => {
+  return item.value?.bollStatus ? '' : 'info'
 })
 
 const formRef = ref()

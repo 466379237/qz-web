@@ -2,7 +2,7 @@
  * 股池管理 API
  */
 import { get, post, put, del } from './request'
-import type { StockPoolItem, StockPoolDto, PaginatedData, StockRoundRecord, SaveStockRoundRecordDto } from '@/types'
+import type { StockPoolItem, StockPoolDto, PaginatedData, StockRoundRecord, SaveStockRoundRecordDto, TradingRound, RoundDetail } from '@/types'
 
 /** 查询股池列表（分页） */
 export function getStockPoolList(params?: Record<string, any>) {
@@ -54,4 +54,16 @@ export function updateRoundRecord(id: number, data: Partial<SaveStockRoundRecord
 /** 删除轮次记录 */
 export function deleteRoundRecord(id: number) {
   return del<{ id: number }>(`/stockPool/roundRecords/${id}`)
+}
+
+// ========== 交易轮次历史（历史记录模块） ==========
+
+/** 获取该股票的交易轮次历史列表 */
+export function getRoundHistory(stockCode: string) {
+  return get<TradingRound[]>(`/stockPool/${stockCode}/round-history`)
+}
+
+/** 获取轮次详情（关联交易 + 轮次期间的复盘数据） */
+export function getRoundDetail(stockCode: string, roundId: number) {
+  return get<RoundDetail>(`/stockPool/${stockCode}/rounds/${roundId}/detail`)
 }

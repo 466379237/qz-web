@@ -6,13 +6,14 @@ import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useHoldingStore } from '@/stores/holding'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getReviewDetail, saveHoldingReview, batchCompleteHoldings, getPreviousHoldingReview } from '@/api/review'
+import { getReviewDetail, saveHoldingReview, batchCompleteHoldings, getPreviousHoldingReviewList } from '@/api/review'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { useStockIndicator } from '@/composables/useStockIndicator'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
+import { getSysConfigByKey } from '@/api/sysConfig'
 
 /**
  * 复盘笔记格式模板
@@ -40,6 +41,10 @@ export function usePersonalReview() {
   /** 上一条复盘记录（该股票的历史复盘记录） */
   const previousRecord = ref(null)
   const previousRecordLoading = ref(false)
+  /** 该股票的全部历史复盘记录列表（按复盘时间倒序，供时间下拉切换） */
+  const previousRecordList = ref([])
+  /** 当前展示的历史复盘记录在列表中的下标 */
+  const currentPreviousIndex = ref(0)
 
   /** 每只股票的股池数据缓存，key 为 stockCode（含风险状态 + 策略表单） */
   const stockPoolDataMap = ref({})
@@ -70,10 +75,13 @@ export function usePersonalReview() {
     ],
   }
 
-  /** 股票指标表单校验规则（DK状态为保存必填项） */
+  /** 股票指标表单校验规则（DK状态、BOLL为保存必填项） */
   const indicatorRules = {
     dkStatus: [
       { required: true, message: '请选择DK状态', trigger: 'change' }
+    ],
+    bollStatus: [
+      { required: true, message: '请选择BOLL状态', trigger: 'change' }
     ],
   }
 
@@ -395,22 +403,37 @@ export function usePersonalReview() {
 
   /* ========== 方法 ========== */
 
-  /** 查询当前股票的上一条复盘记录 */
+  /** 查询当前股票的历史复盘记录列表（默认展示最新一条） */
   async function fetchPreviousRecord() {
     const holding = currentHolding.value
     if (!holding?.stockCode || !review.value?.id) {
       previousRecord.value = null
+      previousRecordList.value = []
+      currentPreviousIndex.value = 0
       return
     }
     try {
       previousRecordLoading.value = true
-      const res = await getPreviousHoldingReview(holding.stockCode, review.value.id)
-      previousRecord.value = res.data || null
+      const res = await getPreviousHoldingReviewList(holding.stockCode, review.value.id)
+      previousRecordList.value = res.data || []
+      // 默认展示最新一条（列表按时间倒序），保持原「上一条」行为
+      previousRecord.value = previousRecordList.value[0] || null
+      currentPreviousIndex.value = 0
     } catch {
       previousRecord.value = null
+      previousRecordList.value = []
+      currentPreviousIndex.value = 0
     } finally {
       previousRecordLoading.value = false
     }
+  }
+
+  /** 切换展示的历史复盘记录（通过时间下拉选择下标） */
+  function handleSwitchPreviousRecord(index) {
+    const target = previousRecordList.value[index]
+    if (!target) return
+    currentPreviousIndex.value = index
+    previousRecord.value = target
   }
 
   /**
@@ -498,6 +521,8 @@ export function usePersonalReview() {
           withdrawalPrice: data.withdrawalPrice,
           // DK状态（用户在策略配置中设置，固化到 review_holdings 作为每日历史记录）
           dkStatus: data.dkStatus || '',
+          // BOLL指标（用户在股票指标中设置，固化到 review_holdings 作为每日历史记录）
+          bollStatus: data.bollStatus || '',
           // 是否盈利（后端根据 highestProfit >= profit_buffer_threshold 判定，清零时重置为 false）
           isProfit: data.isProfit ?? false,
           // 最高盈利（供套餐变化时前端重算 warningPrice/withdrawalPrice，与后端公式保持一致）
@@ -629,6 +654,8 @@ export function usePersonalReview() {
       withdrawalPrice: poolData.withdrawalPrice != null ? Number(poolData.withdrawalPrice) : undefined,
       // DK状态固化（从 stock_pool 实时数据快照到 review_holdings 作为每日历史记录）
       dkStatus: poolData.dkStatus || undefined,
+      // BOLL指标固化（从 stock_pool 实时数据快照到 review_holdings 作为每日历史记录）
+      bollStatus: poolData.bollStatus || undefined,
     }
 
     await saveHoldingReview(holding.id, { personalNote: note, ...metrics })
@@ -912,6 +939,8 @@ export function usePersonalReview() {
             amountLock: data.amountLock,
             // DK状态保存到 stock_pool
             dkStatus: data.dkStatus || undefined,
+            // BOLL指标保存到 stock_pool
+            bollStatus: data.bollStatus || undefined,
           })
         )
       await Promise.allSettled(savePromises)
@@ -962,12 +991,26 @@ export function usePersonalReview() {
     loadTrendRules()
     // 预加载 grid_trading 字典（用于在指标网格显示"实际档位"标签）
     loadDictOptions('grid_trading')
+    // 加载图表显示天数配置（常用配置统一控制）
+    loadChartDisplayDays()
   })
+
+  /** 图表显示天数（从常用配置加载，默认 30） */
+  const chartDisplayDays = ref(30)
+
+  /** 加载图表显示天数配置 */
+  async function loadChartDisplayDays() {
+    try {
+      const res = await getSysConfigByKey('chart_display_days')
+      const val = Number(res.data?.configValue)
+      if (val > 0) chartDisplayDays.value = val
+    } catch { /* 加载失败使用默认值 30 */ }
+  }
 
   return {
     // 状态
     loading, submitting, review, holdings, currentIndex, notesMap,
-    previousRecord, previousRecordLoading,
+    previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
     stockPoolDataMap, stockPoolLoading,
     sectionCollapseMap, strategyFormRef,
     assessmentRef, showPlanDialog, planSubmitting,
@@ -989,8 +1032,11 @@ export function usePersonalReview() {
     currentWarningLine, currentWithdrawalLine, currentGridTier,
     currentGridTradingLabel,
     totalCostText, stockLockText, amountLockText,
+    // 图表配置
+    chartDisplayDays,
     // 方法
     loadReview, loadStockPoolData, fetchPreviousRecord,
+    handleSwitchPreviousRecord,
     saveCurrentStrategy, saveCurrentHoldingReview, saveCurrentAssessment,
     validateBeforeSave,
     handlePrev, handleNext, handleAddPlan, handlePlanConfirm,

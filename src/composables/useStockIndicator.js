@@ -15,6 +15,7 @@ export function useStockIndicator() {
   /** 从后端数据同步到表单 */
   function syncFromData(data) {
     form.dkStatus = data?.dkStatus || ''
+    form.bollStatus = data?.bollStatus || ''
   }
 
   /** 重置表单为默认值 */
@@ -26,6 +27,7 @@ export function useStockIndicator() {
   function getSaveData() {
     return {
       dkStatus: form.dkStatus || undefined,
+      bollStatus: form.bollStatus || undefined,
     }
   }
 

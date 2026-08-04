@@ -15,7 +15,7 @@
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.stockPriceChart" class="collapse-card__body">
         <div v-if="klineOption" class="stock-price-chart">
-          <VChart :option="klineOption" autoresize style="height: 240px;" />
+          <VChart :option="klineOption" autoresize style="height: 280px;" />
         </div>
         <el-empty v-else description="暂无K线数据" :image-size="60" />
       </div>
@@ -33,7 +33,7 @@
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.drawdownChart" class="collapse-card__body">
         <div v-if="drawdownChartOption" class="drawdown-chart">
-          <VChart :option="drawdownChartOption" autoresize style="height: 240px;" />
+          <VChart :option="drawdownChartOption" autoresize style="height: 280px;" />
         </div>
         <el-empty v-else description="暂无足够盈亏数据" :image-size="60" />
       </div>
@@ -84,6 +84,11 @@ const props = defineProps({
     type: [Boolean, null],
     default: null,
   },
+  /** 图表默认显示天数（常用配置统一控制） */
+  chartDisplayDays: {
+    type: Number,
+    default: 30,
+  },
   /** 折叠卡片默认是否展开 */
   defaultExpanded: {
     type: Boolean,
@@ -111,6 +116,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   warningPrice: toRef(props, 'warningPrice'),
   withdrawalPrice: toRef(props, 'withdrawalPrice'),
   isProfit: toRef(props, 'isProfit'),
+  chartDisplayDays: toRef(props, 'chartDisplayDays'),
 })
 </script>
 

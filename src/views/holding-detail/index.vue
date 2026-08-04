@@ -157,6 +157,7 @@
               :warning-price="stockPoolData?.warningPrice"
               :withdrawal-price="stockPoolData?.withdrawalPrice"
               :is-profit="stockPoolData?.isProfit"
+              :chart-display-days="chartDisplayDays"
             />
           </div>
         </div>
@@ -234,6 +235,7 @@ import { getHoldingDetail } from '@/api/holding'
 import { getStockPoolByCode } from '@/api/stockPool'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
+import { getSysConfigByKey } from '@/api/sysConfig'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useHoldingStore } from '@/stores/holding'
 import StatCard from '@/views/dashboard/StatCard.vue'
@@ -256,6 +258,9 @@ const stockPoolData = ref<any>(null)
 
 /** 预警设置弹窗显隐 */
 const riskDialogVisible = ref(false)
+
+/** 图表显示天数（从常用配置加载，默认 30） */
+const chartDisplayDays = ref(30)
 
 /** 各模块展开/收起状态 */
 const expandedSections = ref({
@@ -418,6 +423,12 @@ onMounted(async () => {
   loadStockPoolData()
   // 预加载 grid_trading 字典（用于实际档位 label 转义）
   loadDictOptions('grid_trading')
+  // 加载图表显示天数配置（常用配置统一控制）
+  try {
+    const res = await getSysConfigByKey('chart_display_days')
+    const val = Number(res.data?.configValue)
+    if (val > 0) chartDisplayDays.value = val
+  } catch { /* 加载失败使用默认值 30 */ }
   // 加载股票来源数据字典
   try {
     const res = await getDataDicts('stock_source')
