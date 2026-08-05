@@ -3,7 +3,7 @@
  * 所有页面共享的策略配置字段配置，一处修改全局同步
  */
 
-/** BaseForm 字段配置数组（13 个策略字段） */
+/** BaseForm 字段配置数组（13 个策略字段，不含渠道商字段——渠道商字段独立卡片展示） */
 export const STRATEGY_CONFIG_FIELDS = [
   // 第1行：回跌线套餐(dict) | 警戒线(禁用) | 撤离线(禁用) | 持股状态(dict)
   { prop: 'pullbackLinePackage', label: '回跌线套餐', type: 'select', dictKey: 'pullback_line', placeholder: '选择套餐', clearable: false, width: '120px' },
@@ -21,6 +21,17 @@ export const STRATEGY_CONFIG_FIELDS = [
   { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息', span: 2 },
 ]
 
+/**
+ * 渠道商参考字段配置（调入区间/止损区间/仓位）
+ * 独立折叠卡片展示（个人复盘页「渠道商参考」），仅股票来源为渠道商时显示
+ * 也供股池新增弹窗拼接在策略字段后使用（弹窗内用 visible 显隐）
+ */
+export const CHANNEL_CONFIG_FIELDS = [
+  { prop: 'channelBuyRange', label: '调入区间', type: 'input', placeholder: '如 10.50-12.80', width: '150px' },
+  { prop: 'channelStopLossRange', label: '止损区间', type: 'input', placeholder: '如 9.50-10.00', width: '150px' },
+  { prop: 'channelPosition', label: '仓位', type: 'input', placeholder: '如 30%', width: '100px' },
+]
+
 /** 策略配置表单默认值 */
 export const STRATEGY_CONFIG_DEFAULTS = {
   pullbackLinePackage: '40_70',  // 默认套餐（警戒线40/撤离线70）
@@ -35,6 +46,23 @@ export const STRATEGY_CONFIG_DEFAULTS = {
   tradingStrategy: '',
   stockLock: undefined,
   amountLock: undefined,
+  // 渠道商信息（仅股票来源为渠道商时显示）
+  channelBuyRange: '',
+  channelStopLossRange: '',
+  channelPosition: '',
+}
+
+/** 渠道商字段 prop 列表（调入区间/止损区间/仓位） */
+export const CHANNEL_FIELD_PROPS = ['channelBuyRange', 'channelStopLossRange', 'channelPosition']
+
+/**
+ * 是否渠道商来源（非自选即渠道商）
+ * 股票来源存数据字典值（SELF_SELECT/NORTH_MASTER/...），兼容历史中文值"自选"
+ * @param {string} source 股票来源值
+ */
+export function isChannelStockSource(source) {
+  if (!source) return false
+  return !['SELF_SELECT', '自选'].includes(source)
 }
 
 /**

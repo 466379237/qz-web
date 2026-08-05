@@ -87,9 +87,9 @@ export function useHoldingTrendCharts(params) {
     const sorted = sortedSnapshots.value
     if (sorted.length < 2) return null
 
-    // 计算 dataZoom 起始位置：默认只显示后 visibleCount 条
-    const dataZoomStart = Math.max(0, ((sorted.length - visibleCount.value) / sorted.length) * 100)
-    const dataZoomEnd = 100
+    // 精确可见区间：默认只显示后 visibleCount 条快照（数据不足时从 0 开始）
+    // 用 startValue/endValue 索引精确控制条数，避免百分比取整导致 ±1 条偏差
+    const zoomStartIndex = Math.max(0, sorted.length - visibleCount.value)
 
     // 计算最高盈利（用于参考线基准和 Y 轴范围）
     const pnlValues = sorted.map(s => s.unrealizedPnl ?? 0)
@@ -204,11 +204,11 @@ export function useHoldingTrendCharts(params) {
       },
       grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
       dataZoom: [
-        { type: 'inside' },
+        { type: 'inside', startValue: zoomStartIndex, endValue: sorted.length - 1 },
         {
           type: 'slider',
-          start: dataZoomStart,
-          end: dataZoomEnd,
+          startValue: zoomStartIndex,
+          endValue: sorted.length - 1,
           height: 16,
           bottom: 4,
           borderColor: '#dcdfe6',
@@ -289,7 +289,9 @@ export function useHoldingTrendCharts(params) {
     const cp = unwrap(costPrice)
     // 显示天数由常用配置统一控制，默认 30
     const zoomVisible = Number(unwrap(chartDisplayDays)) || 30
-    const dataZoomStart = Math.max(0, ((data.length - zoomVisible) / data.length) * 100)
+    // 精确可见区间：最后 zoomVisible 根日K（数据不足时从 0 开始）
+    // 用 startValue/endValue 索引精确控制条数，避免百分比取整导致 ±1 条偏差
+    const zoomStartIndex = Math.max(0, data.length - zoomVisible)
 
     return {
       tooltip: {
@@ -317,11 +319,11 @@ export function useHoldingTrendCharts(params) {
       },
       grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
       dataZoom: [
-        { type: 'inside' },
+        { type: 'inside', startValue: zoomStartIndex, endValue: data.length - 1 },
         {
           type: 'slider',
-          start: dataZoomStart,
-          end: 100,
+          startValue: zoomStartIndex,
+          endValue: data.length - 1,
           height: 16,
           bottom: 4,
           borderColor: '#dcdfe6',

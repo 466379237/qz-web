@@ -12,9 +12,11 @@
     :size="size"
   >
     <div class="base-form-row" :style="{ '--base-form-columns': props.columns }">
+      <!-- 注意：v-if 不能与 v-for 同元素（Vue3 中 v-if 优先级更高，field 会未定义），
+           故用 template v-for 包裹、内部 div 单独 v-if 控制显隐 -->
+      <template v-for="field in fields" :key="field.prop">
       <div
-        v-for="field in fields"
-        :key="field.prop"
+        v-if="field.visible !== false"
         class="base-form-col"
         :style="field.span ? { gridColumn: `span ${field.span}` } : {}"
       >
@@ -124,7 +126,8 @@
             </slot>
           </el-form-item>
         </div>
-      </div>
+      </template>
+    </div>
   </el-form>
 </template>
 

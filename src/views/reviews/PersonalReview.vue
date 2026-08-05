@@ -9,18 +9,18 @@
       <el-empty description="复盘记录不存在" />
     </div>
 
-  <div v-else class="wizard-container">
+  <div v-else class="wizard-body">
+      <div class="wizard-container">
       <div class="header-left">
         <el-button link @click="handleBack">
           <el-icon><ArrowLeft /></el-icon>
           返回列表
         </el-button>
-        <h2 class="page-title">个人复盘 - {{ review?.title }}</h2>
       </div>
      
 
       <!-- AI 复盘总览（上传后后端先执行 AI 复盘的结果展示） -->
-      <div class="collapse-card ai-review-card">
+      <div class="collapse-card ai-review-card" data-toc-key="aiReview">
         <div class="collapse-card__header" @click="toggleSection('aiReview')">
           <span class="collapse-card__title">
             <el-icon class="ai-review-title-icon"><DataAnalysis /></el-icon>
@@ -109,7 +109,7 @@
         <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
       </div>
 
-      <div v-else-if="currentHolding" class="holding-card">
+      <div v-else-if="currentHolding" class="holding-card" data-toc-key="holding">
         <div class="stock-info">
           <div class="stock-name-row">
             <span class="stock-name">{{ currentHolding.stockName }}</span>
@@ -117,18 +117,28 @@
             <el-tag v-if="currentHolding.personalReviewStatus === 'DRAFT'" size="small" type="warning">草稿</el-tag>
             <el-tag v-else-if="currentHolding.personalReviewStatus === 'COMPLETED'" size="small" type="success">已完成</el-tag>
             <el-tag v-else size="small" type="info">未编辑</el-tag>
+            <!-- 当前股票风险状态标签：危险/注意/安全 三态完整显示（与 AI 复盘总览风险统计口径一致），tooltip 展示触发原因/股池状态 -->
             <el-tooltip
-              v-if="currentRiskStatus?.dangerLevel === 'danger' || currentRiskStatus?.dangerLevel === 'warning'"
+              v-if="currentRiskStatus?.dangerLevel"
               :content="dangerReasonText"
               placement="top"
               effect="dark"
             >
-              <el-tag v-if="currentRiskStatus?.dangerLevel === 'danger'" type="danger" size="small" effect="dark" style="margin-left: 4px; cursor: help;">
-                危险
-              </el-tag>
-              <el-tag v-else type="warning" size="small" style="margin-left: 4px; cursor: help;">
-                注意
-              </el-tag>
+              <el-tag
+                v-if="currentRiskStatus?.dangerLevel === 'danger'"
+                type="danger" size="small" effect="dark"
+                style="margin-left: 4px; cursor: help;"
+              >危险</el-tag>
+              <el-tag
+                v-else-if="currentRiskStatus?.dangerLevel === 'warning'"
+                type="warning" size="small"
+                style="margin-left: 4px; cursor: help;"
+              >注意</el-tag>
+              <el-tag
+                v-else-if="currentRiskStatus?.dangerLevel === 'safe'"
+                type="success" size="small"
+                style="margin-left: 4px; cursor: help;"
+              >安全</el-tag>
             </el-tooltip>
           </div>
           <div v-if="pnlInfo" class="stock-pnl" :class="{ 'profit': pnlInfo.isProfit, 'loss': !pnlInfo.isProfit }">
@@ -222,6 +232,9 @@
           :withdrawal-price="currentWithdrawalPrice"
           :is-profit="currentRiskStatus?.isProfit"
           :chart-display-days="chartDisplayDays"
+          :channel-buy-range="currentRiskStatus?.channelBuyRange"
+          :channel-stop-loss-range="currentRiskStatus?.channelStopLossRange"
+          :channel-position="currentRiskStatus?.channelPosition"
         />
 
         <!-- AI 复盘结果（创建时后端已先执行 AI 复盘，供个人复盘对照参考） -->
@@ -241,7 +254,7 @@
         </div>
 
         <!-- 股票评估 -->
-        <div class="collapse-card">
+        <div class="collapse-card" data-toc-key="assessment">
           <div class="collapse-card__header" @click="toggleSection('assessment')">
             <span class="collapse-card__title">股票评估</span>
             <div class="collapse-card__actions">
@@ -266,7 +279,7 @@
 
 
         <!-- 策略配置 -->
-        <div class="collapse-card">
+        <div class="collapse-card" data-toc-key="strategyConfig">
           <div class="collapse-card__header" @click="toggleSection('strategyConfig')">
             <span class="collapse-card__title">策略配置</span>
             <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.strategyConfig }">
@@ -303,8 +316,35 @@
           </el-collapse-transition>
         </div>
 
+        <!-- 渠道商参考：独立卡片展示调入区间/止损区间/仓位，仅股票来源为渠道商时显示 -->
+        <div
+          v-if="isChannelStockSource(strategyForm.stockSource)"
+          class="collapse-card"
+          data-toc-key="channelRef"
+        >
+          <div class="collapse-card__header" @click="toggleSection('channelRef')">
+            <span class="collapse-card__title">渠道商参考</span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.channelRef }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.channelRef" class="collapse-card__body">
+              <BaseForm
+                ref="channelFormRef"
+                :fields="channelFields"
+                :model="strategyForm"
+                :rules="channelRules"
+                :columns="4"
+                label-width="100px"
+                size="small"
+              />
+            </div>
+          </el-collapse-transition>
+        </div>
+
         <!-- 股票指标 -->
-        <div class="collapse-card">
+        <div class="collapse-card" data-toc-key="indicator">
           <div class="collapse-card__header" @click="toggleSection('indicator')">
             <span class="collapse-card__title">股票指标</span>
             <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.indicator }">
@@ -327,7 +367,7 @@
         </div>
 
         <!-- 关联计划卡片：紧邻复盘笔记，便于对照计划做复盘 -->
-        <div class="collapse-card plan-review-card">
+        <div class="collapse-card plan-review-card" data-toc-key="planReview">
           <div class="collapse-card__header" @click="toggleSection('planReview')">
             <span class="collapse-card__title">
               关联计划
@@ -436,7 +476,7 @@
         </div>
 
         <!-- 复盘笔记（含上一条记录 + 笔记输入） -->
-        <div class="collapse-card">
+        <div class="collapse-card" data-toc-key="reviewNotes">
           <div class="collapse-card__header" @click="toggleSection('reviewNotes')">
             <span class="collapse-card__title">复盘笔记<span style="color: #f56c6c; margin-left: 4px;">*</span></span>
             <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.reviewNotes }">
@@ -478,9 +518,21 @@
                     </el-dropdown>
                     <span v-else class="prev-review-time">{{ previousRecord.reviewTime?.slice(0, 10) }}</span>
                   </div>
-                  <div v-if="previousRecord.note" class="prev-note">
+                  <!-- 昨日预计（从历史笔记【预计明日】行解析，红涨绿跌配色） -->
+                  <div v-if="previousPrediction" class="prev-prediction">
+                    <span class="prev-prediction-label">昨日预计：</span>
+                    <span class="prev-prediction-value" :class="predictionClass(previousPrediction)">
+                      {{ previousPrediction }}
+                    </span>
+                  </div>
+                  <!-- 昨日股票方案（从历史笔记【股票方案】行解析） -->
+                  <div v-if="previousStockPlan" class="prev-prediction">
+                    <span class="prev-prediction-label">昨日方案：</span>
+                    <span class="prev-prediction-value flat">{{ previousStockPlan }}</span>
+                  </div>
+                  <div v-if="previousNoteContent" class="prev-note">
                     <span class="prev-note-label">笔记：</span>
-                    <span class="prev-note-text">{{ previousRecord.note }}</span>
+                    <span class="prev-note-text">{{ previousNoteContent }}</span>
                   </div>
                   <div v-else class="prev-note empty">无笔记</div>
                 </div>
@@ -490,6 +542,35 @@
               </div>
 
               <div class="review-input-section">
+                <!-- 预计明天涨跌下拉框 + 今日涨跌提示（红涨绿跌配色） -->
+                <div class="review-prediction-row">
+                  <span class="review-prediction-label">预计明天涨跌</span>
+                  <el-select
+                    v-model="currentPrediction"
+                    placeholder="请选择"
+                    size="small"
+                    clearable
+                    class="review-prediction-select"
+                  >
+                    <el-option v-for="opt in EXPECT_OPTIONS" :key="opt" :label="opt" :value="opt" />
+                  </el-select>
+                  <span v-if="todayChangeText" class="review-today-change" :class="todayChangeClass">
+                    今日：{{ todayChangeText }}
+                  </span>
+                </div>
+                <!-- 股票方案：按计算模型（盈利/亏本）切换数据字典选项 -->
+                <div class="review-prediction-row">
+                  <span class="review-prediction-label">股票方案</span>
+                  <DictSelect
+                    v-model="currentStockPlan"
+                    :dict-key="stockPlanDictKey"
+                    placeholder="请选择"
+                    size="small"
+                    clearable
+                    width="120px"
+                    class="review-prediction-select"
+                  />
+                </div>
                 <el-input
                   v-model="currentNote"
                   type="textarea"
@@ -524,6 +605,14 @@
           </div>
         </div>
       </div>
+      </div>
+
+      <!-- 右侧悬浮目录：点击跳转各复盘模块，滚动自动高亮当前模块 -->
+      <FloatingToc
+        ref="floatingTocRef"
+        :items="tocItems"
+        @select="handleTocSelect"
+      />
     </div>
   </div>
 
@@ -547,15 +636,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, InfoFilled, WarningFilled, DataAnalysis, ChatDotRound } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
 import { HoldingTrendCharts } from '@/components/stock'
-import { BaseForm } from '@/components/base'
+import { BaseForm, DictSelect } from '@/components/base'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
+import FloatingToc from '@/components/reviews/FloatingToc.vue'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
 import ReviewPlanDialog from '@/views/plans/ReviewPlanDialog.vue'
+import { isChannelStockSource } from '@/constants/strategyConfig'
 import { usePersonalReview } from '@/composables/usePersonalReview'
 
 const {
@@ -569,12 +660,16 @@ const {
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   // 策略配置
   strategyForm, strategyFields, strategyRules,
+  // 渠道商参考（独立卡片）
+  channelFields, channelRules, channelFormRef,
   // 股票指标
   indicatorForm, indicatorFields, indicatorRules, indicatorFormRef,
   // Store
   holdingStore,
   // 计算属性
   currentHolding, currentNote, currentReviewDate, aiReviewResult,
+  currentPrediction, todayChangeText, EXPECT_OPTIONS,
+  currentStockPlan, stockPlanDictKey,
   completedCount, uneditedHoldings, allDraft, progress,
   currentStockPlans, pendingReviewPlans, reviewedPlans,
   pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
@@ -588,12 +683,68 @@ const {
   handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
   handleReviewPlan, handleReviewPlanConfirm,
   handleSwitchPreviousRecord,
+  parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
   handleComplete, handleBack, handleTabClick,
   toggleSection,
 } = usePersonalReview()
 
 /** 已复盘组折叠状态（默认折叠） */
 const reviewedPlansCollapsed = ref<string[]>([])
+
+/** 上一条记录中的昨日预计（从笔记文本解析【预计明日】） */
+const previousPrediction = computed(() => parsePrediction(previousRecord.value?.note))
+/** 上一条记录中的昨日股票方案（从笔记文本解析【股票方案】） */
+const previousStockPlan = computed(() => parseStockPlan(previousRecord.value?.note))
+/** 上一条记录笔记内容（去除结构化标签行，避免与昨日预计/方案重复展示） */
+const previousNoteContent = computed(() => stripStructuredLines(previousRecord.value?.note))
+/** 涨跌颜色类：红涨绿跌（A股惯例），横盘灰色 */
+function predictionClass(val) {
+  if (val === '上涨') return 'up'
+  if (val === '下跌') return 'down'
+  return 'flat'
+}
+/** 今日涨跌颜色类（文案格式：上涨 +2.35% / 下跌 -1.20%） */
+const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.split(' ')[0]))
+
+/**
+ * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名
+ * 渠道商参考目录项仅股票来源为渠道商时展示（与卡片显隐联动）
+ */
+const tocItems = computed(() => {
+  const items = [
+    { key: 'aiReview', label: 'AI 复盘总览' },
+    { key: 'holding', label: '持仓信息' },
+    { key: 'assessment', label: '股票评估' },
+    { key: 'strategyConfig', label: '策略配置' },
+    { key: 'channelRef', label: '渠道商参考' },
+    { key: 'indicator', label: '股票指标' },
+    { key: 'planReview', label: '关联计划' },
+    { key: 'reviewNotes', label: '复盘笔记' },
+  ]
+  return isChannelStockSource(strategyForm.stockSource) ? items : items.filter(i => i.key !== 'channelRef')
+})
+const floatingTocRef = ref()
+
+/**
+ * 点击目录项：折叠卡片先自动展开，等待展开动画完成后平滑滚动定位
+ * @param key 目录项 key（即锚点 data-toc-key）
+ */
+function handleTocSelect(key: string) {
+  // 折叠卡片先自动展开（持仓信息为非折叠卡片，直接滚动）
+  if (key !== 'holding' && sectionCollapseMap[key] === false) {
+    sectionCollapseMap[key] = true
+  }
+  // el-collapse-transition 高度过渡约 300ms，等待动画完成后再滚动，落点才准确
+  setTimeout(() => {
+    document.querySelector(`[data-toc-key="${key}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, 300)
+}
+
+// 切换股票后各模块卡片高度变化，刷新悬浮目录高亮位置
+watch(() => currentHolding.value, () => {
+  floatingTocRef.value?.refresh()
+})
 
 /** 操作方向标签映射（红涨绿跌，A股惯例） */
 const actionLabelMap: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '关注' }
@@ -690,12 +841,6 @@ function showAddConditionDialog() {
   gap: 12px;
 }
 
-.page-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin: 0;
-}
-
 .progress-text {
   font-size: 14px;
   color: var(--text-secondary, #909399);
@@ -711,6 +856,11 @@ function showAddConditionDialog() {
   border-radius: 8px;
   padding: 24px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}
+
+/* 悬浮目录跳转的模块锚点，滚动落点与容器顶部保持 16px 留白 */
+[data-toc-key] {
+  scroll-margin-top: 16px;
 }
 
 .wizard-progress {
@@ -809,6 +959,27 @@ function showAddConditionDialog() {
 .review-textarea {
   width: 100%;
 }
+
+/* ===== 预计明天涨跌下拉框 + 今日涨跌提示 ===== */
+.review-prediction-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.review-prediction-label {
+  font-size: 13px;
+  color: var(--text-secondary, #909399);
+  flex-shrink: 0;
+}
+.review-prediction-select {
+  width: 120px;
+}
+/* 今日涨跌颜色：红涨绿跌（A股惯例） */
+.review-today-change { font-size: 12px; }
+.review-today-change.up { color: #f56c6c; }
+.review-today-change.down { color: #67c23a; }
+.review-today-change.flat { color: #909399; }
 
 .wizard-actions {
   display: flex;
@@ -1046,6 +1217,20 @@ function showAddConditionDialog() {
 .prev-note-label {
   color: var(--text-secondary, #909399);
 }
+
+/* ===== 昨日预计（从历史笔记【预计明日】行解析，红涨绿跌配色） ===== */
+.prev-prediction {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.prev-prediction-label {
+  color: var(--text-secondary, #909399);
+  font-weight: 500;
+}
+.prev-prediction-value { font-weight: 600; }
+.prev-prediction-value.up { color: #f56c6c; }
+.prev-prediction-value.down { color: #67c23a; }
+.prev-prediction-value.flat { color: #909399; }
 
 /* ========== 档位卡片：双行显示推荐/实际档位 ========== */
 .grid-tier-metric .metric-value-multi {

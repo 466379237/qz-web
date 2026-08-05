@@ -75,6 +75,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useLayoutStore } from '@/stores/layout'
 import {
   Grid, Upload,
   Calendar, Setting, Fold, Collection, Notebook, MagicStick,
@@ -83,6 +84,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const layoutStore = useLayoutStore()
 const isCollapse = ref(false)
 /* 顶部栏最后更新时间 */
 const lastUpdateTime = ref('')
@@ -96,7 +98,11 @@ const activeMenu = computed(() => {
   if (path.startsWith('/ai')) return '/ai'
   return path
 })
-const pageTitle = computed(() => (route.meta.title as string) || '')
+/**
+ * 顶栏标题：优先展示布局 store 中的动态标题（如个人复盘页跟随股票切换），
+ * 为空时回退到路由静态 meta.title，确保其他页面标题不受影响
+ */
+const pageTitle = computed(() => layoutStore.pageTitle || (route.meta.title as string) || '')
 
 function updateTime() {
   const now = new Date()

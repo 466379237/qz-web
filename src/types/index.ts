@@ -423,6 +423,12 @@ export interface StockPoolItem {
   version?: number
   /** 股票来源（数据字典：stock_source） */
   stockSource?: string
+  /** 渠道商调入价格区间（如 "10.50-12.80"） */
+  channelBuyRange?: string
+  /** 渠道商建议止损区间（如 "9.50-10.00"） */
+  channelStopLossRange?: string
+  /** 渠道商建议仓位（如 "30%"） */
+  channelPosition?: string
   /** 网格交易策略值（数据字典：grid_trading） */
   gridTrading?: string
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
@@ -460,6 +466,12 @@ export interface StockPoolDto {
   note?: string
   /** 股票来源（数据字典：stock_source） */
   stockSource?: string
+  /** 渠道商调入价格区间（如 "10.50-12.80"） */
+  channelBuyRange?: string
+  /** 渠道商建议止损区间（如 "9.50-10.00"） */
+  channelStopLossRange?: string
+  /** 渠道商建议仓位（如 "30%"） */
+  channelPosition?: string
   /** 网格交易策略值（数据字典：grid_trading） */
   gridTrading?: string
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */

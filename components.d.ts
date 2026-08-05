@@ -72,6 +72,7 @@ declare module 'vue' {
     ElUpload: typeof import('element-plus/es')['ElUpload']
     EventDialog: typeof import('./src/components/EventDialog.vue')['default']
     EventFormDialog: typeof import('./src/components/EventFormDialog.vue')['default']
+    FloatingToc: typeof import('./src/components/reviews/FloatingToc.vue')['default']
     HoldingTrendCharts: typeof import('./src/components/stock/HoldingTrendCharts.vue')['default']
     ListPage: typeof import('./src/components/base/ListPage.vue')['default']
     PlanFormDialog: typeof import('./src/components/PlanFormDialog.vue')['default']

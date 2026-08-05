@@ -7,7 +7,15 @@
   <!-- K线图（股价趋势，东方财富日K OHLC，红涨绿跌） -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('stockPriceChart')">
-      <span class="collapse-card__title">K线图（股价趋势）</span>
+      <div class="collapse-card__title-group">
+        <span class="collapse-card__title">K线图（股价趋势）</span>
+        <!-- 渠道商参考信息：调入区间 / 止损区间 / 仓位（有值才展示，渠道商来源股票由策略配置录入） -->
+        <div v-if="channelInfoTags.length" class="channel-info" @click.stop>
+          <el-tag v-for="tag in channelInfoTags" :key="tag.label" size="small" :type="tag.type" effect="plain">
+            {{ tag.label }} {{ tag.text }}
+          </el-tag>
+        </div>
+      </div>
       <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.stockPriceChart }">
         <ArrowDown />
       </el-icon>
@@ -94,6 +102,21 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  /** 渠道商调入价格区间（如 "10.50-12.80"，渠道商来源股票由策略配置录入） */
+  channelBuyRange: {
+    type: String,
+    default: '',
+  },
+  /** 渠道商建议止损区间（如 "9.50-10.00"） */
+  channelStopLossRange: {
+    type: String,
+    default: '',
+  },
+  /** 渠道商建议仓位（如 "30%"） */
+  channelPosition: {
+    type: String,
+    default: '',
+  },
 })
 
 /** 各折叠卡片展开/收起状态 */
@@ -106,6 +129,18 @@ const sectionCollapseMap = reactive({
 function toggleSection(key) {
   sectionCollapseMap[key] = !sectionCollapseMap[key]
 }
+
+/**
+ * 渠道商参考信息标签（任一值非空即展示）
+ * 标签配色：调入=红(danger，买入语义) / 止损=橙(warning) / 仓位=蓝(info)
+ */
+const channelInfoTags = computed(() => {
+  const tags = []
+  if (props.channelBuyRange) tags.push({ label: '调入', text: props.channelBuyRange, type: 'danger' })
+  if (props.channelStopLossRange) tags.push({ label: '止损', text: props.channelStopLossRange, type: 'warning' })
+  if (props.channelPosition) tags.push({ label: '仓位', text: props.channelPosition, type: 'info' })
+  return tags
+})
 
 /** 使用共享 composable 计算图表 option（用 toRef 保持响应式） */
 const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
@@ -146,6 +181,20 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 .collapse-card__title {
   font-size: 14px;
   font-weight: 600;
+}
+
+/* 标题 + 渠道商标签组（左对齐组合） */
+.collapse-card__title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 渠道商参考信息标签组（调入/止损/仓位） */
+.channel-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .collapse-card__arrow {

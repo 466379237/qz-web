@@ -49,6 +49,8 @@ export interface FieldConfig {
   multiple?: boolean
   /** 跨列数（默认 1） */
   span?: number
+  /** 字段是否显示（默认 true，false 时不渲染，天然不参与校验） */
+  visible?: boolean
 }
 
 /** 表格列配置 */

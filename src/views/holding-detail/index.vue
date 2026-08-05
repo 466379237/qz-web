@@ -158,6 +158,9 @@
               :withdrawal-price="stockPoolData?.withdrawalPrice"
               :is-profit="stockPoolData?.isProfit"
               :chart-display-days="chartDisplayDays"
+              :channel-buy-range="stockPoolData?.channelBuyRange"
+              :channel-stop-loss-range="stockPoolData?.channelStopLossRange"
+              :channel-position="stockPoolData?.channelPosition"
             />
           </div>
         </div>

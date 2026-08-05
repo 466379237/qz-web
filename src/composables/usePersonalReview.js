@@ -2,14 +2,16 @@
  * usePersonalReview 个人复盘页面 Composable
  * 提取 PersonalReview.vue 中的所有业务逻辑，包括状态管理、计算属性、方法等
  */
-import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useHoldingStore } from '@/stores/holding'
+import { useLayoutStore } from '@/stores/layout'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getReviewDetail, saveHoldingReview, batchCompleteHoldings, getPreviousHoldingReviewList } from '@/api/review'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
+import { isChannelStockSource } from '@/constants/strategyConfig'
 import { useStockIndicator } from '@/composables/useStockIndicator'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
@@ -24,10 +26,23 @@ const REVIEW_NOTE_TEMPLATE = `【今天复盘】
 
 【明天计划】`
 
+/** 预计明日涨跌标签（以文字形式写入复盘笔记，供次日解析展示） */
+const EXPECT_TAG = '【预计明日】'
+/** 预计明日涨跌选项（与下拉框、解析值一致） */
+const EXPECT_OPTIONS = ['上涨', '下跌', '横盘']
+
+/** 股票方案标签（以文字形式写入复盘笔记，供次日解析展示） */
+const STOCK_PLAN_TAG = '【股票方案】'
+/** 盈利模式股票方案字典 key */
+const STOCK_PLAN_PROFIT_DICT = 'stock_plan_profit'
+/** 亏本模式股票方案字典 key */
+const STOCK_PLAN_LOSS_DICT = 'stock_plan_loss'
+
 export function usePersonalReview() {
   const route = useRoute()
   const router = useRouter()
   const holdingStore = useHoldingStore()
+  const layoutStore = useLayoutStore()
 
   /* ========== 状态 ========== */
 
@@ -37,6 +52,10 @@ export function usePersonalReview() {
   const holdings = ref([])
   const currentIndex = ref(0)
   const notesMap = ref({})
+  /** 预计明日涨跌预测值（按 holding.id 记录，保存时以文字形式追加进复盘笔记） */
+  const predictionMap = ref({})
+  /** 股票方案值（按 holding.id 记录，保存时以文字形式追加进复盘笔记） */
+  const stockPlanMap = ref({})
 
   /** 上一条复盘记录（该股票的历史复盘记录） */
   const previousRecord = ref(null)
@@ -58,6 +77,7 @@ export function usePersonalReview() {
     assessment: true,
     strategyConfig: true,
     indicator: true,  // 股票指标卡片默认展开
+    channelRef: true,  // 渠道商参考卡片默认展开（仅渠道商来源渲染）
     reviewNotes: true,
     planReview: true,  // 关联计划卡片默认展开
   })
@@ -67,13 +87,26 @@ export function usePersonalReview() {
 
   /**
    * 策略配置表单校验规则
-   * 股票来源为保存必填项，点击「下一只」/「完成个人复盘」时触发校验
+   * 股票来源为保存必填项
+   * 渠道商 3 字段（调入区间/止损区间/仓位）抽离为独立「渠道商参考」卡片，
+   * 必填校验由 channelRules 提供，仅在股票来源为渠道商时校验（见 validateBeforeSave）
+   * 点击「下一只」/「完成个人复盘」时触发校验
    */
   const strategyRules = {
     stockSource: [
       { required: true, message: '请选择股票来源', trigger: 'change' }
     ],
   }
+
+  /** 渠道商参考表单校验规则（调入区间/止损区间/仓位，渠道商来源时必填） */
+  const channelRules = {
+    channelBuyRange: [{ required: true, message: '请填写调入区间', trigger: 'blur' }],
+    channelStopLossRange: [{ required: true, message: '请填写止损区间', trigger: 'blur' }],
+    channelPosition: [{ required: true, message: '请填写仓位', trigger: 'blur' }],
+  }
+
+  /** 渠道商参考 BaseForm 组件 ref（独立卡片，仅渠道商来源渲染） */
+  const channelFormRef = ref()
 
   /** 股票指标表单校验规则（DK状态、BOLL为保存必填项） */
   const indicatorRules = {
@@ -108,7 +141,7 @@ export function usePersonalReview() {
   const reviewPlanSubmitting = ref(false)
 
   /** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
-  const { form: strategyForm, fields: strategyFields, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
+  const { form: strategyForm, fields: strategyFields, channelFields, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
   setupWatchers()
 
   /** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
@@ -135,6 +168,24 @@ export function usePersonalReview() {
     return holdings.value[currentIndex.value] || null
   })
 
+  /**
+   * 顶栏动态标题：完整标题 + 当前股票
+   * 随「上一只/下一只」切换实时变化，写入 layout store 驱动 AppLayout 顶栏
+   * 加载中/无复盘时回退为「个人复盘」
+   */
+  const dynamicPageTitle = computed(() => {
+    const reviewTitle = review.value?.title ? ` - ${review.value.title}` : ''
+    const h = currentHolding.value
+    const stockPart = h?.stockCode ? ` - ${h.stockName || ''} (${h.stockCode})` : ''
+    return `个人复盘${reviewTitle}${stockPart}`
+  })
+
+  // 标题变化时同步到 layout store（AppLayout 的 pageTitle 响应式读取该值）
+  watch(dynamicPageTitle, (val) => { layoutStore.setPageTitle(val) }, { immediate: true })
+
+  // 离开个人复盘页时清空动态标题，回退到路由静态 meta.title，避免影响其他页面
+  onUnmounted(() => { layoutStore.setPageTitle('') })
+
   /** AI 复盘结果（JSON 对象；创建时后端同步执行大模型 AI 复盘，失败时为 null） */
   const aiReviewResult = computed(() => review.value?.aiReviewResult || null)
 
@@ -146,6 +197,32 @@ export function usePersonalReview() {
     set: (val) => {
       if (currentHolding.value?.id) {
         notesMap.value[currentHolding.value.id] = val
+      }
+    }
+  })
+
+  /** 当前股票的预计明日涨跌预测值（与下拉框双向绑定） */
+  const currentPrediction = computed({
+    get: () => {
+      if (!currentHolding.value?.id) return ''
+      return predictionMap.value[currentHolding.value.id] || ''
+    },
+    set: (val) => {
+      if (currentHolding.value?.id) {
+        predictionMap.value[currentHolding.value.id] = val
+      }
+    }
+  })
+
+  /** 当前股票的股票方案（与下拉框双向绑定） */
+  const currentStockPlan = computed({
+    get: () => {
+      if (!currentHolding.value?.id) return ''
+      return stockPlanMap.value[currentHolding.value.id] || ''
+    },
+    set: (val) => {
+      if (currentHolding.value?.id) {
+        stockPlanMap.value[currentHolding.value.id] = val || ''
       }
     }
   })
@@ -205,6 +282,17 @@ export function usePersonalReview() {
   const currentRiskStatus = computed(() => {
     if (!currentHolding.value?.stockCode) return null
     return stockPoolDataMap.value[currentHolding.value.stockCode] || null
+  })
+
+  /**
+   * 股票方案字典 key：按计算模型（isProfit）区分
+   * 盈利模式 → stock_plan_profit（固利/创高）
+   * 亏本模式 → stock_plan_loss（静待/做T/即将放弃）
+   */
+  const stockPlanDictKey = computed(() => {
+    return currentRiskStatus.value?.isProfit === true
+      ? STOCK_PLAN_PROFIT_DICT
+      : STOCK_PLAN_LOSS_DICT
   })
 
   /**
@@ -369,6 +457,67 @@ export function usePersonalReview() {
     return `锁定 ${Number(data.amountLock).toFixed(2)} 元`
   })
 
+  /* ========== 今日涨跌 + 预计明日涨跌解析 ========== */
+
+  /**
+   * 今日涨跌文案（红涨绿跌）：基于快照历史最新两日收盘价对比
+   * 快照按日期降序，跳过同日多条记录，取最近两个不同日期的快照作对比
+   * 无历史或价格无效时返回空串（不注入、不展示）
+   */
+  const todayChangeText = computed(() => {
+    const snaps = holdingStore.snapshotHistory || []
+    if (snaps.length < 2) return ''
+    const cur = snaps[0]
+    let prev = null
+    for (let i = 1; i < snaps.length; i++) {
+      if (snaps[i].snapshotDate !== cur.snapshotDate) {
+        prev = snaps[i]
+        break
+      }
+    }
+    if (!prev) return ''
+    const curPrice = Number(cur.latestPrice)
+    const prevPrice = Number(prev.latestPrice)
+    if (!curPrice || !prevPrice) return ''
+    const ratio = ((curPrice - prevPrice) / prevPrice) * 100
+    const direction = ratio >= 0 ? '上涨' : '下跌'
+    return `${direction} ${ratio >= 0 ? '+' : ''}${ratio.toFixed(2)}%`
+  })
+
+  /** 从笔记文本中解析【预计明日】预测值（无则返回 ''） */
+  function parsePrediction(note = '') {
+    const m = String(note).match(new RegExp(`${EXPECT_TAG}([^\n【】]+)`))
+    return m ? m[1].trim() : ''
+  }
+
+  /** 去除笔记中的【预计明日】行（含行尾换行），返回剩余内容 */
+  function stripPredictionLine(note = '') {
+    return String(note).replace(new RegExp(`${EXPECT_TAG}[^\n]*\n?`), '').trim()
+  }
+
+  /** 从笔记文本中解析【股票方案】值（无则返回 ''） */
+  function parseStockPlan(note = '') {
+    const m = String(note).match(new RegExp(`${STOCK_PLAN_TAG}([^\n【】]+)`))
+    return m ? m[1].trim() : ''
+  }
+
+  /** 去除笔记中的【股票方案】行（含行尾换行），返回剩余内容 */
+  function stripStockPlanLine(note = '') {
+    return String(note).replace(new RegExp(`${STOCK_PLAN_TAG}[^\n]*\n?`), '').trim()
+  }
+
+  /** 去除笔记中的结构化标签行（预计明日 + 股票方案），返回纯笔记内容 */
+  function stripStructuredLines(note = '') {
+    return stripStockPlanLine(stripPredictionLine(note))
+  }
+
+  /** 构建含今日涨跌注入的基础模板（用于空笔记填充 + 空提交校验） */
+  function buildBaseTemplate() {
+    return todayChangeText.value
+      ? REVIEW_NOTE_TEMPLATE.replace('【今天复盘】', `【今天复盘】今日：${todayChangeText.value}`)
+      : REVIEW_NOTE_TEMPLATE
+  }
+
   /* ========== 图表逻辑已迁移至 useHoldingTrendCharts.js（HoldingTrendCharts.vue 共享组件） ========== */
 
   /* ========== Watcher ========== */
@@ -387,6 +536,20 @@ export function usePersonalReview() {
       resetForm()
     }
     fetchPreviousRecord()
+  })
+
+  /**
+   * 快照历史加载完成后，若当前股票笔记仍是原始模板（用户尚未编辑），
+   * 在【今天复盘】后注入今日涨跌（如：今日：上涨 +2.35%）
+   * 切换股票时 fetchSnapshotHistory 会更新 snapshotHistory，本 watch 自动对每只股票生效
+   */
+  watch(() => holdingStore.snapshotHistory, () => {
+    const id = currentHolding.value?.id
+    if (!id) return
+    const note = notesMap.value[id]
+    if (note && note.trim() === REVIEW_NOTE_TEMPLATE.trim()) {
+      notesMap.value[id] = buildBaseTemplate()
+    }
   })
 
   /**
@@ -514,6 +677,10 @@ export function usePersonalReview() {
           withdrawalLine: data.withdrawalLine,
           industry: data.industry || '',
           stockSource: data.stockSource || '',
+          // 渠道商信息（调入区间/止损区间/仓位，K线图头部展示用）
+          channelBuyRange: data.channelBuyRange || '',
+          channelStopLossRange: data.channelStopLossRange || '',
+          channelPosition: data.channelPosition || '',
           note: data.note || '',
           remark: data.remark || '',
           currentDrawdown: data.currentDrawdown,
@@ -592,9 +759,14 @@ export function usePersonalReview() {
         holdings.value = rawHoldings
 
         // 初始化笔记：已有笔记直接使用，空笔记自动填入格式模板
+        // 同时解析笔记中已保存的【预计明日】【股票方案】，并在 textarea 中移除对应行（内容与下拉框分离）
         holdings.value.forEach(h => {
           if (h.id) {
-            notesMap.value[h.id] = h.personalNote?.trim() ? h.personalNote : REVIEW_NOTE_TEMPLATE
+            const rawNote = h.personalNote?.trim() || ''
+            predictionMap.value[h.id] = parsePrediction(rawNote)
+            stockPlanMap.value[h.id] = parseStockPlan(rawNote)
+            const contentNote = stripStructuredLines(rawNote)
+            notesMap.value[h.id] = contentNote || REVIEW_NOTE_TEMPLATE
           }
         })
 
@@ -643,7 +815,19 @@ export function usePersonalReview() {
   async function saveCurrentHoldingReview() {
     const holding = currentHolding.value
     if (!holding?.id) return
-    const note = currentNote.value?.trim() || ''
+    let note = currentNote.value?.trim() || ''
+
+    // 保存时把「预计明日涨跌」以文字形式追加进复盘笔记（已存在标签则不重复追加）
+    const pred = predictionMap.value[holding.id] || ''
+    if (pred && !note.includes(EXPECT_TAG)) {
+      note = note ? `${note}\n${EXPECT_TAG}${pred}` : `${EXPECT_TAG}${pred}`
+    }
+
+    // 保存时把「股票方案」以文字形式追加进复盘笔记（已存在标签则不重复追加）
+    const plan = stockPlanMap.value[holding.id] || ''
+    if (plan && !note.includes(STOCK_PLAN_TAG)) {
+      note = note ? `${note}\n${STOCK_PLAN_TAG}${plan}` : `${STOCK_PLAN_TAG}${plan}`
+    }
 
     // 从 stockPoolDataMap 读取当前股票的实时风控指标，固化到 review_holdings
     const code = holding.stockCode
@@ -671,6 +855,7 @@ export function usePersonalReview() {
   /**
    * 保存前必填校验：股票来源（策略配置）、DK状态（股票指标）、复盘笔记
    * - 股票来源、DK状态：分别通过策略配置/股票指标 BaseForm 的 validate 方法触发 rules 校验
+   * - 渠道商参考：股票来源为渠道商时，校验调入区间/止损区间/仓位（独立卡片 BaseForm）
    * - 复盘笔记：手动校验非空，且不能只是模板原文（避免用户未补充内容直接提交）
    * @returns {Promise<boolean>} 校验是否通过
    */
@@ -685,7 +870,17 @@ export function usePersonalReview() {
       }
     }
 
-    // 2. 校验股票指标 BaseForm（DK状态）
+    // 2. 股票来源为渠道商时，校验「渠道商参考」卡片（调入区间/止损区间/仓位）
+    if (isChannelStockSource(strategyForm.stockSource) && channelFormRef?.value) {
+      try {
+        await channelFormRef.value.validate()
+      } catch {
+        ElMessage.error('请完善渠道商参考必填项（调入区间/止损区间/仓位）')
+        return false
+      }
+    }
+
+    // 3. 校验股票指标 BaseForm（DK状态）
     if (indicatorFormRef?.value) {
       try {
         await indicatorFormRef.value.validate()
@@ -695,15 +890,15 @@ export function usePersonalReview() {
       }
     }
 
-    // 3. 手动校验复盘笔记非空
+    // 4. 手动校验复盘笔记非空
     const note = currentNote.value?.trim() || ''
     if (!note) {
       ElMessage.error('请填写复盘笔记')
       return false
     }
 
-    // 4. 额外校验：复盘笔记不能只是模板原文（避免用户未补充内容直接提交）
-    if (note === REVIEW_NOTE_TEMPLATE.trim()) {
+    // 5. 额外校验：复盘笔记不能只是模板原文（含今日涨跌注入后），避免用户未补充内容直接提交
+    if (note === buildBaseTemplate().trim()) {
       ElMessage.error('请在复盘笔记模板基础上补充内容')
       return false
     }
@@ -932,6 +1127,10 @@ export function usePersonalReview() {
             stockStatus: data.stockStatus || undefined,
             industry: data.industry || undefined,
             stockSource: data.stockSource || undefined,
+            // 渠道商信息（调入区间/止损区间/仓位）
+            channelBuyRange: data.channelBuyRange || undefined,
+            channelStopLossRange: data.channelStopLossRange || undefined,
+            channelPosition: data.channelPosition || undefined,
             note: data.note || undefined,
             tradingStrategy: data.tradingStrategy || undefined,
             gridTrading: data.gridTrading || undefined,
@@ -1009,7 +1208,7 @@ export function usePersonalReview() {
 
   return {
     // 状态
-    loading, submitting, review, holdings, currentIndex, notesMap,
+    loading, submitting, review, holdings, currentIndex, notesMap, predictionMap, stockPlanMap,
     previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
     stockPoolDataMap, stockPoolLoading,
     sectionCollapseMap, strategyFormRef,
@@ -1019,12 +1218,16 @@ export function usePersonalReview() {
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     // 策略配置
     strategyForm, strategyFields, strategyRules,
+    // 渠道商参考（独立卡片）
+    channelFields, channelRules, channelFormRef,
     // 股票指标
     indicatorForm, indicatorFields, indicatorRules, indicatorFormRef,
     // Store
     holdingStore,
     // 计算属性
     reviewId, currentReviewDate, currentHolding, aiReviewResult, currentNote, isLast,
+    currentPrediction, todayChangeText, EXPECT_OPTIONS,
+    currentStockPlan, stockPlanDictKey,
     completedCount, uneditedHoldings, allDraft, progress,
     currentStockPlans, pendingReviewPlans, reviewedPlans,
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
@@ -1039,6 +1242,7 @@ export function usePersonalReview() {
     handleSwitchPreviousRecord,
     saveCurrentStrategy, saveCurrentHoldingReview, saveCurrentAssessment,
     validateBeforeSave,
+    parsePrediction, stripPredictionLine, parseStockPlan, stripStockPlanLine, stripStructuredLines,
     handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
