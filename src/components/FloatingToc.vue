@@ -1,13 +1,13 @@
 <!--
- * FloatingToc 悬浮目录组件
- * 用于长页面（如个人复盘）的模块快速导航：右侧固定悬浮展示目录，
- * 点击派发 select 事件（展开/滚动由父组件处理），并随页面滚动高亮当前模块
+ * FloatingToc 悬浮目录（公用组件）
+ * 长页面右侧固定目录：点击滚动到 data-toc-key 锚点，随滚动高亮当前项。
+ * 使用方式：目标区块加 data-toc-key，传入 items 即可；可选 @select 做展开等前置逻辑。
 -->
 <template>
   <div class="floating-toc" :class="{ 'is-collapsed': collapsed }" v-show="items.length > 0">
-    <!-- 目录标题：点击可收起/展开目录列表（避免长时间遮挡右侧内容） -->
+    <!-- 目录标题：点击可收起/展开目录列表 -->
     <div class="floating-toc__title" @click="collapsed = !collapsed">
-      <span>目录</span>
+      <span>{{ title }}</span>
       <el-icon class="floating-toc__arrow" :class="{ 'is-collapsed': collapsed }"><ArrowDown /></el-icon>
     </div>
     <ul v-show="!collapsed" class="floating-toc__list">
@@ -16,7 +16,7 @@
         :key="item.key"
         class="floating-toc__item"
         :class="{ 'is-active': item.key === activeKey }"
-        @click="$emit('select', item.key)"
+        @click="handleSelect(item.key)"
       >
         {{ item.label }}
       </li>
@@ -24,36 +24,54 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 
-/** 目录项：key 对应页面锚点的 data-toc-key 属性，label 为目录显示名 */
-const props = defineProps({
-  items: {
-    type: Array,
-    default: () => [],
-  },
+/** 目录项：key 对应页面锚点 data-toc-key，label 为显示名 */
+export interface FloatingTocItem {
+  key: string
+  label: string
+}
+
+const props = withDefaults(defineProps<{
+  items?: FloatingTocItem[]
+  /** 目录标题 */
+  title?: string
+  /** 滚动容器选择器 */
+  scroller?: string
+  /** 点击后是否自动滚动到锚点 */
+  autoScroll?: boolean
+  /** 滚动前延迟（ms），给折叠展开等动画留时间 */
+  scrollDelay?: number
+}>(), {
+  items: () => [],
+  title: '目录',
+  scroller: '.el-main',
+  autoScroll: true,
+  scrollDelay: 0,
 })
 
-defineEmits(['select'])
+const emit = defineEmits<{
+  select: [key: string]
+}>()
 
-/** 目录收起状态（点击「目录」标题切换；收起后只保留标题条） */
+/** 目录收起状态 */
 const collapsed = ref(false)
 
 /** 当前高亮模块 key */
 const activeKey = ref('')
 
-/** 顶部高亮判定阈值：模块进入视口顶部（含顶栏下方留白）即视为当前模块 */
+/** 顶部高亮判定阈值 */
 const ACTIVE_THRESHOLD = 120
 
 /**
  * 重新计算当前高亮模块
- * 取「最后一个 top <= 阈值」的模块（即首个进入视口顶部区域的模块），无命中时回退首个
+ * 取「最后一个 top <= 阈值」的模块，无命中时回退首个
  */
 function updateActive() {
-  const scroller = document.querySelector('.el-main')
-  if (!scroller) return
+  const scrollEl = document.querySelector(props.scroller)
+  if (!scrollEl) return
   let current = props.items[0]?.key || ''
   for (const item of props.items) {
     const el = document.querySelector(`[data-toc-key="${item.key}"]`)
@@ -64,25 +82,36 @@ function updateActive() {
   activeKey.value = current
 }
 
-/** 主动刷新高亮（供父组件在切换股票、数据加载后调用，卡片高度变化会改变模块位置） */
+/** 点击目录项：派发 select，并按配置自动滚动到锚点 */
+function handleSelect(key: string) {
+  emit('select', key)
+  if (!props.autoScroll) return
+  const delay = props.scrollDelay || 0
+  setTimeout(() => {
+    document.querySelector(`[data-toc-key="${key}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, delay)
+}
+
+/** 主动刷新高亮（布局变化后由父组件调用） */
 function refresh() {
   updateActive()
 }
 
-let scroller = null
+let scrollEl: Element | null = null
 function onScroll() {
   updateActive()
 }
 
 onMounted(() => {
-  scroller = document.querySelector('.el-main')
-  if (scroller) scroller.addEventListener('scroll', onScroll, { passive: true })
+  scrollEl = document.querySelector(props.scroller)
+  if (scrollEl) scrollEl.addEventListener('scroll', onScroll, { passive: true })
   window.addEventListener('resize', onScroll)
   updateActive()
 })
 
 onUnmounted(() => {
-  if (scroller) scroller.removeEventListener('scroll', onScroll)
+  if (scrollEl) scrollEl.removeEventListener('scroll', onScroll)
   window.removeEventListener('resize', onScroll)
 })
 
@@ -90,7 +119,7 @@ defineExpose({ refresh })
 </script>
 
 <style scoped>
-/* 悬浮目录：视口右侧垂直居中固定，不受滚动影响 */
+/* 悬浮目录：视口右侧垂直居中固定 */
 .floating-toc {
   position: fixed;
   right: 24px;
@@ -106,12 +135,10 @@ defineExpose({ refresh })
   transition: width 0.2s;
 }
 
-/* 收起态：只保留标题条，卡片收窄 */
 .floating-toc.is-collapsed {
   width: 60px;
 }
 
-/* 目录标题：可点击切换收起/展开 */
 .floating-toc__title {
   display: flex;
   align-items: center;
@@ -129,7 +156,6 @@ defineExpose({ refresh })
   color: var(--info, #387bff);
 }
 
-/* 收起态标题：文字居中、去掉分隔线 */
 .floating-toc.is-collapsed .floating-toc__title {
   justify-content: center;
   padding: 4px 0;
@@ -137,7 +163,6 @@ defineExpose({ refresh })
   margin-bottom: 0;
 }
 
-/* 箭头：收起时旋转 180°（向下箭头变向上） */
 .floating-toc__arrow {
   font-size: 12px;
   transition: transform 0.2s;
@@ -169,7 +194,6 @@ defineExpose({ refresh })
   background: rgba(56, 123, 255, 0.06);
 }
 
-/* 当前模块高亮：主题色 + 加粗 */
 .floating-toc__item.is-active {
   color: var(--info, #387bff);
   font-weight: 600;
@@ -177,7 +201,6 @@ defineExpose({ refresh })
   border-right: 3px solid var(--info, #387bff);
 }
 
-/* 窄屏隐藏，避免遮挡内容 */
 @media (max-width: 1280px) {
   .floating-toc {
     display: none;

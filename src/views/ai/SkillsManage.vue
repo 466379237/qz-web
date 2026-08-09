@@ -68,7 +68,8 @@
       :is-edit="isEditing"
       edit-title="编辑技能"
       create-title="新增技能"
-      width="520px"
+      width="560px"
+      :columns="1"
       :fields="formFields"
       :model="form"
       :rules="formRules"
@@ -255,7 +256,6 @@ const formFields = computed<FieldConfig[]>(() => [
     label: '技能内容',
     type: 'textarea',
     rows: 12,
-    span: 3,
     placeholder: 'SKILL.md 全文内容，AI 评估时作为数据来源读取（选填）',
   },
   { prop: 'changeNote', label: '变更说明', type: 'input', placeholder: isEditing.value ? '本次修改说明（选填，保存后生成新版本）' : '初始版本说明（选填）' },

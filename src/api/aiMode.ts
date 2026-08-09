@@ -26,9 +26,12 @@ export function deleteAiMode(id: number) {
   return del(`/ai-modes/${id}`)
 }
 
-/** 调试运行：LLM 调用 + 解析 + 落库（多技能大请求 LLM 处理可能超过 30s，前端超时放宽到 75s 与后端 60s 匹配） */
-export function runAiMode(id: number, data: RunAiModeDto) {
-  return post<AiModeRunResult>(`/ai-modes/${id}/run`, data, { timeout: 75000 })
+/** 调试运行：LLM 调用 + 解析 + 落库
+ * single 约 75s；multi_agent（4 并行 + 1 汇总）放宽到 180s
+ */
+export function runAiMode(id: number, data: RunAiModeDto, options?: { multiAgent?: boolean }) {
+  const timeout = options?.multiAgent ? 180000 : 75000
+  return post<AiModeRunResult>(`/ai-modes/${id}/run`, data, { timeout })
 }
 
 /** 查询某模式的历史运行记录（分页） */

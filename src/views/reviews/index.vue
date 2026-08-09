@@ -45,6 +45,14 @@
             <el-tag v-else type="danger" size="small">失败</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="使用 AI 模式" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }">
+            <el-tag v-if="row.usedAiMode?.modeName" size="small" type="info">
+              {{ row.usedAiMode.modeName }}
+            </el-tag>
+            <span v-else class="empty-value">-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="content" label="复盘总结" min-width="250" show-overflow-tooltip />
         <el-table-column prop="createdAt" label="创建时间" width="170">
           <template #default="{ row }">

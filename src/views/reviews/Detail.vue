@@ -63,7 +63,12 @@
         <el-tag v-if="review?.status === 'PERSONAL_REVIEWED'" type="info" size="small">个人复盘已完成，可触发AI复盘获取分析建议</el-tag>
       </div>
       <div class="holding-list">
-        <div v-for="(holding, index) in review.holdings" :key="holding.id" class="holding-item">
+        <div
+          v-for="(holding, index) in review.holdings"
+          :key="holding.id"
+          class="holding-item"
+          :data-toc-key="holding.stockCode"
+        >
           <div class="holding-header">
             <div style="display: flex; align-items: center; gap: 12px;">
               <span class="stock-index">{{ index + 1 }}</span>
@@ -141,16 +146,11 @@
             </div>
           </div>
 
-          <div v-if="holding.aiAnalysis || holding.aiSuggestion" class="ai-section">
-            <div v-if="holding.aiAnalysis" class="ai-analysis">
-              <div class="section-label"><el-icon><DataAnalysis /></el-icon> AI分析</div>
-              <div class="section-content">{{ holding.aiAnalysis }}</div>
-            </div>
-            <div v-if="holding.aiSuggestion" class="ai-suggestion">
-              <div class="section-label"><el-icon><ChatDotRound /></el-icon> AI建议</div>
-              <div class="section-content suggestion">{{ holding.aiSuggestion }}</div>
-            </div>
-          </div>
+          <AiStockAssessmentPanel
+            v-if="getAiAssessment(holding)"
+            title="AI 复盘"
+            :stock="getAiAssessment(holding)!"
+          />
         </div>
       </div>
     </BaseCard>
@@ -158,19 +158,28 @@
     <BaseCard body-padding="20px" v-else-if="!loading">
       <el-empty description="暂无持股明细" />
     </BaseCard>
+
+    <!-- 右侧股票目录：点击跳转到对应持股卡片 -->
+    <FloatingToc
+      v-if="review?.holdings?.length"
+      :items="stockTocItems"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, DataAnalysis, ChatDotRound, EditPen, MagicStick, Refresh } from '@element-plus/icons-vue'
+import { ArrowLeft, EditPen, MagicStick, Refresh } from '@element-plus/icons-vue'
 import { BaseCard } from '@/components/base'
+import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
+import FloatingToc from '@/components/FloatingToc.vue'
 import { getReviewDetail, deleteReview, completeReview, updateHoldingNote } from '@/api/review'
 import { getStockPoolByCode } from '@/api/stockPool'
 import type { ReviewRecord, ReviewHolding } from '@/types'
 import { formatDateTime } from '@/utils/format'
+import { mapToStockAiAssessment, type StockAiAssessmentStock } from '@/types/stockAi'
 
 const route = useRoute()
 const router = useRouter()
@@ -178,8 +187,25 @@ const loading = ref(false)
 const aiLoading = ref(false)
 const review = ref<ReviewRecord | null>(null)
 
+/** 股票目录项：key 为 stockCode，对应 holding-item 的 data-toc-key */
+const stockTocItems = computed(() =>
+  (review.value?.holdings || []).map((h) => ({
+    key: h.stockCode,
+    label: h.stockName,
+  }))
+)
+
 /** 股池数据映射：stockCode -> 股池数据（用于显示使用档位、警戒价格、撤离价格等实时字段） */
 const stockPoolDataMap = ref<Record<string, any>>({})
+
+/** 从 aiReviewResult.stocks 合并为统一 AI 评估结构 */
+function getAiAssessment(holding: ReviewHolding): StockAiAssessmentStock | null {
+  const stocks = review.value?.aiReviewResult?.stocks
+  const matched = Array.isArray(stocks)
+    ? stocks.find((s: any) => String(s.code) === String(holding.stockCode))
+    : null
+  return mapToStockAiAssessment(matched, holding)
+}
 
 /** 获取股池字段值 */
 function getPoolField(stockCode: string, field: string) {
@@ -303,6 +329,11 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* 目录锚点滚动时预留顶部间距，避免贴顶 */
+[data-toc-key] {
+  scroll-margin-top: 16px;
+}
+
 .section-title {
   display: flex;
   align-items: center;
@@ -451,6 +482,14 @@ onMounted(() => {
   border-radius: var(--radius);
   padding: 12px;
   margin-bottom: 0;
+}
+
+.ai-role-block {
+  margin-bottom: 10px;
+}
+
+.ai-role-block .section-label {
+  margin-bottom: 4px;
 }
 
 .ai-analysis,

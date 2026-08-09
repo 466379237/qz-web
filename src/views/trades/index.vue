@@ -49,7 +49,7 @@
           <el-table-column prop="stockCode" label="代码" width="90" />
           <el-table-column prop="stockName" label="名称" width="100" />
           <el-table-column prop="quantity" label="数量" width="80" align="right" />
-          <el-table-column prop="costPrice" label="成本价" width="100" align="right">
+          <el-table-column prop="costPrice" label="成本价(含持有)" width="120" align="right">
             <template #default="{ row }">¥{{ Number(row.costPrice).toFixed(3) }}</template>
           </el-table-column>
           <el-table-column prop="latestPrice" label="最新价" width="100" align="right">
@@ -57,6 +57,12 @@
           </el-table-column>
           <el-table-column prop="marketValue" label="市值" width="110" align="right">
             <template #default="{ row }">¥{{ Number(row.marketValue).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column prop="dailyHoldingCost" label="当天持有成本" width="120" align="right">
+            <template #default="{ row }">¥{{ Number(row.dailyHoldingCost || 0).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column prop="roundHoldingCost" label="本轮累计持有" width="120" align="right">
+            <template #default="{ row }">¥{{ Number(row.roundHoldingCost || 0).toFixed(2) }}</template>
           </el-table-column>
           <el-table-column prop="unrealizedPnl" label="盈亏" width="130" align="right">
             <template #default="{ row }">

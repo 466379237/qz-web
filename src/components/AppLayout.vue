@@ -1,43 +1,56 @@
 <template>
   <el-container style="min-height: 100vh; height: 100vh;">
-    <!-- 侧边栏 -->
-    <el-aside :width="isCollapse ? '64px' : '200px'" style="background: var(--sidebar); transition: width 0.3s; overflow: hidden;">
-      <div class="sidebar-logo" @click="router.push('/dashboard')" style="cursor: pointer;">
+    <!-- 侧边栏：Logo 固定，菜单区域可纵向滚动 -->
+    <el-aside :width="isCollapse ? '64px' : '200px'" class="app-aside">
+      <div class="sidebar-logo" @click="router.push('/dashboard')">
         <svg viewBox="0 0 24 24" width="20" height="20" style="stroke: var(--info); fill: none;">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
         </svg>
-        <span v-show="!isCollapse" style="font-size: 15px; color: white; font-weight: 500; margin-left: 8px;">股票短信管理</span>
+        <span v-show="!isCollapse" class="sidebar-logo__text">股票短信管理</span>
       </div>
-      <el-menu
-        :default-active="activeMenu"
-        :collapse="isCollapse"
-        background-color="var(--sidebar)"
-        text-color="var(--sidebar-text)"
-        active-text-color="#fff"
-        router
-        style="border-right: none;"
-      >
-        <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
-        <el-menu-item index="/trades"><el-icon><Upload /></el-icon><span>上传记录</span></el-menu-item>
-        <el-menu-item index="/stock-pool"><el-icon><Collection /></el-icon><span>股池管理</span></el-menu-item>
-        <!-- 核心功能与管理功能之间的分隔线 -->
-        <el-menu-item index="" disabled style="height: 1px; padding: 0; background: var(--sidebar-divider); cursor: default; opacity: 1;" />
-        <el-menu-item index="/plans"><el-icon><Calendar /></el-icon><span>计划管理</span></el-menu-item>
-        <el-sub-menu index="/settings">
-          <template #title><el-icon><Setting /></el-icon><span>系统设置</span></template>
-          <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
-          <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
-        </el-sub-menu>
-        <el-sub-menu index="/ai">
-          <template #title><el-icon><MagicStick /></el-icon><span>AI 管理</span></template>
-          <el-menu-item index="/ai/settings"><span>AI 设置</span></el-menu-item>
-          <el-menu-item index="/ai/skills"><span>skills 管理</span></el-menu-item>
-          <el-menu-item index="/ai/modes"><span>AI 模式</span></el-menu-item>
-        </el-sub-menu>
-        <!-- 功能与复盘管理之间的分隔线 -->
-        <el-menu-item index="" disabled style="height: 1px; padding: 0; background: var(--sidebar-divider); cursor: default; opacity: 1;" />
-        <el-menu-item index="/reviews"><el-icon><Notebook /></el-icon><span>复盘管理</span></el-menu-item>
-      </el-menu>
+      <div class="sidebar-menu-scroll">
+        <el-menu
+          :default-active="activeMenu"
+          :collapse="isCollapse"
+          background-color="var(--sidebar)"
+          text-color="var(--sidebar-text)"
+          active-text-color="#fff"
+          router
+          class="sidebar-menu"
+        >
+          <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
+          <el-sub-menu index="/records">
+            <template #title><el-icon><Document /></el-icon><span>记录管理</span></template>
+            <el-menu-item index="/trades"><span>上传记录</span></el-menu-item>
+            <el-menu-item index="/records/operations"><span>操作记录</span></el-menu-item>
+          </el-sub-menu>
+          <el-menu-item index="/stock-pool"><el-icon><Collection /></el-icon><span>股池管理</span></el-menu-item>
+          <!-- 核心功能与管理功能之间的分隔线 -->
+          <el-menu-item index="" disabled class="sidebar-divider-item" />
+          <el-menu-item index="/plans"><el-icon><Calendar /></el-icon><span>计划管理</span></el-menu-item>
+          <el-sub-menu index="/investment">
+            <template #title><el-icon><TrendCharts /></el-icon><span>投资意向</span></template>
+            <el-menu-item index="/investment/hotspots"><span>热点风向</span></el-menu-item>
+            <el-menu-item index="/investment/events"><span>关注事件</span></el-menu-item>
+            <el-menu-item index="/investment/stocks"><span>关注股票</span></el-menu-item>
+          </el-sub-menu>
+          <el-sub-menu index="/settings">
+            <template #title><el-icon><Setting /></el-icon><span>系统设置</span></template>
+            <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
+            <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
+            <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/users"><span>用户管理</span></el-menu-item>
+          </el-sub-menu>
+          <el-sub-menu index="/ai">
+            <template #title><el-icon><MagicStick /></el-icon><span>AI 管理</span></template>
+            <el-menu-item index="/ai/settings"><span>AI 设置</span></el-menu-item>
+            <el-menu-item index="/ai/skills"><span>skills 管理</span></el-menu-item>
+            <el-menu-item index="/ai/modes"><span>AI 模式</span></el-menu-item>
+          </el-sub-menu>
+          <!-- 功能与复盘管理之间的分隔线 -->
+          <el-menu-item index="" disabled class="sidebar-divider-item" />
+          <el-menu-item index="/reviews"><el-icon><Notebook /></el-icon><span>复盘管理</span></el-menu-item>
+        </el-menu>
+      </div>
     </el-aside>
 
     <el-container style="flex: 1; overflow: hidden;">
@@ -49,13 +62,14 @@
         </div>
         <div style="display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--text-secondary);">
           <span style="font-size: 12px;">最后更新: {{ lastUpdateTime }}</span>
-          <span v-if="authStore.user">{{ authStore.user.displayName }}</span>
+          <span v-if="authStore.user">{{ authStore.user.username }}</span>
           <el-dropdown>
             <span style="cursor: pointer; display: flex; align-items: center; gap: 4px;">
-              <el-avatar :size="32" style="background: var(--info);">{{ authStore.user?.displayName?.charAt(0) || '管' }}</el-avatar>
+              <el-avatar :size="32" style="background: var(--info);">{{ authStore.user?.username?.charAt(0) || '管' }}</el-avatar>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item @click="passwordDialogVisible = true">修改密码</el-dropdown-item>
                 <el-dropdown-item @click="handleLogout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -68,17 +82,37 @@
         <router-view />
       </el-main>
     </el-container>
+
+    <!-- 修改自己的密码 -->
+    <el-dialog v-model="passwordDialogVisible" title="修改密码" width="420px" destroy-on-close @closed="resetPasswordForm">
+      <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-width="90px">
+        <el-form-item label="原密码" prop="oldPassword">
+          <el-input v-model="passwordForm.oldPassword" type="password" show-password autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="新密码" prop="newPassword">
+          <el-input v-model="passwordForm.newPassword" type="password" show-password autocomplete="off" />
+        </el-form-item>
+        <el-form-item label="确认密码" prop="confirmPassword">
+          <el-input v-model="passwordForm.confirmPassword" type="password" show-password autocomplete="off" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="passwordDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="passwordSubmitting" @click="handleChangePassword">确定</el-button>
+      </template>
+    </el-dialog>
   </el-container>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useLayoutStore } from '@/stores/layout'
 import {
-  Grid, Upload,
-  Calendar, Setting, Fold, Collection, Notebook, MagicStick,
+  Grid, Document,
+  Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts,
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -89,13 +123,71 @@ const isCollapse = ref(false)
 /* 顶部栏最后更新时间 */
 const lastUpdateTime = ref('')
 
+const passwordDialogVisible = ref(false)
+const passwordSubmitting = ref(false)
+const passwordFormRef = ref<FormInstance>()
+const passwordForm = reactive({
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+})
+const passwordRules: FormRules = {
+  oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 6, message: '密码长度不能少于 6 位', trigger: 'blur' },
+  ],
+  confirmPassword: [
+    { required: true, message: '请再次输入新密码', trigger: 'blur' },
+    {
+      validator: (_rule, value, callback) => {
+        if (value !== passwordForm.newPassword) {
+          callback(new Error('两次输入的密码不一致'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'blur',
+    },
+  ],
+}
+
+function resetPasswordForm() {
+  passwordForm.oldPassword = ''
+  passwordForm.newPassword = ''
+  passwordForm.confirmPassword = ''
+  passwordFormRef.value?.clearValidate()
+}
+
+async function handleChangePassword() {
+  if (!passwordFormRef.value) return
+  await passwordFormRef.value.validate(async (valid) => {
+    if (!valid) return
+    passwordSubmitting.value = true
+    try {
+      await authStore.changePassword({
+        oldPassword: passwordForm.oldPassword,
+        newPassword: passwordForm.newPassword,
+      })
+      ElMessage.success('密码修改成功')
+      passwordDialogVisible.value = false
+    } catch {
+      /* 错误已由 request 拦截器提示 */
+    } finally {
+      passwordSubmitting.value = false
+    }
+  })
+}
+
 const activeMenu = computed(() => {
   const path = route.path
-  // 子菜单路径也能匹配到父级
-  if (path.startsWith('/settings')) return '/settings'
+  // 设置/记录/复盘/股池/AI 子路径：用完整路径高亮对应菜单项
+  if (path.startsWith('/settings')) return path
+  if (path.startsWith('/records')) return path
+  if (path.startsWith('/investment')) return path
   if (path.startsWith('/reviews')) return '/reviews'
   if (path.startsWith('/stock-pool')) return '/stock-pool'
-  if (path.startsWith('/ai')) return '/ai'
+  if (path.startsWith('/ai')) return path
   return path
 })
 /**
@@ -125,12 +217,59 @@ async function handleLogout() {
 </script>
 
 <style scoped>
+.app-aside {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--sidebar);
+  transition: width 0.3s;
+  overflow: hidden;
+}
+
 .sidebar-logo {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 18px 16px;
   border-bottom: 1px solid var(--sidebar-divider);
+  cursor: pointer;
 }
+
+.sidebar-logo__text {
+  font-size: 15px;
+  color: white;
+  font-weight: 500;
+  margin-left: 8px;
+}
+
+/* 菜单超出视口时可纵向滚动；滚动条隐藏但仍可滚动 */
+.sidebar-menu-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE / Edge Legacy */
+}
+
+.sidebar-menu-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none; /* Chrome / Safari / Edge */
+}
+
+.sidebar-menu {
+  border-right: none;
+}
+
+.sidebar-divider-item {
+  height: 1px !important;
+  padding: 0 !important;
+  background: var(--sidebar-divider) !important;
+  cursor: default !important;
+  opacity: 1 !important;
+}
+
 .el-menu-item.is-active {
   background: rgba(56, 123, 255, 0.15) !important;
   border-right: 3px solid var(--info);

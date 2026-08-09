@@ -602,6 +602,7 @@ const columns: ColumnConfig[] = [
   { prop: 'stockName', label: '证券名称', width: 100 },
   { prop: 'holdingQuantity', label: '数量', width: 70, align: 'right' },
   { prop: 'avgCostPrice', label: '成本价', width: 90, align: 'right', formatter: (row) => formatMoney(row.avgCostPrice) },
+  { prop: 'roundHoldingCost', label: '本轮持有成本', width: 110, align: 'right', formatter: (row) => formatMoney(row.roundHoldingCost || 0) },
   { prop: 'latestPrice', label: '现价', width: 90, align: 'right', formatter: (row) => formatMoney(row.latestPrice) },
   { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
   { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },

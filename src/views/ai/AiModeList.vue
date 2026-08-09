@@ -29,6 +29,12 @@
         show-actions
         :action-width="180"
       >
+        <!-- 模式名称列：多 Agent 标签 -->
+        <template #col-modeName="{ row }">
+          <span>{{ row.modeName }}</span>
+          <el-tag v-if="row.runMode === 'multi_agent'" size="small" type="warning" style="margin-left: 6px;">多Agent</el-tag>
+        </template>
+
         <!-- 绑定技能列 -->
         <template #col-skills="{ row }">
           <el-tag

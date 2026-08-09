@@ -11,8 +11,11 @@
     <!-- 额外内容（如统计栏、预警栏） -->
     <slot name="extra" />
 
-    <!-- 表格区域 -->
-    <BaseCard>
+    <!-- 表格区域：可选标题 + 右上角 toolbar -->
+    <BaseCard :title="title">
+      <template v-if="$slots.toolbar" #header>
+        <slot name="toolbar" />
+      </template>
       <slot name="table" />
     </BaseCard>
 
@@ -23,4 +26,13 @@
 
 <script setup lang="ts">
 import BaseCard from './BaseCard.vue'
+
+/**
+ * @prop title - 卡片标题；与 toolbar 搭配时显示在左上角
+ */
+withDefaults(defineProps<{
+  title?: string
+}>(), {
+  title: undefined,
+})
 </script>

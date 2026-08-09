@@ -1,0 +1,91 @@
+# QZ 股票短信智能分析系统 — 管理系统前端
+
+> Vue 3 + TypeScript + Vite + Element Plus + Pinia
+
+本前端是 **上传持仓 + 股池管理 + 周计划 + 复盘** 的 Web 管理端。  
+**不是**交易下单 / 成交录入系统；券商侧交易结束后，在本系统粘贴持仓文本并复盘。
+
+---
+
+## 快速开始
+
+```bash
+npm install
+npm run dev
+```
+
+- 开发端口：**3001**（Vite；避免与后端 3000 冲突）
+- `/api` 通过 Vite proxy 转发到后端 `http://localhost:3000`，无跨域问题
+- 需先启动后端与 MySQL；完整联调见 `.cursor/skills/qz-planner/SKILL.md`
+
+访问：`http://localhost:3001`
+
+## 技术栈
+
+| 技术 | 用途 |
+|------|------|
+| Vue 3.4+ | Composition API + `<script setup>` |
+| Vite 5+ | 构建与 HMR |
+| TypeScript | 类型安全 |
+| Element Plus | UI 组件 |
+| Pinia | 状态管理 |
+| Vue Router | 路由 |
+| ECharts | 图表 |
+| Tailwind CSS | 样式辅助 |
+
+## 文档
+
+- 领域上下文：[`../.cursor/skills/qz-planner/domain-context.md`](../.cursor/skills/qz-planner/domain-context.md)
+- 轮次对齐计划：[`../.trae/documents/股票轮与上传复盘对齐开发计划.md`](../.trae/documents/股票轮与上传复盘对齐开发计划.md)
+- 后端 README / API：[`../qz-backend/README.md`](../qz-backend/README.md)
+
+---
+
+## 业务逻辑（前端视角）
+
+| 项 | 说明 |
+|----|------|
+| 数据入口 | 持仓看板「上传持有股票」→ 粘贴 data.md / CSV → `POST /api/v1/holdings/upload-snapshot` |
+| 上传记录 | 侧栏「上传记录」路由为 `/trades`，实为 **快照批次** 管理，不是交易流水 |
+| 主闭环 | 上传持有 → 股池/看板更新 → 上传记录按 `batchId` 发起复盘 → 个人复盘 / 完成 |
+| 周计划 BUY/SELL/WATCH | 仅为 **计划意图**，不是成交 |
+
+### 唯一「股票轮」
+
+与后端一致：只有一个「轮」，由上传驱动（入池开轮 → 持续上传同轮 → 未包含关轮 → 再出现下一轮）。
+
+UI 上可能出现「本轮次数」「轮回」等文案；目标为同源权威轮号。若不一致，见对齐计划（实现债）。
+
+---
+
+## 关键页面与路由
+
+| 路由 | 视图 | 职责 |
+|------|------|------|
+| `/dashboard` | `views/dashboard/` | 持仓看板；上传持有入口 |
+| `/trades` | `views/trades/` | **上传记录**（批次列表 / 复盘入口） |
+| `/holding-detail` | `views/holding-detail/` | 单股持仓详情 |
+| `/stock-pool` | `views/stock-pool/` | 股池管理与详情 |
+| `/plans` | `views/plans/` | 周计划 / 日历 |
+| `/reviews` | `views/reviews/` | 复盘列表 / 个人复盘 / 详情 |
+| `/settings/*` | `views/settings/` | 配置、字典、用户等 |
+| `/ai/*` | `views/ai/` | AI 技能与模式 |
+| `/login` | `views/login/` | 登录 |
+
+> 当前无独立「交易流水录入」「短信/信号」主菜单页面；残留 `api/trade.ts` 等为遗留，勿当主路径增强。
+
+---
+
+## 相关 Skills
+
+路径相对于仓库 `docs/` 根目录。`.trae/skills/` 下有同名副本。
+
+| Skill | 路径 | 何时使用 |
+|-------|------|----------|
+| **qz-planner** | `.cursor/skills/qz-planner/` | 制定开发计划、启动环境；必读 `domain-context.md` |
+| **qz-reference-web** | `.cursor/skills/qz-reference-web/` | 路由 / 页面 / API 模块参考（部分清单可能过时，以代码为准） |
+| **qz-base-components** | `.cursor/skills/qz-base-components/` | BaseForm / BaseTable / ListPage / EditDialog 等 |
+| **qz-dev-workflow** | `.cursor/skills/qz-dev-workflow/` | 四角色协作开发新功能 |
+| **qz-reference-backend** | `.cursor/skills/qz-reference-backend/` | 联调时查后端接口与表（表数以 schema 为准） |
+
+Cursor / Trae 中触发示例：「制定前端开发计划」「用 BaseTable 做列表页」「qz-web 路由有哪些」。

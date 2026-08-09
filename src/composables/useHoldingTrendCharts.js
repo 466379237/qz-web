@@ -8,15 +8,42 @@ import { formatMoney } from '@/utils/format'
 import { getStockKline } from '@/api/stockKline'
 
 /**
+ * 解析价格区间文本（如 "9.50-10.00" / "9.50~10.00" / 单个数字）
+ * @param {string|null|undefined} text
+ * @returns {{ low: number, high: number }|null}
+ */
+export function parsePriceRange(text) {
+  if (text == null || text === '') return null
+  const raw = String(text).trim()
+  if (!raw) return null
+
+  // 区间分隔符：- 或 ~
+  const parts = raw.split(/[-~～]/).map(s => s.trim()).filter(Boolean)
+  if (parts.length === 1) {
+    const n = Number(parts[0])
+    if (!Number.isFinite(n)) return null
+    return { low: n, high: n }
+  }
+  if (parts.length >= 2) {
+    const a = Number(parts[0])
+    const b = Number(parts[1])
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null
+    return { low: Math.min(a, b), high: Math.max(a, b) }
+  }
+  return null
+}
+
+/**
  * @param {Object} params
  * @param {import('vue').Ref<Array>|Array} params.snapshots - 快照历史数组（holding_snapshots 原始数据）
  * @param {import('vue').Ref<string>|string} params.stockCode - 股票代码（K线图数据源，东方财富日K）
  * @param {import('vue').Ref<number|null>|number|null} params.costPrice - 成本价
  * @param {import('vue').Ref<number|null>|number|null} params.quantity - 持仓数量
  * @param {import('vue').Ref<number|null>|number|null} params.warningPrice - 警戒价格
- * @param {import('vue').Ref<number|null>|number|null> params.withdrawalPrice - 撤离价格
+ * @param {import('vue').Ref<number|null>|number|null} params.withdrawalPrice - 撤离价格
  * @param {import('vue').Ref<boolean|null>|boolean|null} params.isProfit - 是否盈利模式
  * @param {import('vue').Ref<number>|number} params.chartDisplayDays - 图表默认显示天数（常用配置统一控制）
+ * @param {import('vue').Ref<string>|string} [params.channelStopLossRange] - 渠道商止损区间（如 "9.50-10.00"）
  * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef }}
  */
 export function useHoldingTrendCharts(params) {
@@ -29,6 +56,7 @@ export function useHoldingTrendCharts(params) {
     withdrawalPrice,
     isProfit,
     chartDisplayDays,
+    channelStopLossRange,
   } = params
 
   /** 统一解包 ref/原始值（兼容 ref 和裸值两种传参方式） */
@@ -166,12 +194,19 @@ export function useHoldingTrendCharts(params) {
           const pnl = snap.unrealizedPnl ?? 0
           const pnlColor = pnl >= 0 ? '#67c23a' : '#f56c6c'
           const price = Number(snap.latestPrice) || 0
-          // 最高盈利信息（只要存在快照即展示，亏损模式下也显示历史最好表现）
+          // 当日成本（摊入后），与持仓卡片一致用 3 位小数
+          const dayCost = Number(snap.costPrice)
+          const dayCostText = Number.isFinite(dayCost)
+            ? `¥${dayCost.toFixed(3)}`
+            : '-'
+          // 最高盈利：与后端一致，仅当历史峰值 > 0 时展示；全亏时不把「最小亏损」标成最高盈利
           let maxProfitLine = ''
-          if (maxPnlSnap) {
+          if (maxPnlSnap && maxPnl > 0) {
             const maxPnlDate = (maxPnlSnap.snapshotDate || '').slice(0, 10)
             const maxPnlColor = '#e6a23c'
             maxProfitLine = `<div>最高盈利：<b style="color:${maxPnlColor}">${formatMoney(maxPnl)}</b></div><div>最高盈利日期：${maxPnlDate}</div>`
+          } else {
+            maxProfitLine = '<div>最高盈利：本轮尚未录得盈利</div>'
           }
 
           if (isLossMode) {
@@ -181,7 +216,7 @@ export function useHoldingTrendCharts(params) {
               `<div>价格：<b style="color:#409eff">¥${price.toFixed(3)}</b></div>`,
               `<div>盈亏：${formatMoney(pnl)}</div>`,
               maxProfitLine,
-              `<div>成本价：${formatMoney(snap.costPrice ?? 0)}</div>`,
+              `<div>当日成本：${dayCostText}</div>`,
               `<div>数量：${snap.quantity ?? 0}股</div>`,
             ].join('')
           }
@@ -192,7 +227,7 @@ export function useHoldingTrendCharts(params) {
             `<div>盈亏：<b style="color:${pnlColor}">${formatMoney(pnl)}</b></div>`,
             maxProfitLine,
             `<div>价格：${formatMoney(snap.latestPrice ?? 0)}</div>`,
-            `<div>成本价：${formatMoney(snap.costPrice ?? 0)}</div>`,
+            `<div>当日成本：${dayCostText}</div>`,
             `<div>数量：${snap.quantity ?? 0}股</div>`,
           ].join('')
         },
@@ -280,18 +315,60 @@ export function useHoldingTrendCharts(params) {
   /**
    * K线图（蜡烛图）option
    * 数据源：东方财富日K OHLC（红涨绿跌，A股惯例）
-   * 参考线显示成本价，dataZoom 默认聚焦最近 chartDisplayDays 根
+   * 参考线：成本价 + 警戒价 + 撤离价 + 渠道商止损（有值才画）
+   * dataZoom 默认聚焦最近 chartDisplayDays 根
    */
   const klineOption = computed(() => {
     const data = klineData.value
     if (!data || data.length < 2) return null
 
     const cp = unwrap(costPrice)
+    const wp = unwrap(warningPrice)
+    const wdp = unwrap(withdrawalPrice)
+    const stopRange = parsePriceRange(unwrap(channelStopLossRange))
     // 显示天数由常用配置统一控制，默认 30
     const zoomVisible = Number(unwrap(chartDisplayDays)) || 30
     // 精确可见区间：最后 zoomVisible 根日K（数据不足时从 0 开始）
     // 用 startValue/endValue 索引精确控制条数，避免百分比取整导致 ±1 条偏差
     const zoomStartIndex = Math.max(0, data.length - zoomVisible)
+
+    /** 水平参考线（辅助 line series，替代 markLine 以支持 legend 点击显隐） */
+    const makeRefLine = (name, price, lineStyle) => ({
+      name,
+      type: 'line',
+      data: data.map(() => price),
+      lineStyle,
+      symbol: 'none',
+      tooltip: { show: false },
+    })
+
+    const legendData = ['日K', '成本价']
+    const refSeries = [
+      // 成本价
+      makeRefLine('成本价', Number(cp) || 0, { color: '#909399', type: 'dashed', width: 1 }),
+    ]
+
+    // 警戒价（与盈亏图警戒线同色）
+    if (wp != null && Number.isFinite(Number(wp))) {
+      legendData.push('警戒价')
+      refSeries.push(makeRefLine('警戒价', Number(wp), { color: '#e6a23c', type: 'dashed', width: 2 }))
+    }
+    // 撤离价（与盈亏图撤离线同色）
+    if (wdp != null && Number.isFinite(Number(wdp))) {
+      legendData.push('撤离价')
+      refSeries.push(makeRefLine('撤离价', Number(wdp), { color: '#f56c6c', type: 'solid', width: 2 }))
+    }
+    // 渠道商止损：单值画「止损价」，区间画上下限
+    if (stopRange) {
+      if (stopRange.low === stopRange.high) {
+        legendData.push('止损价')
+        refSeries.push(makeRefLine('止损价', stopRange.low, { color: '#b88230', type: 'dotted', width: 2 }))
+      } else {
+        legendData.push('止损下限', '止损上限')
+        refSeries.push(makeRefLine('止损下限', stopRange.low, { color: '#b88230', type: 'dotted', width: 2 }))
+        refSeries.push(makeRefLine('止损上限', stopRange.high, { color: '#b88230', type: 'dotted', width: 2 }))
+      }
+    }
 
     return {
       tooltip: {
@@ -314,7 +391,7 @@ export function useHoldingTrendCharts(params) {
       },
       // 图例：点击可控制线条显示/隐藏
       legend: {
-        data: ['日K', '成本价'],
+        data: legendData,
         top: 0,
       },
       grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
@@ -353,15 +430,7 @@ export function useHoldingTrendCharts(params) {
             borderColor0: '#67c23a',
           },
         },
-        // 成本价（辅助 line series，替代 markLine 以支持 legend 点击显隐）
-        {
-          name: '成本价',
-          type: 'line',
-          data: data.map(() => Number(cp) || 0),
-          lineStyle: { color: '#909399', type: 'dashed', width: 1 },
-          symbol: 'none',
-          tooltip: { show: false },
-        },
+        ...refSeries,
       ],
     }
   })

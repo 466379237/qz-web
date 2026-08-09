@@ -23,8 +23,8 @@ export const STRATEGY_CONFIG_FIELDS = [
 
 /**
  * 渠道商参考字段配置（调入区间/止损区间/仓位）
- * 独立折叠卡片展示（个人复盘页「渠道商参考」），仅股票来源为渠道商时显示
- * 也供股池新增弹窗拼接在策略字段后使用（弹窗内用 visible 显隐）
+ * 独立折叠卡片展示（个人复盘页「渠道商参考」），仅北向大师/乘风而上/早盘之星时显示
+ * 自选、可转债池、ETF池不显示；也供股池新增弹窗拼接在策略字段后使用（弹窗内用 visible 显隐）
  */
 export const CHANNEL_CONFIG_FIELDS = [
   { prop: 'channelBuyRange', label: '调入区间', type: 'input', placeholder: '如 10.50-12.80', width: '150px' },
@@ -46,7 +46,7 @@ export const STRATEGY_CONFIG_DEFAULTS = {
   tradingStrategy: '',
   stockLock: undefined,
   amountLock: undefined,
-  // 渠道商信息（仅股票来源为渠道商时显示）
+  // 渠道商信息（仅北向大师/乘风而上/早盘之星时显示）
   channelBuyRange: '',
   channelStopLossRange: '',
   channelPosition: '',
@@ -56,13 +56,23 @@ export const STRATEGY_CONFIG_DEFAULTS = {
 export const CHANNEL_FIELD_PROPS = ['channelBuyRange', 'channelStopLossRange', 'channelPosition']
 
 /**
- * 是否渠道商来源（非自选即渠道商）
- * 股票来源存数据字典值（SELF_SELECT/NORTH_MASTER/...），兼容历史中文值"自选"
+ * 渠道商来源白名单（北向大师 / 乘风而上 / 早盘之星）
+ * 自选、可转债池(CB_POOL)、ETF池(ETF_POOL) 等非渠道商来源不展示「渠道商参考」
+ * 兼容历史中文值
+ */
+export const CHANNEL_STOCK_SOURCES = [
+  'NORTH_MASTER', 'RIDE_THE_WIND', 'MORNING_STAR',
+  '北向大师', '乘风而上', '早盘之星',
+]
+
+/**
+ * 是否渠道商来源（仅白名单内渠道商为 true）
+ * 股票来源存数据字典值（SELF_SELECT/NORTH_MASTER/CB_POOL/...）
  * @param {string} source 股票来源值
  */
 export function isChannelStockSource(source) {
   if (!source) return false
-  return !['SELF_SELECT', '自选'].includes(source)
+  return CHANNEL_STOCK_SOURCES.includes(source)
 }
 
 /**

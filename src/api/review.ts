@@ -35,9 +35,9 @@ export function getPreviousHoldingReviewList(stockCode: string, excludeReviewId:
   return get('/reviews/previous-holding-review-list', { stockCode, excludeReviewId })
 }
 
-/** 创建复盘（后端同步执行 AI 复盘，最长等待 120s，覆盖全局 15s 超时） */
+/** 创建复盘（后端串行 AI：总览+逐股，最长等待 15 分钟） */
 export function createReview(data: CreateReviewDto) {
-  return post<ReviewRecord>('/reviews', data, { timeout: 120000 })
+  return post<ReviewRecord>('/reviews', data, { timeout: 900000 })
 }
 
 /** 更新复盘（支持 uuid 或数字 id） */
@@ -58,10 +58,12 @@ export function completePersonalReview(id: number | string, data: SavePersonalRe
   return post<ReviewRecord>(url, data, params ? { params } as AxiosRequestConfig : undefined)
 }
 
-/** 触发AI复盘完成（支持 uuid 或数字 id） */
+/** 触发 AI 复盘续跑 / 重新生成（支持 uuid 或数字 id；同步等待最长 15 分钟） */
 export function completeReview(id: number | string) {
   const { url, params } = buildReviewUrl(id, '/complete')
-  return post<ReviewRecord>(url, {}, params ? { params } as AxiosRequestConfig : undefined)
+  const config: AxiosRequestConfig = { timeout: 900000 }
+  if (params) config.params = params
+  return post<ReviewRecord>(url, {}, config)
 }
 
 /** 更新持股明细笔记 */

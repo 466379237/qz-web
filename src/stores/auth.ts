@@ -1,13 +1,15 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { login as loginApi, logout as logoutApi, getProfile } from '@/api/auth'
-import type { User, LoginDto } from '@/types'
+import { login as loginApi, logout as logoutApi, getProfile, changePassword as changePasswordApi } from '@/api/auth'
+import type { User, LoginDto, ChangePasswordDto } from '@/types'
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(null)
   const user = ref<User | null>(null)
 
   const isAuthenticated = computed(() => !!token.value)
+  /** 是否为超级管理员（可建号） */
+  const isSuperAdmin = computed(() => user.value?.role === 'SUPER_ADMIN')
 
   /** 初始化：从 localStorage/sessionStorage 恢复登录态 */
   function initAuth() {
@@ -59,5 +61,10 @@ export const useAuthStore = defineStore('auth', () => {
     sessionStorage.removeItem('user')
   }
 
-  return { token, user, isAuthenticated, initAuth, verifyToken, login, logout }
+  /** 修改自己的密码 */
+  async function changePassword(dto: ChangePasswordDto) {
+    return changePasswordApi(dto)
+  }
+
+  return { token, user, isAuthenticated, isSuperAdmin, initAuth, verifyToken, login, logout, changePassword }
 })

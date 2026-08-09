@@ -165,6 +165,44 @@
           </div>
         </div>
 
+        <!-- 最新个人复盘：笔记 + AI 分析/建议 -->
+        <div
+          class="panel-section"
+          v-if="latestReviewHolding && (latestReviewHolding.personalNote || latestReviewHolding.aiAnalysis || latestReviewHolding.aiSuggestion)"
+        >
+          <div class="section-header">
+            <div class="section-title-group">
+              <span class="section-title">最新个人复盘</span>
+              <span v-if="latestReviewHolding.reviewTime" class="section-subtitle">
+                {{ formatDate(latestReviewHolding.reviewTime) }}
+                <template v-if="latestReviewHolding.reviewTitle"> · {{ latestReviewHolding.reviewTitle }}</template>
+              </span>
+            </div>
+            <el-button link type="primary" @click="toggleSection('latestReview')">
+              <el-icon><ArrowUp v-if="expandedSections.latestReview" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.latestReview" class="section-content">
+            <div v-if="latestReviewHolding.personalNote" class="personal-note-section">
+              <div class="section-label"><el-icon><EditPen /></el-icon> 个人复盘笔记</div>
+              <div class="note-view">{{ latestReviewHolding.personalNote }}</div>
+            </div>
+            <div
+              v-if="latestReviewHolding.aiAnalysis || latestReviewHolding.aiSuggestion"
+              class="ai-section"
+            >
+              <div v-if="latestReviewHolding.aiAnalysis" class="ai-analysis">
+                <div class="section-label"><el-icon><DataAnalysis /></el-icon> AI分析</div>
+                <div class="section-content-text">{{ latestReviewHolding.aiAnalysis }}</div>
+              </div>
+              <div v-if="latestReviewHolding.aiSuggestion" class="ai-suggestion">
+                <div class="section-label"><el-icon><ChatDotRound /></el-icon> AI建议</div>
+                <div class="section-content-text suggestion">{{ latestReviewHolding.aiSuggestion }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- 股票评估：条件穿梭框 -->
         <div class="panel-section">
           <div class="section-header">
@@ -233,7 +271,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, WarningFilled, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
+import { ArrowLeft, WarningFilled, ArrowUp, ArrowDown, EditPen, DataAnalysis, ChatDotRound } from '@element-plus/icons-vue'
 import { getHoldingDetail } from '@/api/holding'
 import { getStockPoolByCode } from '@/api/stockPool'
 import { getDataDicts } from '@/api/dataDict'
@@ -270,9 +308,13 @@ const expandedSections = ref({
   status: true,
   holding: true,
   riskAssessment: true,
+  latestReview: true,
   assessment: true,
   upload: true,
 })
+
+/** 该股最新一条个人复盘（笔记 + AI） */
+const latestReviewHolding = computed(() => detail.value?.latestReviewHolding || null)
 
 /** 切换模块展开/收起 */
 function toggleSection(section: keyof typeof expandedSections.value) {
@@ -626,4 +668,82 @@ onMounted(async () => {
 .value.trend-profit { color: #F56C6C; }
 .value.trend-loss { color: #67C23A; }
 .value.trend-flat { color: #909399; }
+
+/* ===== 最新个人复盘 ===== */
+.section-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.section-subtitle {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personal-note-section {
+  margin-bottom: 12px;
+  padding: 12px;
+  background: #fef9e7;
+  border-radius: 6px;
+}
+
+.personal-note-section .section-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e6a23c;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-view {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.ai-section {
+  background: #f0f9ff;
+  border-radius: 6px;
+  padding: 12px;
+}
+
+.ai-analysis,
+.ai-suggestion {
+  margin-bottom: 10px;
+}
+
+.ai-analysis:last-child,
+.ai-suggestion:last-child {
+  margin-bottom: 0;
+}
+
+.ai-section .section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-color-primary);
+  margin-bottom: 6px;
+}
+
+.section-content-text {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  line-height: 1.6;
+}
+
+.section-content-text.suggestion {
+  color: var(--el-color-primary);
+}
 </style>

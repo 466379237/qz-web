@@ -1,4 +1,4 @@
-/* ============================================
+﻿/* ============================================
  * 股票短信管理系统 - 前端类型定义
  * 对齐后端 docs/qz-backend/API文档.md v1.1
  * ============================================ */
@@ -21,13 +21,17 @@ export interface PaginatedData<T> {
 export type PaginatedResponse<T> = ApiResponse<PaginatedData<T>>
 
 // ---------- 认证 ----------
+export type UserRole = 'SUPER_ADMIN' | 'ADMIN'
+
 export interface User {
   id: number
-  uuid: string
+  uuid?: string
   username: string
   displayName: string
-  role: string
+  role: UserRole | string
   lastLoginAt: string | null
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface LoginDto {
@@ -41,6 +45,26 @@ export interface LoginResult {
   user: User
 }
 
+/** 创建用户 */
+export interface CreateUserDto {
+  username: string
+  password: string
+  displayName: string
+  role: UserRole
+}
+
+/** 更新用户 */
+export interface UpdateUserDto {
+  displayName?: string
+  role?: UserRole
+}
+
+/** 修改自己的密码 */
+export interface ChangePasswordDto {
+  oldPassword: string
+  newPassword: string
+}
+
 // ---------- 持仓 ----------
 export interface HoldingItem {
   stockCode: string
@@ -51,6 +75,8 @@ export interface HoldingItem {
   avgBuyPrice: number
   avgCostPrice: number
   totalCost: number
+  /** 本轮累计资金持有成本 */
+  roundHoldingCost?: number
   latestPrice: number
   marketValue: number
   unrealizedPnl: number
@@ -305,6 +331,10 @@ export interface HoldingSnapshot {
   latestPrice: number
   marketValue: number
   totalCost: number
+  /** 当天资金持有成本 */
+  dailyHoldingCost?: number
+  /** 本轮累计资金持有成本 */
+  roundHoldingCost?: number
   unrealizedPnl: number
   pnlRatio: number
   /** 当前跌落(%)，由后端 ...r spread 返回 */
@@ -439,6 +469,8 @@ export interface StockPoolItem {
   stockLock?: number
   /** 金额锁定（与股票锁定二选一） */
   amountLock?: number
+  /** 本轮累计资金持有成本 */
+  roundHoldingCost?: number
   /** 欠缺备注（上传后自动生成） */
   remark?: string | null
   /** 股价趋势: 连涨/连跌/横盘/无 */
@@ -499,6 +531,16 @@ export interface WatchlistItem {
   source: string
   sourceChannel?: string
   note?: string
+  /** DK 状态（D/K） */
+  dkStatus?: string | null
+  /** BOLL 指标 */
+  bollStatus?: string | null
+  /** AI 结论摘要 */
+  aiSummary?: string | null
+  /** AI 原始回复 */
+  aiRaw?: string | null
+  /** 测评时间 */
+  evaluatedAt?: string | null
   status: string
   createdAt: string
   updatedAt: string
@@ -581,6 +623,8 @@ export interface ReviewRecord {
   overallFeeling?: string
   /** 今日持仓百分比 */
   positionPercent?: number
+  /** AI 复盘实际使用的 AI 模式（后端聚合：优先快照，无快照则回退当前默认模式） */
+  usedAiMode?: { id: number; modeName: string } | null
   createdAt: string
   updatedAt: string
   holdings?: ReviewHolding[]
@@ -768,7 +812,7 @@ export interface AiModeRecord {
   modeName: string
   /** 说明 */
   description: string | null
-  /** 自定义系统提示词（可空，技能内容自动追加在后） */
+  /** 自定义系统提示词（可空，技能内容自动追加在后；multi_agent 时为汇总提示词） */
   systemPrompt: string | null
   /** 绑定技能 ID 列表 */
   skillIds: string | null
@@ -776,6 +820,10 @@ export interface AiModeRecord {
   skills: AiModeSkill[]
   /** 是否启用 */
   enabled: boolean
+  /** 运行模式：single | multi_agent */
+  runMode?: 'single' | 'multi_agent'
+  /** 多 Agent 角色配置 JSON */
+  agentConfig?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -787,6 +835,8 @@ export interface SaveAiModeDto {
   systemPrompt?: string
   skillIds?: number[]
   enabled?: boolean
+  runMode?: 'single' | 'multi_agent'
+  agentConfig?: string | null
 }
 
 /** AI 模式调试运行请求 */
@@ -840,4 +890,81 @@ export interface AiModeRunRecord {
   /** 调用耗时（毫秒） */
   durationMs: number | null
   createdAt: string
+}
+
+// ---------- 操作记录（券商成交明细存档） ----------
+
+/** 操作记录项 */
+export interface OperationRecord {
+  id: number
+  uuid: string
+  userId: number
+  importBatchId: string
+  tradeDate: string
+  tradeTime: string
+  stockCode: string
+  stockName: string
+  /** 证券买入 / 证券卖出 */
+  direction: string
+  quantity: number
+  avgPrice: string
+  amount: string
+  commission: string
+  otherFee: string
+  stampTax: string
+  transferFee: string
+  cashBalance: string | null
+  shareBalance: number | null
+  createdAt: string
+}
+
+/** 操作记录列表查询参数 */
+export interface OperationRecordQuery {
+  tradeDate?: string
+  startDate?: string
+  endDate?: string
+  stockCode?: string
+  direction?: string
+  page?: number
+  pageSize?: number
+}
+
+/** Excel 导入结果 */
+export interface OperationRecordImportResult {
+  imported: number
+  skipped: number
+  batchId: string
+}
+
+/** 操作记录混合持股来源 */
+export type OpsHoldingSource = 'merged' | 'carry' | 'new'
+
+/** 操作记录混合后的单只持股 */
+export interface OpsMergedHolding {
+  stockCode: string
+  stockName: string
+  quantity: number
+  /** 券商成本价（未摊入资金持有成本） */
+  brokerCostPrice: number
+  source: OpsHoldingSource
+}
+
+/** 操作记录混合预检结果 */
+export interface OpsMergePreviewResult {
+  tradeDate: string
+  prevReviewDate: string | null
+  expectedTradeDate: string | null
+  continuityOk: boolean
+  message: string
+  records: Array<{
+    id: number
+    tradeTime: string
+    stockCode: string
+    stockName: string
+    direction: string
+    quantity: number
+    avgPrice: string
+    shareBalance: number | null
+  }>
+  holdings: OpsMergedHolding[]
 }

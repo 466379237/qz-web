@@ -7,6 +7,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AiStockAssessmentPanel: typeof import('./src/components/AiStockAssessmentPanel.vue')['default']
     AppLayout: typeof import('./src/components/AppLayout.vue')['default']
     BaseCard: typeof import('./src/components/base/BaseCard.vue')['default']
     BaseForm: typeof import('./src/components/base/BaseForm.vue')['default']
@@ -36,6 +37,7 @@ declare module 'vue' {
     ElDescriptionsItem: typeof import('element-plus/es')['ElDescriptionsItem']
     ElDialog: typeof import('element-plus/es')['ElDialog']
     ElDivider: typeof import('element-plus/es')['ElDivider']
+    ElDrawer: typeof import('element-plus/es')['ElDrawer']
     ElDropdown: typeof import('element-plus/es')['ElDropdown']
     ElDropdownItem: typeof import('element-plus/es')['ElDropdownItem']
     ElDropdownMenu: typeof import('element-plus/es')['ElDropdownMenu']
@@ -72,7 +74,7 @@ declare module 'vue' {
     ElUpload: typeof import('element-plus/es')['ElUpload']
     EventDialog: typeof import('./src/components/EventDialog.vue')['default']
     EventFormDialog: typeof import('./src/components/EventFormDialog.vue')['default']
-    FloatingToc: typeof import('./src/components/reviews/FloatingToc.vue')['default']
+    FloatingToc: typeof import('./src/components/FloatingToc.vue')['default']
     HoldingTrendCharts: typeof import('./src/components/stock/HoldingTrendCharts.vue')['default']
     ListPage: typeof import('./src/components/base/ListPage.vue')['default']
     PlanFormDialog: typeof import('./src/components/PlanFormDialog.vue')['default']

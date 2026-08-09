@@ -59,27 +59,74 @@
               />
             </el-form-item>
           </el-tab-pane>
-          <el-tab-pane label="文件上传" name="file">
-            <el-form-item label="选择文件">
-              <el-upload
-                ref="uploadRef"
-                :auto-upload="false"
-                :limit="1"
-                :on-change="handleFileChange"
-                :on-exceed="handleExceed"
-                accept=".csv,.txt"
-                drag
+          <el-tab-pane label="操作记录导入" name="ops">
+            <el-form-item label="成交日期">
+              <el-date-picker
+                v-model="opsTradeDate"
+                type="date"
+                placeholder="选择成交日期"
+                style="width: 240px;"
+                value-format="YYYY-MM-DD"
+                @change="handleOpsDateChange"
+              />
+              <el-button
+                style="margin-left: 12px;"
+                :loading="opsLoading"
+                :disabled="!opsTradeDate"
+                @click="loadOpsPreview"
               >
-                <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-                <div class="el-upload__text">
-                  将文件拖到此处，或<em>点击上传</em>
-                </div>
-                <template #tip>
-                  <div class="el-upload__tip">
-                    支持 CSV/TXT 格式文件，文件内容格式需与文本粘贴格式一致
-                  </div>
-                </template>
-              </el-upload>
+                加载预览
+              </el-button>
+            </el-form-item>
+            <el-alert
+              :type="opsAlertType"
+              :closable="false"
+              show-icon
+              style="margin-bottom: 12px;"
+              :title="opsAlertTitle"
+            />
+            <el-form-item v-if="opsTradeDate" label="操作明细">
+              <el-table
+                :data="opsPreviewList"
+                v-loading="opsLoading"
+                size="small"
+                stripe
+                max-height="240"
+                empty-text="该日暂无操作记录"
+                style="width: 100%;"
+              >
+                <el-table-column prop="tradeTime" label="时间" width="90" />
+                <el-table-column prop="stockCode" label="代码" width="90" />
+                <el-table-column prop="stockName" label="名称" min-width="100" />
+                <el-table-column prop="direction" label="方向" width="90" />
+                <el-table-column prop="quantity" label="数量" width="80" align="right" />
+                <el-table-column prop="avgPrice" label="均价" width="90" align="right" />
+                <el-table-column prop="shareBalance" label="股份余额" width="90" align="right">
+                  <template #default="{ row }">
+                    {{ row.shareBalance ?? '—' }}
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-form-item>
+            <el-form-item v-if="opsHoldingSummary.length > 0" label="混合持股">
+              <el-table :data="opsHoldingSummary" size="small" stripe max-height="240" style="width: 100%;">
+                <el-table-column prop="stockCode" label="代码" width="100" />
+                <el-table-column prop="stockName" label="名称" min-width="120" />
+                <el-table-column prop="quantity" label="数量" width="100" align="right" />
+                <el-table-column prop="brokerCostPrice" label="混合成本价" width="120" align="right">
+                  <template #default="{ row }">
+                    {{ Number(row.brokerCostPrice).toFixed(3) }}
+                  </template>
+                </el-table-column>
+                <el-table-column prop="source" label="来源" width="100">
+                  <template #default="{ row }">
+                    {{ opsSourceLabel(row.source) }}
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div style="margin-top: 8px; font-size: 12px; color: var(--el-text-color-secondary);">
+                共 {{ opsHoldingSummary.length }} 只（含无成交结转）；成本为券商成本，上传后仍会摊入资金持有成本
+              </div>
             </el-form-item>
           </el-tab-pane>
         </el-tabs>
@@ -100,26 +147,31 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, UploadFilled } from '@element-plus/icons-vue'
-import type { FormInstance, FormRules, UploadFile } from 'element-plus'
+import { ArrowLeft } from '@element-plus/icons-vue'
+import type { FormInstance, FormRules } from 'element-plus'
 import { BaseCard } from '@/components/base'
 import { createReview } from '@/api/review'
 import { uploadSnapshot } from '@/api/holding'
+import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/operationRecord'
+import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
 import dayjs from 'dayjs'
 
 const router = useRouter()
 const route = useRoute()
 const formRef = ref<FormInstance>()
-const uploadRef = ref()
 const submitting = ref(false)
-const uploadType = ref('text')
+const uploadType = ref<'text' | 'ops'>('text')
 const holdingText = ref('')
-const selectedFile = ref<File | null>(null)
 /** 从上传记录跳转时传入的 batchId（跳过上传步骤） */
 const batchId = ref('')
+
+/** 操作记录导入 */
+const opsTradeDate = ref('')
+const opsLoading = ref(false)
+const opsPreview = ref<OpsMergePreviewResult | null>(null)
 
 const form = reactive({
   title: '',
@@ -146,16 +198,71 @@ if (route.query.batchId) {
   }
 }
 
+const DEFAULT_OPS_ALERT =
+  '与上一复盘持仓混合计算真实券商成本；当日无成交股票自动结转；导入日须为上一复盘后的下一交易日（会更新股池）'
+
+const opsPreviewList = computed(() => opsPreview.value?.records || [])
+const opsHoldingSummary = computed<OpsMergedHolding[]>(() => opsPreview.value?.holdings || [])
+const opsCanSubmit = computed(() => {
+  if (!opsPreview.value) return false
+  return opsPreview.value.continuityOk && opsHoldingSummary.value.length > 0
+})
+const opsAlertType = computed<'info' | 'success' | 'warning' | 'error'>(() => {
+  if (!opsPreview.value) return 'info'
+  if (!opsPreview.value.continuityOk) return 'error'
+  if (opsHoldingSummary.value.length === 0) return 'warning'
+  return 'success'
+})
+const opsAlertTitle = computed(() => {
+  if (!opsPreview.value) return DEFAULT_OPS_ALERT
+  return opsPreview.value.message || DEFAULT_OPS_ALERT
+})
+
+function opsSourceLabel(source: OpsHoldingSource) {
+  if (source === 'carry') return '结转'
+  if (source === 'new') return '新开'
+  return '混合'
+}
+
 function goBack() {
   router.back()
 }
 
-function handleFileChange(file: UploadFile) {
-  selectedFile.value = file.raw || null
+async function handleOpsDateChange(val: string | null) {
+  opsPreview.value = null
+  if (!val) return
+  // 同步复盘日期与标题
+  form.reviewTime = val
+  form.title = `${val} 持仓复盘`
+  await loadOpsPreview()
 }
 
-function handleExceed() {
-  ElMessage.warning('只能上传一个文件')
+async function loadOpsPreview() {
+  if (!opsTradeDate.value) {
+    ElMessage.warning('请先选择成交日期')
+    return
+  }
+  opsLoading.value = true
+  try {
+    const res = await getOpsMergePreview(opsTradeDate.value)
+    opsPreview.value = res.data || null
+    if (!opsPreview.value) {
+      ElMessage.warning('预检无返回数据')
+      return
+    }
+    if (!opsPreview.value.continuityOk) {
+      ElMessage.error(opsPreview.value.message || '连续交易日校验未通过')
+    } else if (opsPreview.value.records.length === 0) {
+      ElMessage.warning(`成交日期 ${opsTradeDate.value} 没有操作记录`)
+    } else if (opsHoldingSummary.value.length === 0) {
+      ElMessage.warning(opsPreview.value.message || '混合后无剩余持仓')
+    }
+  } catch (e: any) {
+    opsPreview.value = null
+    ElMessage.error(e.response?.data?.message || e.message || '加载操作记录预检失败')
+  } finally {
+    opsLoading.value = false
+  }
 }
 
 async function handleSubmit() {
@@ -166,33 +273,47 @@ async function handleSubmit() {
     submitting.value = true
     try {
       let finalBatchId = batchId.value
-      let content = ''
 
       if (!finalBatchId) {
-        // 没有 batchId → 需要先上传快照
         if (uploadType.value === 'text') {
-          content = holdingText.value.trim()
+          const content = holdingText.value.trim()
           if (!content) {
             ElMessage.warning('请粘贴持股数据')
             submitting.value = false
             return
           }
+          const snapshotDate = form.reviewTime || dayjs().format('YYYY-MM-DD')
+          const snapshotRes = await uploadSnapshot(content, snapshotDate, form.title || undefined)
+          if (!snapshotRes.data) {
+            throw new Error(snapshotRes.message || '上传快照失败，请重试')
+          }
+          finalBatchId = snapshotRes.data.batchId
         } else {
-          if (!selectedFile.value) {
-            ElMessage.warning('请选择要上传的文件')
+          // 操作记录导入（须通过连续交易日校验且已混合出持股）
+          if (!opsTradeDate.value) {
+            ElMessage.warning('请选择成交日期')
             submitting.value = false
             return
           }
-          content = await readFile(selectedFile.value)
+          if (!opsPreview.value) {
+            ElMessage.warning('请先加载预览')
+            submitting.value = false
+            return
+          }
+          if (!opsCanSubmit.value) {
+            ElMessage.warning(opsPreview.value.message || '预检未通过，无法提交')
+            submitting.value = false
+            return
+          }
+          const snapshotRes = await uploadSnapshotFromOperationRecords(
+            opsTradeDate.value,
+            form.title || undefined,
+          )
+          if (!snapshotRes.data) {
+            throw new Error(snapshotRes.message || '操作记录上传快照失败，请重试')
+          }
+          finalBatchId = snapshotRes.data.batchId
         }
-
-        // 调用上传快照 API，保存数据到 holding_snapshots + stock_pool
-        const snapshotDate = dayjs().format('YYYY-MM-DD')
-        const snapshotRes = await uploadSnapshot(content, snapshotDate, form.title || undefined)
-        if (!snapshotRes.data) {
-          throw new Error(snapshotRes.message || '上传快照失败，请重试')
-        }
-        finalBatchId = snapshotRes.data.batchId
       }
 
       // 已有 batchId（从上传记录跳转或刚上传），直接创建复盘
@@ -207,7 +328,11 @@ async function handleSubmit() {
 
       // 跳转到个人复盘页面（使用uuid）
       if (reviewRes.data.aiStatus === 'failed') {
-        ElMessage.warning('复盘已创建，但AI分析失败，可在详情页重新生成')
+        if (reviewRes.data.aiReviewResult?.summary) {
+          ElMessage.warning('复盘已创建，AI总览已完成但部分个股未完成，可在个人复盘页继续生成')
+        } else {
+          ElMessage.warning('复盘已创建，但AI总览失败，可在个人复盘页重新生成')
+        }
       } else {
         ElMessage.success('复盘创建成功，AI复盘已完成，请开始个人复盘')
       }
@@ -218,17 +343,6 @@ async function handleSubmit() {
     } finally {
       submitting.value = false
     }
-  })
-}
-
-function readFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      resolve(e.target?.result as string || '')
-    }
-    reader.onerror = reject
-    reader.readAsText(file, 'UTF-8')
   })
 }
 </script>

@@ -10,7 +10,10 @@
     <BaseCard>
       <div class="detail-header">
         <div>
-          <h3 class="mode-title">{{ mode?.modeName || 'AI 模式调试' }}</h3>
+          <h3 class="mode-title">
+            {{ mode?.modeName || 'AI 模式调试' }}
+            <el-tag v-if="isMultiAgent" size="small" type="warning" style="margin-left: 8px;">多Agent</el-tag>
+          </h3>
           <p v-if="mode?.description" class="mode-desc">{{ mode.description }}</p>
         </div>
         <div class="header-actions">
@@ -82,7 +85,7 @@
           <el-button type="primary" :loading="running" @click="handleRun">
             发送调试
           </el-button>
-          <span class="form-tip">多技能大请求 LLM 处理可能较慢（最长约 60 秒），请耐心等待</span>
+          <span class="form-tip">{{ runTipText }}</span>
         </el-form-item>
       </el-form>
     </BaseCard>
@@ -130,6 +133,51 @@
             :image-size="60"
           />
           <el-empty v-else description="尚未调试，点击「发送调试」生成解析结果" :image-size="60" />
+        </el-tab-pane>
+
+        <!-- Agent 轨迹（多 Agent 模式） -->
+        <el-tab-pane v-if="agentTraces.length" label="Agent 轨迹" name="traces">
+          <el-collapse>
+            <el-collapse-item
+              v-for="(trace, idx) in agentTraces"
+              :key="`${trace.role}-${idx}`"
+              :name="`${trace.role}-${idx}`"
+            >
+              <template #title>
+                <span style="display: flex; align-items: center; gap: 8px;">
+                  <strong>{{ trace.name || trace.role }}</strong>
+                  <el-tag size="small" :type="trace.status === 'success' ? 'success' : 'danger'">
+                    {{ trace.status === 'success' ? '成功' : '失败' }}
+                  </el-tag>
+                  <el-tag
+                    size="small"
+                    :type="trace.parseStatus === 'success' ? 'success' : trace.parseStatus === 'failed' ? 'danger' : 'info'"
+                  >
+                    解析{{ parseStatusText(trace.parseStatus || 'none') }}
+                  </el-tag>
+                  <span style="font-size: 12px; color: var(--text-secondary);">
+                    {{ trace.durationMs != null ? `${trace.durationMs}ms` : '' }}
+                  </span>
+                </span>
+              </template>
+              <el-alert
+                v-if="trace.errorMessage"
+                :title="trace.errorMessage"
+                type="error"
+                :closable="false"
+                show-icon
+                style="margin-bottom: 8px;"
+              />
+              <div class="log-block" style="margin-bottom: 8px;">
+                <div class="parse-header"><el-tag size="small">解析 JSON</el-tag></div>
+                <pre class="log-pre">{{ formatTraceJson(trace.parseResult) }}</pre>
+              </div>
+              <div class="log-block">
+                <div class="parse-header"><el-tag size="small">原始返回</el-tag></div>
+                <pre class="log-pre">{{ trace.responseLog || '无' }}</pre>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
         </el-tab-pane>
       </el-tabs>
     </BaseCard>
@@ -216,6 +264,20 @@
           <el-tab-pane label="解析结果">
             <pre class="log-pre">{{ formatParseResult(runDetail.parseResult) }}</pre>
           </el-tab-pane>
+          <el-tab-pane v-if="detailAgentTraces.length" label="Agent 轨迹">
+            <el-collapse>
+              <el-collapse-item
+                v-for="(trace, idx) in detailAgentTraces"
+                :key="`d-${trace.role}-${idx}`"
+                :name="`d-${trace.role}-${idx}`"
+              >
+                <template #title>
+                  <span>{{ trace.name || trace.role }} · {{ trace.status }} · {{ trace.durationMs }}ms</span>
+                </template>
+                <pre class="log-pre">{{ formatTraceJson(trace.parseResult) }}</pre>
+              </el-collapse-item>
+            </el-collapse>
+          </el-tab-pane>
         </el-tabs>
       </div>
     </el-dialog>
@@ -239,6 +301,12 @@ const modeId = computed(() => Number(route.query.modeId) || 0)
 
 /** 模式数据（从列表接口按 id 查找） */
 const mode = ref<AiModeRecord | null>(null)
+const isMultiAgent = computed(() => mode.value?.runMode === 'multi_agent')
+const runTipText = computed(() =>
+  isMultiAgent.value
+    ? '将并行调用 4 个角色 Agent 并再汇总（约 1–3 分钟），请耐心等待'
+    : '多技能大请求 LLM 处理可能较慢（最长约 60 秒），请耐心等待',
+)
 
 /** 大模型列表与下拉选项 */
 const models = ref<AiModelRecord[]>([])
@@ -279,6 +347,33 @@ const parseResultText = computed(() => {
     return String(parseResult.value)
   }
 })
+
+/** 多 Agent 轨迹列表 */
+const agentTraces = computed(() => {
+  const traces = parseResult.value?.agentTraces
+  return Array.isArray(traces) ? traces : []
+})
+
+const detailAgentTraces = computed(() => {
+  if (!runDetail.value?.parseResult) return []
+  try {
+    const obj = typeof runDetail.value.parseResult === 'string'
+      ? JSON.parse(runDetail.value.parseResult)
+      : runDetail.value.parseResult
+    return Array.isArray(obj?.agentTraces) ? obj.agentTraces : []
+  } catch {
+    return []
+  }
+})
+
+function formatTraceJson(val: any) {
+  if (!val) return '无'
+  try {
+    return JSON.stringify(val, null, 2)
+  } catch {
+    return String(val)
+  }
+}
 
 /** 加载模式：从列表中找到当前 modeId 的模式，并预填配置 */
 async function loadMode() {
@@ -324,7 +419,7 @@ async function handleRun() {
       input: debugForm.input,
       skillIds: debugForm.skillIds,
       systemPrompt: debugForm.systemPrompt,
-    })
+    }, { multiAgent: isMultiAgent.value })
     const data = res.data
     // 展示结果（成功或失败均落库返回）
     requestLog.value = data.requestLog
@@ -333,7 +428,7 @@ async function handleRun() {
     parseStatus.value = data.parseStatus
     runStatus.value = data.run?.status || 'success'
     errorMessage.value = data.run?.errorMessage || ''
-    activeTab.value = 'response'
+    activeTab.value = Array.isArray(data.parseResult?.agentTraces) ? 'traces' : 'response'
     if (data.run?.status === 'error') {
       ElMessage.error(data.run.errorMessage || '调试失败')
     } else {

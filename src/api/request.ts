@@ -58,3 +58,14 @@ export function del<T>(url: string, config?: AxiosRequestConfig): Promise<ApiRes
 export function patch<T>(url: string, data?: any, config?: AxiosRequestConfig): Promise<ApiResponse<T>> {
   return http.patch(url, data, config).then(res => res.data)
 }
+
+/** 上传 FormData（不强制 JSON Content-Type，由浏览器带 multipart boundary） */
+export function postForm<T>(url: string, data: FormData, config?: AxiosRequestConfig): Promise<ApiResponse<T>> {
+  return http.post(url, data, {
+    ...config,
+    headers: {
+      ...config?.headers,
+      'Content-Type': 'multipart/form-data',
+    },
+  }).then(res => res.data)
+}

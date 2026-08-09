@@ -152,6 +152,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   withdrawalPrice: toRef(props, 'withdrawalPrice'),
   isProfit: toRef(props, 'isProfit'),
   chartDisplayDays: toRef(props, 'chartDisplayDays'),
+  channelStopLossRange: toRef(props, 'channelStopLossRange'),
 })
 </script>
 

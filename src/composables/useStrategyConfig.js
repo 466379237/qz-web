@@ -82,8 +82,8 @@ export function useStrategyConfig() {
 
   /**
    * 切换渠道商字段显隐（联动股票来源）：
-   * - 渠道商来源 → 3 个字段显示
-   * - 非渠道商 → 隐藏并清空值（避免非渠道商股票残留渠道数据）
+   * - 渠道商（北向大师/乘风而上/早盘之星）→ 3 个字段显示
+   * - 非渠道商（自选/可转债池/ETF池等）→ 隐藏并清空值
    * @param {string} stockSource 股票来源值
    */
   function syncChannelFieldsVisibility(stockSource) {
