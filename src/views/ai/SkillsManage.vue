@@ -121,6 +121,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'AiSkills' })
+
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {

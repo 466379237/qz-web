@@ -108,8 +108,17 @@ async function handleSaveAssessment() {
   }
 }
 
-/** 暴露方法：不弹窗的保存 + 打开添加条件弹窗 */
-defineExpose({ saveAssessment: doSaveAssessment, openAddConditionDialog: () => { addConditionDialogVisible.value = true } })
+/** 暴露方法：不弹窗的保存 + 打开添加条件弹窗 + 必填校验 */
+defineExpose({
+  saveAssessment: doSaveAssessment,
+  openAddConditionDialog: () => { addConditionDialogVisible.value = true },
+  /** 校验至少有一条评估条件；失败时提示并返回 false */
+  validateAssessment: (): boolean => {
+    if (allConditionKeys.value.length > 0) return true
+    ElMessage.error('请至少添加一条股票评估条件')
+    return false
+  },
+})
 
 /** 加载评估条件：从后端回填 Transfer */
 async function loadAssessmentConditions() {

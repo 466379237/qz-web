@@ -67,7 +67,7 @@
  * @prop modelValue - 是否显示（v-model）
  * @prop stockCode - 股票代码（可选，留空表示「无具体股票」计划）
  * @prop stockName - 股票名称（用于自动填充标题）
- * @prop defaultDate - 默认计划日期（如复盘页面传入当前复盘日期）
+Anymore * @prop defaultDate - 默认计划日期（如个人复盘传入下一个工作日）
  * @emit confirm - 确认回调，返回周计划表单数据（含 planEndDate，多天计划时非空）
  */
 import { ref, reactive, watch } from 'vue'
@@ -82,7 +82,7 @@ const props = withDefaults(defineProps<{
   stockCode?: string
   /** 当前股票名称，用于自动填充标题 */
   stockName?: string
-  /** 默认计划日期（如复盘页面传入当前复盘日期） */
+  /** 默认计划日期（如个人复盘传入下一个工作日） */
   defaultDate?: string
   /** 提交中状态（由父组件控制） */
   loading?: boolean
@@ -132,9 +132,13 @@ const rules: FormRules = {
   content: [{ required: true, message: '请输入计划内容', trigger: 'blur' }],
 }
 
-/** 获取当天日期字符串（YYYY-MM-DD） */
+/** 获取本地当天日期字符串（YYYY-MM-DD） */
 function formatToday(): string {
-  return new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 /** 日期范围变更：同步到 form.planDate / form.planEndDate */
@@ -150,15 +154,15 @@ function handleDateRangeChange(val: [string, string] | null) {
 /** 重置表单 */
 function resetForm() {
   form.priority = 2
-  // 默认日期区间：开始和结束均为当天
-  const today = formatToday()
-  form.planDate = today
-  form.planEndDate = today
+  // 优先使用父组件传入的默认日期（如个人复盘的下一个工作日），否则用当天
+  const defaultDay = props.defaultDate || formatToday()
+  form.planDate = defaultDay
+  form.planEndDate = defaultDay
   form.title = props.stockName || ''
   form.content = ''
   form.status = 'todo'
   form.color = '#409eff'
-  dateRange.value = [today, today]
+  dateRange.value = [defaultDay, defaultDay]
 }
 
 /** 确认提交 - 由 EditDialog 的 @confirm 触发 */

@@ -96,6 +96,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'RecordOperations' })
+
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, type UploadFile, type UploadInstance } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'

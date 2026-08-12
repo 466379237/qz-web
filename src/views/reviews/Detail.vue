@@ -57,6 +57,49 @@
       </el-descriptions>
     </BaseCard>
 
+    <!-- 关注股购入检查（只读） -->
+    <BaseCard
+      body-padding="20px"
+      style="margin-bottom: 16px;"
+      v-if="purchaseCheckItems.length"
+    >
+      <div class="section-title">
+        <span>关注股票购入检查</span>
+        <el-tag size="small" type="success">已确认</el-tag>
+      </div>
+      <div class="purchase-check-list">
+        <div
+          v-for="item in purchaseCheckItems"
+          :key="item.watchlistId"
+          class="purchase-check-item"
+        >
+          <div class="purchase-check-head">
+            <span class="stock-name">{{ item.stockName }}</span>
+            <span class="stock-code">{{ item.stockCode }}</span>
+            <el-tag
+              v-if="item.aiSuggest"
+              size="small"
+              :type="purchaseSuggestType(item.aiSuggest)"
+            >AI：{{ item.aiSuggest }}</el-tag>
+            <el-tag
+              v-if="item.manualDecision"
+              size="small"
+              effect="dark"
+              :type="purchaseSuggestType(item.manualDecision)"
+            >人工：{{ item.manualDecision }}</el-tag>
+          </div>
+          <div v-if="item.aiReason" class="purchase-check-reason">
+            <span class="label">AI 理由</span>
+            <span>{{ item.aiReason }}</span>
+          </div>
+          <div v-if="item.manualNote" class="purchase-check-reason">
+            <span class="label">备注</span>
+            <span>{{ item.manualNote }}</span>
+          </div>
+        </div>
+      </div>
+    </BaseCard>
+
     <BaseCard body-padding="20px" v-if="review?.holdings?.length">
       <div class="section-title">
         <span>逐股复盘详情</span>
@@ -168,6 +211,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'ReviewDetail' })
+
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -186,6 +231,19 @@ const router = useRouter()
 const loading = ref(false)
 const aiLoading = ref(false)
 const review = ref<ReviewRecord | null>(null)
+
+/** 关注股购入检查条目（有数据才展示） */
+const purchaseCheckItems = computed(() => {
+  const items = review.value?.watchlistPurchaseCheck?.items
+  return Array.isArray(items) ? items : []
+})
+
+function purchaseSuggestType(suggest: string | null | undefined) {
+  if (suggest === '建议购入') return 'success'
+  if (suggest === '不购入') return 'danger'
+  if (suggest === '观望') return 'warning'
+  return 'info'
+}
 
 /** 股票目录项：key 为 stockCode，对应 holding-item 的 data-toc-key */
 const stockTocItems = computed(() =>
@@ -520,5 +578,41 @@ onMounted(() => {
 
 .section-content.suggestion {
   color: var(--info);
+}
+
+.purchase-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.purchase-check-item {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary, #fafafa);
+}
+
+.purchase-check-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.purchase-check-reason {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin-top: 4px;
+}
+
+.purchase-check-reason .label {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font-weight: 500;
 }
 </style>

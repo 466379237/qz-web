@@ -248,6 +248,8 @@ export interface WeeklyPlan {
   color?: string
   status: WeeklyPlanStatus
   source?: string
+  /** 来源定时规则 ID */
+  scheduledPlanId?: number | null
   /** 模板类型标识 */
   planType?: string
   /** 多天计划组ID（UUID），单日计划为 null */
@@ -314,6 +316,57 @@ export interface ReviewPlanDto {
   reviewNote?: string
 }
 
+/** 定时计划周期类型 */
+export type ScheduledRecurType = 'WEEKLY' | 'MONTHLY' | 'DELIVERY' | 'WORKDAY'
+
+/** 定时计划任务类型 */
+export type ScheduledTaskType = 'PLAN' | 'HOTSPOT_REFRESH'
+
+/** 定时计划当日执行状态 */
+export type ScheduledRunStatus = 'PENDING' | 'DONE'
+
+/** 定时计划规则 */
+export interface ScheduledPlan {
+  id: number
+  uuid: string
+  userId: number
+  name: string
+  enabled: boolean
+  taskType?: ScheduledTaskType
+  recurType: ScheduledRecurType
+  recurValue: string
+  runTime?: string | null
+  action: WeeklyPlanAction
+  stockCode: string
+  stockName: string
+  content?: string | null
+  priority: number
+  color: string
+  note?: string | null
+  lastRunDate?: string | null
+  runStatus?: ScheduledRunStatus
+  statusDate?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 创建/更新定时计划 */
+export interface ScheduledPlanDto {
+  name: string
+  enabled?: boolean
+  taskType?: ScheduledTaskType
+  recurType: ScheduledRecurType
+  recurValue?: string
+  runTime?: string | null
+  action?: WeeklyPlanAction
+  stockCode?: string
+  stockName?: string
+  content?: string
+  priority?: 1 | 2 | 3
+  color?: string
+  note?: string
+}
+
 // ---------- 仪表盘 ----------
 export interface DashboardSummary {
   holdingCount: number
@@ -341,8 +394,12 @@ export interface HoldingSnapshot {
   currentDrawdown?: number
   /** DK状态（D/K），由后端 holding_snapshots 表 spread 返回 */
   dkStatus?: string
-  /** BOLL指标（上区/下区/持续突破/持续下跌），由后端 holding_snapshots 表 spread 返回 */
+  /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳），由后端 holding_snapshots 表 spread 返回 */
   bollStatus?: string
+  /** SKDJ指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳），由后端 holding_snapshots 表 spread 返回 */
+  skdjStatus?: string
+  /** MACD指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳），由后端 holding_snapshots 表 spread 返回 */
+  macdStatus?: string
 }
 
 /** 上传快照响应 */
@@ -479,8 +536,12 @@ export interface StockPoolItem {
   trendDays?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
-  /** BOLL指标（上区/下区/持续突破/持续下跌，用户在股票指标中设置，每日历史记录） */
+  /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
   bollStatus?: string
+  /** SKDJ指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
+  skdjStatus?: string
+  /** MACD指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
+  macdStatus?: string
   /** 是否盈利（highestProfit >= profit_buffer_threshold 时为 true，清零时重置为 false） */
   isProfit?: boolean
   createdAt: string
@@ -491,6 +552,8 @@ export interface StockPoolItem {
 export interface StockPoolDto {
   stockCode: string
   stockName: string
+  /** 证券类型（STOCK/ETF/CB，数据字典：security_type） */
+  securityType?: string
   warningLine?: number
   withdrawalLine?: number
   stockStatus?: string
@@ -516,8 +579,12 @@ export interface StockPoolDto {
   amountLock?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
-  /** BOLL指标（上区/下区/持续突破/持续下跌，用户在股票指标中设置，每日历史记录） */
+  /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
   bollStatus?: string
+  /** SKDJ指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
+  skdjStatus?: string
+  /** MACD指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
+  macdStatus?: string
 }
 
 // --- 关注列表模块 ---
@@ -602,6 +669,10 @@ export interface ReviewHolding {
   dkStatus?: string
   /** BOLL指标（创建复盘时从快照复制，完成个人复盘时从 stock_pool 实时数据固化） */
   bollStatus?: string
+  /** SKDJ指标（创建复盘时从快照复制，完成个人复盘时从 stock_pool 实时数据固化） */
+  skdjStatus?: string
+  /** MACD指标（创建复盘时从快照复制，完成个人复盘时从 stock_pool 实时数据固化） */
+  macdStatus?: string
   createdAt?: string
   updatedAt?: string
 }
@@ -615,6 +686,8 @@ export interface ReviewRecord {
   content?: string
   holdingData?: any
   aiReviewResult?: any
+  /** 关注股购入检查（AI + 人工确认） */
+  watchlistPurchaseCheck?: WatchlistPurchaseCheck | null
   /** 创建时同步 AI 复盘的结果标记：success-成功 failed-失败（仅创建接口返回） */
   aiStatus?: 'success' | 'failed'
   status: ReviewStatus
@@ -628,6 +701,36 @@ export interface ReviewRecord {
   createdAt: string
   updatedAt: string
   holdings?: ReviewHolding[]
+}
+
+/** 关注股购入检查建议枚举 */
+export type WatchlistPurchaseSuggest = '建议购入' | '观望' | '不购入'
+
+/** 关注股购入检查状态 */
+export type WatchlistPurchaseCheckStatus = 'PENDING' | 'AI_RUNNING' | 'AI_DONE' | 'CONFIRMED'
+
+/** 关注股购入检查单条 */
+export interface WatchlistPurchaseCheckItem {
+  watchlistId: number
+  stockCode: string
+  stockName: string
+  dkStatus?: string | null
+  bollStatus?: string | null
+  price?: number | null
+  changePct?: number | null
+  dataDate?: string | null
+  aiSuggest?: WatchlistPurchaseSuggest | '' | null
+  aiReason?: string | null
+  aiAssessment?: Record<string, any> | null
+  manualDecision?: WatchlistPurchaseSuggest | '' | null
+  manualNote?: string | null
+}
+
+/** 关注股购入检查整体 */
+export interface WatchlistPurchaseCheck {
+  status: WatchlistPurchaseCheckStatus
+  updatedAt: string
+  items: WatchlistPurchaseCheckItem[]
 }
 
 /** 创建复盘请求 */
@@ -967,4 +1070,113 @@ export interface OpsMergePreviewResult {
     shareBalance: number | null
   }>
   holdings: OpsMergedHolding[]
+}
+
+// --- 概念板块库 ---
+
+/** 概念板块列表/详情项 */
+export interface ConceptBoardItem {
+  id: number
+  uuid: string
+  name: string
+  /** 东财板块码，如 BK1408 */
+  boardCode?: string | null
+  remark?: string | null
+  /** 成分股数量 */
+  stockCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** 概念板块成分股 */
+export interface ConceptBoardStockItem {
+  id: number
+  uuid: string
+  conceptId: number
+  stockCode: string
+  stockName: string
+  note?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 创建/更新概念板块 */
+export interface ConceptBoardDto {
+  name: string
+  boardCode?: string | null
+  remark?: string
+}
+
+/** 成分股写入 */
+export interface ConceptBoardStockDto {
+  stockCode: string
+  stockName: string
+  note?: string
+}
+
+// --- 投资关注事件 ---
+
+export type InvestmentEventLevel = 'HIGH' | 'MEDIUM' | 'LOW'
+export type InvestmentEventStatus = 'FOLLOWING' | 'URGENT' | 'IGNORED' | 'DEFERRED'
+export type InvestmentEventAiEvalStatus = 'PENDING' | 'AI_RUNNING' | 'AI_DONE' | 'AI_ERROR'
+
+/** 关注事件列表/详情 */
+export interface InvestmentEvent {
+  id: number
+  uuid: string
+  title: string
+  content?: string | null
+  occurredAt: string
+  followedAt: string
+  level: InvestmentEventLevel
+  status: InvestmentEventStatus
+  aiEvalStatus: InvestmentEventAiEvalStatus
+  aiSuggest?: string | null
+  aiRaw?: string | null
+  evaluatedAt?: string | null
+  note?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** AI 结构化评估结果 */
+export interface InvestmentEventAiResult {
+  summary?: string
+  suggest?: string
+  themes?: Array<{ name: string; reason?: string }>
+  affectedStocks?: Array<{
+    code: string
+    name: string
+    impact?: string
+    reason?: string
+    price?: number | null
+    changePct?: number | null
+    dataDate?: string | null
+  }>
+  affectedSectors?: Array<{ name: string; reason?: string }>
+}
+
+export interface CreateInvestmentEventDto {
+  title: string
+  content?: string
+  occurredAt: string
+  level?: InvestmentEventLevel
+  status?: InvestmentEventStatus
+  note?: string
+}
+
+export interface UpdateInvestmentEventDto {
+  title?: string
+  content?: string
+  occurredAt?: string
+  level?: InvestmentEventLevel
+  status?: InvestmentEventStatus
+  note?: string
+}
+
+export interface InvestmentEventListResult {
+  list: InvestmentEvent[]
+  total: number
+  page: number
+  pageSize: number
 }

@@ -25,7 +25,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 
 /** 目录项：key 对应页面锚点 data-toc-key，label 为显示名 */
@@ -67,17 +67,24 @@ const ACTIVE_THRESHOLD = 120
 
 /**
  * 重新计算当前高亮模块
- * 取「最后一个 top <= 阈值」的模块，无命中时回退首个
+ * 按锚点在视口中的垂直位置排序后，取「最后一个 top <= 阈值」的模块（首个兜底）
+ * 用 DOM 实际位置而非 items 声明顺序，避免模块挪位后目录高亮错位
  */
 function updateActive() {
   const scrollEl = document.querySelector(props.scroller)
   if (!scrollEl) return
   let current = props.items[0]?.key || ''
-  for (const item of props.items) {
-    const el = document.querySelector(`[data-toc-key="${item.key}"]`)
-    if (!el) continue
-    const top = el.getBoundingClientRect().top
-    if (top <= ACTIVE_THRESHOLD) current = item.key
+  const positions = props.items
+    .map((item) => {
+      const el = document.querySelector(`[data-toc-key="${item.key}"]`) as HTMLElement | null
+      if (!el) return null
+      return { key: item.key, top: el.getBoundingClientRect().top }
+    })
+    .filter((p): p is { key: string; top: number } => p != null)
+    .sort((a, b) => a.top - b.top)
+
+  for (const pos of positions) {
+    if (pos.top <= ACTIVE_THRESHOLD) current = pos.key
   }
   activeKey.value = current
 }
@@ -113,6 +120,11 @@ onMounted(() => {
 onUnmounted(() => {
   if (scrollEl) scrollEl.removeEventListener('scroll', onScroll)
   window.removeEventListener('resize', onScroll)
+})
+
+// 目录项增减或顺序变化后重算高亮
+watch(() => props.items.map((i) => i.key).join(','), () => {
+  updateActive()
 })
 
 defineExpose({ refresh })

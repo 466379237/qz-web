@@ -132,11 +132,42 @@
         <el-button type="primary" @click="handleBack">返回复盘列表</el-button>
       </div>
 
-      <div v-else-if="uneditedHoldings.length === 0 && currentIndex === 0" class="empty-holdings">
+      <div v-else-if="uneditedHoldings.length === 0 && currentIndex === 0 && !allDraft" class="empty-holdings">
         <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
       </div>
 
-      <div v-else-if="currentHolding" class="holding-card" data-toc-key="holding">
+      <!-- 关注股购入检查：全部持股草稿完成后展示 -->
+      <div v-else-if="allDraft" class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
+        <WatchlistPurchaseCheck
+          :check="watchlistPurchaseCheck"
+          :loading="purchaseCheckLoading"
+          :ai-loading="purchaseCheckAiLoading"
+          :saving="purchaseCheckSaving"
+          @run-ai="runWatchlistPurchaseAi"
+          @update:item="updatePurchaseCheckItem"
+          @confirm="confirmWatchlistPurchaseCheck"
+        />
+        <div class="wizard-actions">
+          <el-button @click="handleBack">
+            <el-icon><ArrowLeft /></el-icon>
+            返回
+          </el-button>
+          <div class="wizard-actions-right">
+            <el-button
+              type="success"
+              @click="handleComplete"
+              :loading="submitting"
+            >
+              <el-icon><Check /></el-icon>
+              完成个人复盘
+            </el-button>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="currentHolding" class="holding-card">
+        <!-- 持仓信息锚点：股票头图 / 指标网格 / K线，不含 AI 复盘与后续折叠模块 -->
+        <div data-toc-key="holding">
         <div class="stock-info">
           <div class="stock-name-row">
             <span class="stock-name">{{ currentHolding.stockName }}</span>
@@ -263,13 +294,15 @@
           :channel-stop-loss-range="currentRiskStatus?.channelStopLossRange"
           :channel-position="currentRiskStatus?.channelPosition"
         />
+        </div>
 
         <!-- AI 复盘结果（与股票测评共用 AiStockAssessmentPanel） -->
-        <AiStockAssessmentPanel
-          v-if="currentAiAssessment"
-          title="AI 复盘"
-          :stock="currentAiAssessment"
-        />
+        <div v-if="currentAiAssessment" data-toc-key="stockAiReview">
+          <AiStockAssessmentPanel
+            title="AI 复盘"
+            :stock="currentAiAssessment"
+          />
+        </div>
 
         <!-- 股票评估 -->
         <div class="collapse-card" data-toc-key="assessment">
@@ -384,115 +417,6 @@
           </el-collapse-transition>
         </div>
 
-        <!-- 关联计划卡片：紧邻复盘笔记，便于对照计划做复盘 -->
-        <div class="collapse-card plan-review-card" data-toc-key="planReview">
-          <div class="collapse-card__header" @click="toggleSection('planReview')">
-            <span class="collapse-card__title">
-              关联计划
-              <el-badge
-                v-if="pendingReviewPlans.length > 0"
-                :value="pendingReviewPlans.length"
-                type="danger"
-                class="plan-badge"
-              />
-            </span>
-            <div class="collapse-card__actions">
-              <el-button size="small" type="primary" @click.stop="handleAddPlan">
-                <el-icon><Plus /></el-icon> 添加计划
-              </el-button>
-              <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.planReview }">
-                <ArrowDown />
-              </el-icon>
-            </div>
-          </div>
-          <el-collapse-transition>
-            <div v-show="sectionCollapseMap.planReview" class="collapse-card__body">
-              <!-- 加载中 -->
-              <div v-if="stockPlansLoading" class="plan-loading">
-                <el-skeleton :rows="3" animated />
-              </div>
-
-              <!-- 空状态 -->
-              <el-empty
-                v-else-if="currentStockPlans.length === 0"
-                description="该股票暂无关联计划"
-                :image-size="60"
-              >
-                <el-button type="primary" size="small" @click="handleAddPlan">添加计划</el-button>
-              </el-empty>
-
-              <template v-else>
-                <!-- 待复盘组 -->
-                <div v-if="pendingReviewPlans.length > 0" class="plan-group">
-                  <div class="plan-group__title">待复盘（{{ pendingReviewPlans.length }}）</div>
-                  <div
-                    v-for="plan in pendingReviewPlans"
-                    :key="plan.id"
-                    class="plan-item"
-                  >
-                    <div class="plan-item__main">
-                      <div class="plan-item__header">
-                        <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
-                          {{ actionLabel(plan.action) }}
-                        </el-tag>
-                        <span v-if="plan.targetPrice" class="plan-item__price">¥{{ plan.targetPrice?.toFixed(3) }} 目标价</span>
-                        <span class="plan-item__date">📅 {{ normalizePlanDate(plan.planDate) }}</span>
-                        <el-tag :type="planStatusTagType(plan.status)" size="small" effect="plain">
-                          {{ planStatusLabel(plan.status) }}
-                        </el-tag>
-                      </div>
-                      <div v-if="plan.content" class="plan-item__content">{{ plan.content }}</div>
-                    </div>
-                    <el-button size="small" type="primary" @click="handleReviewPlan(plan)">复盘</el-button>
-                  </div>
-                </div>
-
-                <!-- 已复盘组（默认折叠） -->
-                <div v-if="reviewedPlans.length > 0" class="plan-group plan-group--reviewed">
-                  <el-collapse v-model="reviewedPlansCollapsed">
-                    <el-collapse-item name="reviewed">
-                      <template #title>
-                        <span class="plan-group__title">已复盘（{{ reviewedPlans.length }}）</span>
-                      </template>
-                      <div
-                        v-for="plan in reviewedPlans"
-                        :key="plan.id"
-                        class="plan-item plan-item--reviewed"
-                      >
-                        <div class="plan-item__main">
-                          <div class="plan-item__header">
-                            <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
-                              {{ actionLabel(plan.action) }}
-                            </el-tag>
-                            <span class="plan-item__date">📅 {{ normalizePlanDate(plan.planDate) }}</span>
-                            <el-tag type="success" size="small" effect="plain">已复盘</el-tag>
-                            <el-tag :type="plan.targetReached ? 'success' : 'danger'" size="small">
-                              {{ plan.targetReached ? '✓ 已达标' : '✗ 未达标' }}
-                            </el-tag>
-                            <span
-                              v-if="!plan.targetReached && plan.completionRate != null"
-                              class="plan-item__completion"
-                            >
-                              完成度 {{ plan.completionRate }}%
-                            </span>
-                          </div>
-                          <div v-if="plan.reviewNote" class="plan-item__content">{{ plan.reviewNote }}</div>
-                        </div>
-                        <el-button size="small" link @click="handleViewReviewedPlan(plan)">查看详情</el-button>
-                      </div>
-                    </el-collapse-item>
-                  </el-collapse>
-                </div>
-
-                <!-- 引导提示：完成上方计划复盘后再进行下方股票复盘 -->
-                <div v-if="pendingReviewPlans.length > 0" class="plan-review-tip">
-                  ↑ 完成上方计划复盘后，再进行下方股票复盘
-                </div>
-              </template>
-            </div>
-          </el-collapse-transition>
-        </div>
-
         <!-- 复盘笔记（含上一条记录 + 笔记输入） -->
         <div class="collapse-card" data-toc-key="reviewNotes">
           <div class="collapse-card__header" @click="toggleSection('reviewNotes')">
@@ -601,6 +525,115 @@
           </el-collapse-transition>
         </div>
 
+        <!-- 关联计划卡片：放在持仓卡片末尾 -->
+        <div class="collapse-card plan-review-card" data-toc-key="planReview">
+          <div class="collapse-card__header" @click="toggleSection('planReview')">
+            <span class="collapse-card__title">
+              关联计划
+              <el-badge
+                v-if="pendingReviewPlans.length > 0"
+                :value="pendingReviewPlans.length"
+                type="danger"
+                class="plan-badge"
+              />
+            </span>
+            <div class="collapse-card__actions">
+              <el-button size="small" type="primary" @click.stop="handleAddPlan">
+                <el-icon><Plus /></el-icon> 添加计划
+              </el-button>
+              <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.planReview }">
+                <ArrowDown />
+              </el-icon>
+            </div>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.planReview" class="collapse-card__body">
+              <!-- 加载中 -->
+              <div v-if="stockPlansLoading" class="plan-loading">
+                <el-skeleton :rows="3" animated />
+              </div>
+
+              <!-- 空状态 -->
+              <el-empty
+                v-else-if="currentStockPlans.length === 0"
+                description="该股票暂无关联计划"
+                :image-size="60"
+              >
+                <el-button type="primary" size="small" @click="handleAddPlan">添加计划</el-button>
+              </el-empty>
+
+              <template v-else>
+                <!-- 待复盘组 -->
+                <div v-if="pendingReviewPlans.length > 0" class="plan-group">
+                  <div class="plan-group__title">待复盘（{{ pendingReviewPlans.length }}）</div>
+                  <div
+                    v-for="plan in pendingReviewPlans"
+                    :key="plan.id"
+                    class="plan-item"
+                  >
+                    <div class="plan-item__main">
+                      <div class="plan-item__header">
+                        <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
+                          {{ actionLabel(plan.action) }}
+                        </el-tag>
+                        <span v-if="plan.targetPrice" class="plan-item__price">¥{{ plan.targetPrice?.toFixed(3) }} 目标价</span>
+                        <span class="plan-item__date">📅 {{ normalizePlanDate(plan.planDate) }}</span>
+                        <el-tag :type="planStatusTagType(plan.status)" size="small" effect="plain">
+                          {{ planStatusLabel(plan.status) }}
+                        </el-tag>
+                      </div>
+                      <div v-if="plan.content" class="plan-item__content">{{ plan.content }}</div>
+                    </div>
+                    <el-button size="small" type="primary" @click="handleReviewPlan(plan)">复盘</el-button>
+                  </div>
+                </div>
+
+                <!-- 已复盘组（默认折叠） -->
+                <div v-if="reviewedPlans.length > 0" class="plan-group plan-group--reviewed">
+                  <el-collapse v-model="reviewedPlansCollapsed">
+                    <el-collapse-item name="reviewed">
+                      <template #title>
+                        <span class="plan-group__title">已复盘（{{ reviewedPlans.length }}）</span>
+                      </template>
+                      <div
+                        v-for="plan in reviewedPlans"
+                        :key="plan.id"
+                        class="plan-item plan-item--reviewed"
+                      >
+                        <div class="plan-item__main">
+                          <div class="plan-item__header">
+                            <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
+                              {{ actionLabel(plan.action) }}
+                            </el-tag>
+                            <span class="plan-item__date">📅 {{ normalizePlanDate(plan.planDate) }}</span>
+                            <el-tag type="success" size="small" effect="plain">已复盘</el-tag>
+                            <el-tag :type="plan.targetReached ? 'success' : 'danger'" size="small">
+                              {{ plan.targetReached ? '✓ 已达标' : '✗ 未达标' }}
+                            </el-tag>
+                            <span
+                              v-if="!plan.targetReached && plan.completionRate != null"
+                              class="plan-item__completion"
+                            >
+                              完成度 {{ plan.completionRate }}%
+                            </span>
+                          </div>
+                          <div v-if="plan.reviewNote" class="plan-item__content">{{ plan.reviewNote }}</div>
+                        </div>
+                        <el-button size="small" link @click="handleViewReviewedPlan(plan)">查看详情</el-button>
+                      </div>
+                    </el-collapse-item>
+                  </el-collapse>
+                </div>
+
+                <!-- 引导提示：有待复盘计划时提醒先完成计划复盘 -->
+                <div v-if="pendingReviewPlans.length > 0" class="plan-review-tip">
+                  请先完成待复盘计划后再进入下一只
+                </div>
+              </template>
+            </div>
+          </el-collapse-transition>
+        </div>
+
 
         <div class="wizard-actions">
           <el-button @click="handlePrev" :disabled="currentIndex === 0">
@@ -615,10 +648,6 @@
             <el-button type="primary" @click="handleNext" v-if="!allDraft">
               下一只
               <el-icon><ArrowRight /></el-icon>
-            </el-button>
-            <el-button type="success" @click="handleComplete" v-if="allDraft" :loading="submitting">
-              <el-icon><Check /></el-icon>
-              完成个人复盘
             </el-button>
           </div>
         </div>
@@ -641,7 +670,7 @@
     v-model="showPlanDialog"
     :stock-code="currentHolding?.stockCode || ''"
     :stock-name="currentHolding?.stockName || ''"
-    :default-date="currentReviewDate"
+    :default-date="defaultPlanDate"
     :loading="planSubmitting"
     @confirm="handlePlanConfirm"
   />
@@ -656,6 +685,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'ReviewPersonal' })
+
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled } from '@element-plus/icons-vue'
@@ -664,12 +695,15 @@ import { HoldingTrendCharts } from '@/components/stock'
 import { BaseForm, DictSelect } from '@/components/base'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
+import WatchlistPurchaseCheck from '@/components/reviews/WatchlistPurchaseCheck.vue'
 import FloatingToc from '@/components/FloatingToc.vue'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
 import ReviewPlanDialog from '@/views/plans/ReviewPlanDialog.vue'
 import { isChannelStockSource } from '@/constants/strategyConfig'
 import { usePersonalReview } from '@/composables/usePersonalReview'
 import { mapToStockAiAssessment } from '@/types/stockAi'
+// @ts-ignore - holidays.js 无类型声明
+import { getNextWorkingDay } from '@/utils/holidays'
 
 const {
   // 状态
@@ -694,6 +728,8 @@ const {
   currentPrediction, todayChangeText, officialQuote, EXPECT_OPTIONS,
   currentStockPlan, stockPlanDictKey,
   completedCount, uneditedHoldings, allDraft, progress,
+  watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
+  runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
   currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
   pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
   currentWarningPrice, currentWithdrawalPrice,
@@ -711,6 +747,9 @@ const {
   handleComplete, handleBack, handleTabClick,
   toggleSection,
 } = usePersonalReview()
+
+/** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
+const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
 
 /** 当前持股对应的统一 AI 评估结构（与股票测评页一致） */
 const currentAiAssessment = computed(() => {
@@ -754,20 +793,31 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
 
 /**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名
- * 渠道商参考目录项仅股票来源为渠道商时展示（与卡片显隐联动）
+ * 渠道商参考仅渠道商来源展示；单股「AI 复盘」仅有评估结果时展示
  */
 const tocItems = computed(() => {
+  if (allDraft.value) {
+    return [
+      { key: 'aiReview', label: 'AI 复盘总览' },
+      { key: 'watchlistPurchase', label: '关注股购入检查' },
+    ]
+  }
   const items = [
     { key: 'aiReview', label: 'AI 复盘总览' },
     { key: 'holding', label: '持仓信息' },
+    { key: 'stockAiReview', label: 'AI 复盘' },
     { key: 'assessment', label: '股票评估' },
     { key: 'strategyConfig', label: '策略配置' },
     { key: 'channelRef', label: '渠道商参考' },
     { key: 'indicator', label: '股票指标' },
-    { key: 'planReview', label: '关联计划' },
     { key: 'reviewNotes', label: '复盘笔记' },
+    { key: 'planReview', label: '关联计划' },
   ]
-  return isChannelStockSource(strategyForm.stockSource) ? items : items.filter(i => i.key !== 'channelRef')
+  return items.filter((i) => {
+    if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
+    if (i.key === 'stockAiReview') return !!currentAiAssessment.value
+    return true
+  })
 })
 const floatingTocRef = ref()
 
@@ -776,14 +826,18 @@ const floatingTocRef = ref()
  * @param key 目录项 key（即锚点 data-toc-key）
  */
 function handleTocSelect(key: string) {
-  // 折叠卡片先自动展开（持仓信息为非折叠卡片，无需处理）
-  if (key !== 'holding' && sectionCollapseMap[key] === false) {
+  // 非折叠模块无需展开（持仓信息 / 单股 AI 复盘）
+  if (key === 'holding' || key === 'stockAiReview') return
+  if (sectionCollapseMap[key] === false) {
     sectionCollapseMap[key] = true
   }
 }
 
-// 切换股票后各模块卡片高度变化，刷新悬浮目录高亮位置
+// 切换股票或目录项变化后，刷新悬浮目录高亮位置
 watch(() => currentHolding.value, () => {
+  floatingTocRef.value?.refresh()
+})
+watch(tocItems, () => {
   floatingTocRef.value?.refresh()
 })
 

@@ -5,11 +5,11 @@ import { useAuthStore } from '@/stores/auth'
 /*
  * 路由结构：
  *   /login             → 公开路由，无布局
- *   / (AppLayout)      → 父布局，含侧边栏菜单 + 顶部导航栏
+ *   / (AppLayout)      → 父布局，含侧边栏菜单 + 顶部导航栏 + 多页签
  *     ├── /dashboard   → 持仓看板
  *     ├── /trades      → 上传记录
  *     ├── /records     → 记录管理（操作记录等）
- *     ├── /plans       → 计划管理
+ *     ├── /plans       → 计划管理（日历 / 定时计划）
  *     └── /settings    → 系统设置（含用户管理，仅 SUPER_ADMIN）
  */
 const routes: RouteRecordRaw[] = [
@@ -23,10 +23,11 @@ const routes: RouteRecordRaw[] = [
     redirect: '/dashboard',
     children: [
       { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/dashboard/index.vue'), meta: { title: '持仓看板' } },
-      { path: 'holding-detail', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情' } },
+      { path: 'holding-detail', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情', noCache: true } },
       { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '上传记录' } },
       {
         path: 'records',
+        name: 'RecordsLayout',
         component: () => import('@/views/records/Layout.vue'),
         meta: { title: '记录管理' },
         redirect: '/records/operations',
@@ -39,11 +40,62 @@ const routes: RouteRecordRaw[] = [
           },
         ],
       },
-      { path: 'stock-pool', name: 'StockPool', component: () => import('@/views/stock-pool/index.vue'), meta: { title: '股池管理' } },
-      { path: 'stock-pool/detail', name: 'StockPoolDetail', component: () => import('@/views/stock-pool/StockDetail.vue'), meta: { title: '股池详情' } },
-      { path: 'plans', name: 'Plans', component: () => import('@/views/plans/index.vue'), meta: { title: '计划管理' } },
+      { path: 'stock-pool', redirect: '/stock-pool/stocks' },
+      {
+        path: 'stock-pool/stocks',
+        name: 'StockPoolStocks',
+        component: () => import('@/views/stock-pool/index.vue'),
+        meta: { title: '股票', securityType: 'STOCK' },
+      },
+      {
+        path: 'stock-pool/cb',
+        name: 'StockPoolCb',
+        component: () => import('@/views/stock-pool/index.vue'),
+        meta: { title: '转债', securityType: 'CB' },
+      },
+      {
+        path: 'stock-pool/etf',
+        name: 'StockPoolEtf',
+        component: () => import('@/views/stock-pool/index.vue'),
+        meta: { title: 'ETF', securityType: 'ETF' },
+      },
+      {
+        path: 'stock-pool/concepts',
+        name: 'StockPoolConcepts',
+        component: () => import('@/views/stock-pool/concepts/index.vue'),
+        meta: { title: '概念板块' },
+      },
+      {
+        path: 'stock-pool/concepts/detail',
+        name: 'StockPoolConceptDetail',
+        component: () => import('@/views/stock-pool/concepts/ConceptDetail.vue'),
+        meta: { title: '概念板块详情', noCache: true },
+      },
+      { path: 'stock-pool/detail', name: 'StockPoolDetail', component: () => import('@/views/stock-pool/StockDetail.vue'), meta: { title: '股池详情', noCache: true } },
+      {
+        path: 'plans',
+        name: 'PlansLayout',
+        component: () => import('@/views/plans/Layout.vue'),
+        meta: { title: '计划管理' },
+        redirect: '/plans/calendar',
+        children: [
+          {
+            path: 'calendar',
+            name: 'PlanCalendar',
+            component: () => import('@/views/plans/Calendar.vue'),
+            meta: { title: '计划日历' },
+          },
+          {
+            path: 'scheduled',
+            name: 'ScheduledPlans',
+            component: () => import('@/views/plans/ScheduledPlans.vue'),
+            meta: { title: '定时计划' },
+          },
+        ],
+      },
       {
         path: 'investment',
+        name: 'InvestmentLayout',
         component: () => import('@/views/investment/Layout.vue'),
         meta: { title: '投资意向' },
         redirect: '/investment/hotspots',
@@ -56,17 +108,18 @@ const routes: RouteRecordRaw[] = [
       },
       { path: 'reviews', name: 'Reviews', component: () => import('@/views/reviews/index.vue'), meta: { title: '复盘管理' } },
       { path: 'reviews/create', name: 'ReviewCreate', component: () => import('@/views/reviews/Create.vue'), meta: { title: '新建复盘' } },
-      { path: 'reviews/personal', name: 'ReviewPersonal', component: () => import('@/views/reviews/PersonalReview.vue'), meta: { title: '个人复盘' } },
-      { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情' } },
+      { path: 'reviews/personal', name: 'ReviewPersonal', component: () => import('@/views/reviews/PersonalReview.vue'), meta: { title: '个人复盘', noCache: true } },
+      { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情', noCache: true } },
       {
         path: 'settings',
+        name: 'SettingsLayout',
         component: () => import('@/views/settings/Layout.vue'),
         meta: { title: '系统设置' },
         redirect: '/settings/common',
         children: [
           { path: 'common', name: 'SettingsCommon', component: () => import('@/views/settings/CommonSetting.vue'), meta: { title: '常用设置' } },
           { path: 'data-dict', name: 'SettingsDataDict', component: () => import('@/views/settings/DataDict.vue'), meta: { title: '数据字典' } },
-          { path: 'data-dict/detail', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理' } },
+          { path: 'data-dict/detail', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理', noCache: true } },
           {
             path: 'users',
             name: 'SettingsUsers',
@@ -77,6 +130,7 @@ const routes: RouteRecordRaw[] = [
       },
       {
         path: 'ai',
+        name: 'AiLayout',
         component: () => import('@/views/ai/Layout.vue'),
         meta: { title: 'AI 管理' },
         redirect: '/ai/settings',
@@ -84,7 +138,7 @@ const routes: RouteRecordRaw[] = [
           { path: 'settings', name: 'AiSettings', component: () => import('@/views/ai/AISetting.vue'), meta: { title: 'AI 设置' } },
           { path: 'skills', name: 'AiSkills', component: () => import('@/views/ai/SkillsManage.vue'), meta: { title: 'skills 管理' } },
           { path: 'modes', name: 'AiModes', component: () => import('@/views/ai/AiModeList.vue'), meta: { title: 'AI 模式' } },
-          { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: 'AI 模式调试' } },
+          { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: 'AI 模式调试', noCache: true } },
         ],
       },
     ],

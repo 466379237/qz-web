@@ -1,12 +1,12 @@
 <!--
- * 股池管理模块
- * 展示股池中所有股票，支持搜索、新增、编辑、删除
+ * 股池管理模块（按路由 meta.securityType 锁定股票/转债/ETF）
+ * 展示对应类型标的，支持搜索、新增、删除、跳转详情
 -->
 <template>
   <ListPage>
     <!-- 顶部操作栏 -->
     <template #toolbar>
-      <el-button type="primary" size="small" @click="handleAdd">+ 新增股池</el-button>
+      <el-button type="primary" size="small" @click="handleAdd">+ {{ addButtonLabel }}</el-button>
     </template>
 
     <!-- 查询栏 -->
@@ -72,7 +72,7 @@
   <!-- 新增股池弹窗 -->
   <EditDialog
     v-model="createDialogVisible"
-    title="新增股池"
+    :title="createDialogTitle"
     width="500px"
     submit-text="确定"
     :submitting="createSaving"
@@ -84,8 +84,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+defineOptions({ name: 'StockPool' })
+
+import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
 import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/components/base'
@@ -96,16 +98,32 @@ import { useDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage, CHANNEL_CONFIG_FIELDS, CHANNEL_FIELD_PROPS, isChannelStockSource } from '@/constants/strategyConfig'
 
+const route = useRoute()
 const router = useRouter()
 
 const store = useStockPoolStore()
 
-/** 查询栏字段配置 */
+/** 路由锁定的证券类型（STOCK / ETF / CB） */
+const lockedSecurityType = computed(() => {
+  const type = String(route.meta.securityType || 'STOCK').toUpperCase()
+  return type === 'ETF' || type === 'CB' ? type : 'STOCK'
+})
+
+/** 类型中文名（用于按钮/弹窗文案） */
+const securityTypeLabel = computed(() => {
+  if (lockedSecurityType.value === 'ETF') return 'ETF'
+  if (lockedSecurityType.value === 'CB') return '转债'
+  return '股票'
+})
+
+const addButtonLabel = computed(() => `新增${securityTypeLabel.value}`)
+const createDialogTitle = computed(() => `新增${securityTypeLabel.value}`)
+
+/** 查询栏字段配置（类型由路由锁定，不再提供筛选） */
 const searchFields: FieldConfig[] = [
-  { prop: 'stockCode', label: '证券代码', type: 'input', width: '150px', placeholder: '股票代码' },
-  { prop: 'stockName', label: '证券名称', type: 'input', width: '150px', placeholder: '股票名称' },
+  { prop: 'stockCode', label: '证券代码', type: 'input', width: '150px', placeholder: '证券代码' },
+  { prop: 'stockName', label: '证券名称', type: 'input', width: '150px', placeholder: '证券名称' },
   { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, width: '220px', placeholder: '选择行业（可多选）' },
-  { prop: 'securityType', label: '类型', type: 'select', width: '110px', placeholder: '类型', dictKey: 'security_type' },
   { prop: 'stockSource', label: '股票来源', type: 'select', width: '140px', placeholder: '股票来源', dictKey: 'stock_source' },
 ]
 
@@ -113,8 +131,7 @@ const searchFields: FieldConfig[] = [
 const filters = reactive({
   stockCode: '',
   stockName: '',
-  industry: [],  // 行业（多选，数组形式）
-  securityType: '',  // 类型（股票/ETF/可转债）
+  industry: [] as string[],
   stockSource: '',
 })
 
@@ -144,12 +161,11 @@ function industryLabel(code: string): string {
   return found ? found.label : code
 }
 
-/** 表格列配置（展示 stock_pool 全部字段） */
+/** 表格列配置（展示 stock_pool 主要字段；类型已由菜单锁定故不展示） */
 const columns: ColumnConfig[] = [
   // --- 基本信息 ---
   { prop: 'stockCode', label: '证券代码', width: 100, fixed: true, sortable: 'custom' },
   { prop: 'stockName', label: '证券名称', minWidth: 120, fixed: true, sortable: 'custom' },
-  { prop: 'securityType', label: '类型', width: 80, align: 'center', dictKey: 'security_type' },
   { prop: 'version', label: '本轮次数', width: 90, align: 'center',
     formatter: (row) => (row.version ?? 0) + 1 },
 
@@ -225,16 +241,21 @@ const columns: ColumnConfig[] = [
   { prop: 'tradingStrategy', label: '交易策略', width: 90, dictKey: 'trading_strategy' },
 ]
 
-/** 查询 */
-function handleSearch() {
-  store.page = 1
-  store.fetchList({
+/** 组装列表查询参数（始终带上锁定类型） */
+function buildListParams() {
+  return {
     stockCode: filters.stockCode || undefined,
     stockName: filters.stockName || undefined,
     industry: filters.industry?.length ? filters.industry.join(',') : undefined,
-    securityType: filters.securityType || undefined,
     stockSource: filters.stockSource || undefined,
-  })
+    securityType: lockedSecurityType.value,
+  }
+}
+
+/** 查询 */
+function handleSearch() {
+  store.page = 1
+  store.fetchList(buildListParams())
 }
 
 /** 重置 */
@@ -242,10 +263,9 @@ function handleReset() {
   filters.stockCode = ''
   filters.stockName = ''
   filters.industry = []
-  filters.securityType = ''
   filters.stockSource = ''
   store.page = 1
-  store.fetchList()
+  store.fetchList(buildListParams())
 }
 
 /** 每页条数变化 */
@@ -264,13 +284,13 @@ const createForm = reactive({
   warningLine: 40,
   withdrawalLine: 70,
   stockStatus: '持有',
-  industry: [],  // 行业（多选，数组形式）
+  industry: [] as string[],
   stockSource: '',
   note: '',
   gridTrading: '',
   tradingStrategy: '',
-  stockLock: undefined,
-  amountLock: undefined,
+  stockLock: undefined as number | undefined,
+  amountLock: undefined as number | undefined,
   // 渠道商信息（仅股票来源为渠道商时显示）
   channelBuyRange: '',
   channelStopLossRange: '',
@@ -284,8 +304,8 @@ setupWatchers()
 
 /** 基础字段 + 策略字段 + 渠道商字段合并为新增弹窗字段配置（reactive 包裹使字段 visible 属性可响应） */
 const createFields = reactive([
-  { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '股票代码' },
-  { prop: 'stockName', label: '证券名称', type: 'input', placeholder: '股票名称' },
+  { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '证券代码' },
+  { prop: 'stockName', label: '证券名称', type: 'input', placeholder: '证券名称' },
   ...STRATEGY_CONFIG_FIELDS,
   ...CHANNEL_CONFIG_FIELDS,
 ])
@@ -316,7 +336,7 @@ watch(() => createForm.stockSource, (val) => {
   CHANNEL_FIELD_PROPS.forEach(prop => {
     const field = createFields.find(f => f.prop === prop)
     if (field) field.visible = isChannel
-    if (!isChannel) createForm[prop] = ''
+    if (!isChannel) (createForm as any)[prop] = ''
   })
 })
 
@@ -341,6 +361,7 @@ async function handleCreateConfirm() {
     await store.createItem({
       stockCode: createForm.stockCode,
       stockName: createForm.stockName,
+      securityType: lockedSecurityType.value,
       warningLine: createForm.warningLine,
       withdrawalLine: createForm.withdrawalLine,
       stockStatus: createForm.stockStatus,
@@ -365,9 +386,15 @@ async function handleCreateConfirm() {
   }
 }
 
-/** 详情跳转 */
+/** 详情跳转（带上类型便于侧边栏高亮） */
 function handleDetail(row: StockPoolItem) {
-  router.push({ name: 'StockPoolDetail', query: { stockCode: row.stockCode } })
+  router.push({
+    name: 'StockPoolDetail',
+    query: {
+      stockCode: row.stockCode,
+      securityType: row.securityType || lockedSecurityType.value,
+    },
+  })
 }
 
 /** 删除 */
@@ -394,7 +421,17 @@ async function handleDeleteConfirm() {
   }
 }
 
+/** 切换证券类型子菜单时重新加载列表 */
+watch(lockedSecurityType, () => {
+  filters.stockCode = ''
+  filters.stockName = ''
+  filters.industry = []
+  filters.stockSource = ''
+  store.page = 1
+  store.fetchList(buildListParams())
+})
+
 onMounted(() => {
-  store.fetchList()
+  store.fetchList(buildListParams())
 })
 </script>

@@ -91,6 +91,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'SettingsUsers' })
+
 import { ref, computed, onMounted, reactive } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'

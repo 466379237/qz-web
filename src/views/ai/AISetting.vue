@@ -106,6 +106,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'AiSettings' })
+
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAiModels, createAiModel, updateAiModel, toggleAiModel, setDefaultAiModel, deleteAiModel, testAiModel } from '@/api/aiModel'

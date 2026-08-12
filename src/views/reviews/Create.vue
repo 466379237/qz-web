@@ -147,6 +147,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'ReviewCreate' })
+
 import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'

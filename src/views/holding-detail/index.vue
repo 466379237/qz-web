@@ -269,6 +269,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'HoldingDetail' })
+
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, WarningFilled, ArrowUp, ArrowDown, EditPen, DataAnalysis, ChatDotRound } from '@element-plus/icons-vue'

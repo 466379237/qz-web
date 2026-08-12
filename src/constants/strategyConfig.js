@@ -76,6 +76,40 @@ export function isChannelStockSource(source) {
 }
 
 /**
+ * 股票来源历史别名 → 字典 value
+ * 库内曾直存中文标签（如「东方财富自选」），与 dict_value（SELF_SELECT）不一致时
+ * el-select 无法命中选项，界面会显示成空占位「选择股票来源」
+ */
+const STOCK_SOURCE_ALIASES = {
+  东方财富自选: 'SELF_SELECT',
+  自选: 'SELF_SELECT',
+  北向大师: 'NORTH_MASTER',
+  乘风而上: 'RIDE_THE_WIND',
+  早盘之星: 'MORNING_STAR',
+  可转债池: 'CB_POOL',
+  ETF池: 'ETF_POOL',
+}
+
+/** 合法字典 value 集合（用于透传已规范编码） */
+const STOCK_SOURCE_CODES = new Set([
+  'SELF_SELECT', 'NORTH_MASTER', 'RIDE_THE_WIND', 'MORNING_STAR', 'CB_POOL', 'ETF_POOL',
+])
+
+/**
+ * 归一化股票来源为数据字典 value
+ * @param {string|null|undefined} source 原始来源（可能是中文别名或编码）
+ * @returns {string} 字典 value；无法识别时返回原值（便于排查），空则 ''
+ */
+export function normalizeStockSource(source) {
+  if (source == null || source === '') return ''
+  const raw = String(source).trim()
+  if (!raw) return ''
+  if (STOCK_SOURCE_CODES.has(raw)) return raw
+  if (STOCK_SOURCE_ALIASES[raw]) return STOCK_SOURCE_ALIASES[raw]
+  return raw
+}
+
+/**
  * 解析下拉框套餐值，如 '40_70' → { warningLine: 40, withdrawalLine: 70 }
  * 格式异常或空值时返回 null
  */

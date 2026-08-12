@@ -4,11 +4,12 @@
  * 供 holding-detail 页面和 PersonalReview 页面共用，实现"改一处两边同步"
 -->
 <template>
-  <!-- K线图（股价趋势，东方财富日K OHLC，红涨绿跌） -->
+  <!-- K线图（默认仅日K+参考线，指标按需展开） -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('stockPriceChart')">
       <div class="collapse-card__title-group">
-        <span class="collapse-card__title">K线图（股价趋势）</span>
+        <span class="collapse-card__title">K 线图</span>
+        <el-tag size="small" type="info" effect="plain" @click.stop>技术指标仅供参考</el-tag>
         <!-- 渠道商参考信息：调入区间 / 止损区间 / 仓位（有值才展示，渠道商来源股票由策略配置录入） -->
         <div v-if="channelInfoTags.length" class="channel-info" @click.stop>
           <el-tag v-for="tag in channelInfoTags" :key="tag.label" size="small" :type="tag.type" effect="plain">
@@ -23,7 +24,14 @@
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.stockPriceChart" class="collapse-card__body">
         <div v-if="klineOption" class="stock-price-chart">
-          <VChart :option="klineOption" autoresize style="height: 280px;" />
+          <div class="chart-toolbar" @click.stop>
+            <span class="chart-toolbar__label">指标参考</span>
+            <span class="chart-toolbar__hint">按需展开指标参考</span>
+            <el-checkbox v-model="indicatorVisibility.boll" label="BOLL" />
+            <el-checkbox v-model="indicatorVisibility.macd" label="MACD" />
+            <el-checkbox v-model="indicatorVisibility.kdj" label="KDJ" />
+          </div>
+          <VChart :option="klineOption" autoresize :style="{ height: `${klineChartHeight}px` }" />
         </div>
         <el-empty v-else description="暂无K线数据" :image-size="60" />
       </div>
@@ -125,6 +133,19 @@ const sectionCollapseMap = reactive({
   drawdownChart: props.defaultExpanded,
 })
 
+/** 技术指标可见性（默认均隐藏，切换股票时保持） */
+const indicatorVisibility = reactive({
+  boll: false,
+  macd: false,
+  kdj: false,
+})
+
+/** K 线图动态高度：仅主图 360px，每开一个副图 +110px，上限 520px */
+const klineChartHeight = computed(() => {
+  const subCount = (indicatorVisibility.macd ? 1 : 0) + (indicatorVisibility.kdj ? 1 : 0)
+  return Math.min(360 + subCount * 110, 520)
+})
+
 /** 切换折叠卡片展开/收起 */
 function toggleSection(key) {
   sectionCollapseMap[key] = !sectionCollapseMap[key]
@@ -153,6 +174,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   isProfit: toRef(props, 'isProfit'),
   chartDisplayDays: toRef(props, 'chartDisplayDays'),
   channelStopLossRange: toRef(props, 'channelStopLossRange'),
+  indicatorVisibility,
 })
 </script>
 
@@ -215,5 +237,27 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 .drawdown-chart,
 .stock-price-chart {
   width: 100%;
+}
+
+/* 指标工具栏 */
+.chart-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border, #ebeef5);
+}
+
+.chart-toolbar__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary, #303133);
+}
+
+.chart-toolbar__hint {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
 }
 </style>

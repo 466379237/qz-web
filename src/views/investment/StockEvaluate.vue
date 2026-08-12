@@ -71,8 +71,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+defineOptions({ name: 'InvestmentStockEvaluate' })
+
+import { ref, computed, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { BaseCard, BaseForm } from '@/components/base'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
@@ -81,6 +83,7 @@ import { createWatchlist } from '@/api/watchlist'
 import { useStockIndicator } from '@/composables/useStockIndicator'
 
 const router = useRouter()
+const route = useRoute()
 const keyword = ref('')
 const aiQueryLoading = ref(false)
 const aiQueryText = ref('')
@@ -204,6 +207,13 @@ async function handleAdd() {
 function goBack() {
   router.push({ name: 'InvestmentStocks' })
 }
+
+onMounted(() => {
+  const kw = String(route.query.keyword || '').trim()
+  if (!kw) return
+  keyword.value = kw
+  void handleAiQuery()
+})
 </script>
 
 <style scoped>

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { login as loginApi, logout as logoutApi, getProfile, changePassword as changePasswordApi } from '@/api/auth'
 import type { User, LoginDto, ChangePasswordDto } from '@/types'
+import { useTabsStore } from '@/stores/tabs'
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(null)
@@ -35,6 +36,7 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.removeItem('user')
       sessionStorage.removeItem('token')
       sessionStorage.removeItem('user')
+      useTabsStore().clearTabs()
       return false
     }
   }
@@ -59,6 +61,8 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem('user')
     sessionStorage.removeItem('token')
     sessionStorage.removeItem('user')
+    // 清空多页签缓存，避免下次登录残留
+    useTabsStore().clearTabs()
   }
 
   /** 修改自己的密码 */

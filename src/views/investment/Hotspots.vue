@@ -20,7 +20,7 @@
         </div>
 
         <p class="hotspots__meta">
-          涨幅前10板块（{{ periodData.rankMetric }}）· 数据来自妙想 mx-data，拉取于 {{ hotspotsChartData.fetchedAt }}
+          涨幅前10板块（{{ periodData.rankMetric }}）· 数据来自妙想 mx-data，拉取于 {{ chartFetchedAt }}
         </p>
 
         <div v-if="hasData" class="hotspots__chart-wrap">
@@ -38,58 +38,81 @@
 
     <BaseCard title="板块推荐" body-padding="16px 24px 24px" class="hotspots-recommend-card">
       <p class="hotspots__meta">
-        基于当前页签涨幅前4板块 · 数据来自妙想 mx-xuangu / mx-data，拉取于 {{ hotspotsRecommendData.fetchedAt }}
+        基于当前页签涨幅前4板块 · 数据来自妙想 mx-xuangu / mx-data，拉取于 {{ recommendFetchedAt }}
       </p>
 
-      <div v-if="recommends.length" class="recommend-grid">
-        <div v-for="item in recommends" :key="item.sectorName" class="recommend-panel">
-          <h3 class="recommend-panel__title">{{ item.sectorName }}</h3>
+      <el-tabs
+        v-if="recommends.length"
+        v-model="activeSectorTab"
+        class="recommend-sector-tabs"
+      >
+        <el-tab-pane
+          v-for="item in recommends"
+          :key="sectorTabKey(item)"
+          :name="sectorTabKey(item)"
+          :label="sectorTabLabel(item)"
+        >
+          <div class="recommend-panel">
+            <div class="recommend-block">
+              <div class="recommend-block__label">推荐股票</div>
+              <el-table
+                v-if="item.stocks.length"
+                :data="item.stocks"
+                size="small"
+                stripe
+                class="recommend-table"
+              >
+                <el-table-column prop="code" label="代码" width="88" />
+                <el-table-column prop="name" label="名称" min-width="96" show-overflow-tooltip />
+                <el-table-column label="涨跌幅" width="88" align="right">
+                  <template #default="{ row }">
+                    <span :class="changeClass(row.changePct)">{{ formatPct(row.changePct) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="投资价值" min-width="220">
+                  <template #default="{ row }">
+                    <div class="recommend-analysis-cell">
+                      {{ row.analysis?.trim() || '-' }}
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="88" fixed="right">
+                  <template #default="{ row }">
+                    <el-button type="primary" link size="small" @click="goEvaluate(row)">
+                      去测评
+                    </el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <el-empty v-else description="暂无推荐股票" :image-size="48" />
+            </div>
 
-          <div class="recommend-block">
-            <div class="recommend-block__label">推荐股票</div>
-            <el-table
-              v-if="item.stocks.length"
-              :data="item.stocks"
-              size="small"
-              stripe
-              class="recommend-table"
-            >
-              <el-table-column prop="code" label="代码" width="88" />
-              <el-table-column prop="name" label="名称" min-width="96" show-overflow-tooltip />
-              <el-table-column label="涨跌幅" width="88" align="right">
-                <template #default="{ row }">
-                  <span :class="changeClass(row.changePct)">{{ formatPct(row.changePct) }}</span>
-                </template>
-              </el-table-column>
-            </el-table>
-            <el-empty v-else description="暂无推荐股票" :image-size="48" />
+            <div class="recommend-block">
+              <div class="recommend-block__label">相关 ETF</div>
+              <el-table
+                v-if="item.etfs.length"
+                :data="item.etfs"
+                size="small"
+                stripe
+                class="recommend-table"
+              >
+                <el-table-column prop="code" label="代码" width="88" />
+                <el-table-column label="名称" min-width="96" show-overflow-tooltip>
+                  <template #default="{ row }">
+                    {{ shortEtfName(row.name) }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="涨跌幅" width="88" align="right">
+                  <template #default="{ row }">
+                    <span :class="changeClass(row.changePct)">{{ formatPct(row.changePct) }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <el-empty v-else description="暂无相关 ETF" :image-size="48" />
+            </div>
           </div>
-
-          <div class="recommend-block">
-            <div class="recommend-block__label">相关 ETF</div>
-            <el-table
-              v-if="item.etfs.length"
-              :data="item.etfs"
-              size="small"
-              stripe
-              class="recommend-table"
-            >
-              <el-table-column prop="code" label="代码" width="88" />
-              <el-table-column label="名称" min-width="96" show-overflow-tooltip>
-                <template #default="{ row }">
-                  {{ shortEtfName(row.name) }}
-                </template>
-              </el-table-column>
-              <el-table-column label="涨跌幅" width="88" align="right">
-                <template #default="{ row }">
-                  <span :class="changeClass(row.changePct)">{{ formatPct(row.changePct) }}</span>
-                </template>
-              </el-table-column>
-            </el-table>
-            <el-empty v-else description="暂无相关 ETF" :image-size="48" />
-          </div>
-        </div>
-      </div>
+        </el-tab-pane>
+      </el-tabs>
       <el-empty v-else description="暂无板块推荐数据" />
     </BaseCard>
 
@@ -103,7 +126,26 @@
         <span>周期：{{ periodLabel(aiQueryMeta.period) }}</span>
         <span>模式：{{ aiQueryMeta.usedAiMode.modeName }}</span>
         <span>模型：{{ aiQueryMeta.usedAiModel.modelName }}</span>
+        <span v-if="aiQueryMeta.dataFetchedAt">数据：{{ aiQueryMeta.dataFetchedAt }}</span>
+        <span v-if="aiQueryMeta.dataSource">{{ dataSourceLabel(aiQueryMeta.dataSource) }}</span>
+        <span v-if="aiQueryMeta.poolSync">股库：{{ poolSyncLabel(aiQueryMeta.poolSync) }}</span>
       </div>
+      <el-alert
+        v-if="aiQueryMeta?.dataSource === 'stale_snapshot'"
+        type="warning"
+        :title="`实时拉取失败，已使用上次快照${aiQueryMeta.liveError ? `（${aiQueryMeta.liveError}）` : ''}`"
+        show-icon
+        :closable="false"
+        class="ai-result__alert"
+      />
+      <el-alert
+        v-if="aiQueryMeta?.poolSync?.errors?.length"
+        type="warning"
+        :title="`部分落库失败：${aiQueryMeta.poolSync.errors.slice(0, 3).join('；')}`"
+        show-icon
+        :closable="false"
+        class="ai-result__alert"
+      />
       <el-alert
         v-if="aiQueryError"
         type="error"
@@ -118,7 +160,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+defineOptions({ name: 'InvestmentHotspots' })
+
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, LineChart } from 'echarts/charts'
@@ -136,12 +181,19 @@ import {
   hotspotsChartData,
   getPeriodChartData,
   type HotspotPeriod,
+  type HotspotsChartBundle,
+  type PeriodChartData,
 } from './hotspotsChartData'
 import {
   hotspotsRecommendData,
   getPeriodRecommends,
+  type SectorRecommend,
+  type HotspotsRecommendBundle,
 } from './hotspotsRecommendData'
-import { aiQueryHotspots, type HotspotAiQueryResult } from '@/api/hotspot'
+import { aiQueryHotspots, getHotspotSnapshot, type HotspotAiQueryResult } from '@/api/hotspot'
+import type { RecommendStock } from './hotspotsRecommendData'
+
+const router = useRouter()
 
 use([
   CanvasRenderer,
@@ -174,12 +226,58 @@ const aiQueryText = ref('')
 const aiQueryError = ref('')
 const aiQueryMeta = ref<{
   period: HotspotPeriod
+  dataFetchedAt?: string
+  dataSource?: 'live' | 'stale_snapshot'
+  liveError?: string | null
+  poolSync?: HotspotAiQueryResult['poolSync']
   usedAiMode: { id: number; modeName: string }
   usedAiModel: { id: number; modelName: string }
 } | null>(null)
 
-const periodData = computed(() => getPeriodChartData(activePeriod.value))
-const recommends = computed(() => getPeriodRecommends(activePeriod.value))
+/** 服务端快照覆盖静态图表 */
+const liveChartByPeriod = ref<Partial<Record<HotspotPeriod, PeriodChartData>>>({})
+const liveChartFetchedAt = ref<string | null>(null)
+const liveRecommendFetchedAt = ref<string | null>(null)
+const chartFetchedAt = computed(() => liveChartFetchedAt.value || hotspotsChartData.fetchedAt)
+const recommendFetchedAt = computed(() => liveRecommendFetchedAt.value || hotspotsRecommendData.fetchedAt)
+
+const periodData = computed(() => {
+  const live = liveChartByPeriod.value[activePeriod.value]
+  if (live) return live
+  return getPeriodChartData(activePeriod.value)
+})
+
+/** AI 查询 / 快照刷新后覆盖静态推荐（含 analysis） */
+const liveRecommendsByPeriod = ref<Partial<Record<HotspotPeriod, ReturnType<typeof getPeriodRecommends>>>>({})
+const recommends = computed(() => {
+  return liveRecommendsByPeriod.value[activePeriod.value] || getPeriodRecommends(activePeriod.value)
+})
+
+/** 当前选中的推荐板块页签 */
+const activeSectorTab = ref('')
+
+function sectorTabKey(item: SectorRecommend): string {
+  return item.sectorCode || item.sectorName
+}
+
+function sectorTabLabel(item: SectorRecommend): string {
+  return item.sectorCode ? `${item.sectorName} ${item.sectorCode}` : item.sectorName
+}
+
+function syncActiveSectorTab() {
+  const list = recommends.value
+  if (!list.length) {
+    activeSectorTab.value = ''
+    return
+  }
+  const keys = list.map(sectorTabKey)
+  if (!keys.includes(activeSectorTab.value)) {
+    activeSectorTab.value = keys[0]
+  }
+}
+
+watch(recommends, syncActiveSectorTab, { immediate: true })
+watch(activePeriod, syncActiveSectorTab)
 
 function periodLabel(period: HotspotPeriod) {
   if (period === 'week') return '本周'
@@ -187,17 +285,106 @@ function periodLabel(period: HotspotPeriod) {
   return '今天'
 }
 
-/** 调用常用配置中的热点风向 AI 模式/模型 */
+function dataSourceLabel(source: 'live' | 'stale_snapshot') {
+  return source === 'live' ? '来源：实时拉取' : '来源：降级快照'
+}
+
+function poolSyncLabel(sync: NonNullable<HotspotAiQueryResult['poolSync']>) {
+  return `概念+${sync.conceptsCreated}/更新${sync.conceptsUpdated} · 成分+${sync.conceptStocksAdded} · 股池股+${sync.poolStocksCreated} ETF+${sync.poolEtfsCreated}`
+}
+
+/** 应用服务端快照到页面（图表 + 推荐） */
+function applySnapshot(chart: HotspotsChartBundle | null | undefined, recommend: HotspotsRecommendBundle | null | undefined) {
+  if (chart) {
+    if (chart.fetchedAt) liveChartFetchedAt.value = chart.fetchedAt
+    const next: Partial<Record<HotspotPeriod, PeriodChartData>> = { ...liveChartByPeriod.value }
+    for (const p of ['today', 'week', 'month'] as HotspotPeriod[]) {
+      if (chart[p]) next[p] = chart[p] as PeriodChartData
+    }
+    liveChartByPeriod.value = next
+  }
+  if (recommend) {
+    if (recommend.fetchedAt) liveRecommendFetchedAt.value = recommend.fetchedAt
+    const nextRec: Partial<Record<HotspotPeriod, ReturnType<typeof getPeriodRecommends>>> = {
+      ...liveRecommendsByPeriod.value,
+    }
+    for (const p of ['today', 'week', 'month'] as HotspotPeriod[]) {
+      const list = recommend[p]
+      if (Array.isArray(list)) {
+        nextRec[p] = list.map((item) => ({
+          sectorName: item.sectorName,
+          sectorCode: item.sectorCode ?? null,
+          stocks: (item.stocks || []).map((s) => ({
+            code: s.code,
+            name: s.name,
+            changePct: s.changePct ?? null,
+            analysis: s.analysis ?? null,
+          })),
+          etfs: (item.etfs || []).map((e) => ({
+            code: e.code,
+            name: e.name,
+            changePct: e.changePct ?? null,
+          })),
+        }))
+      }
+    }
+    liveRecommendsByPeriod.value = nextRec
+  }
+}
+
+async function loadSnapshot() {
+  try {
+    const res = await getHotspotSnapshot()
+    if (res.code !== 0 || !res.data) return
+    if (!res.data.chart && !res.data.recommend) return
+    applySnapshot(res.data.chart, res.data.recommend)
+  } catch {
+    /* 无快照时保留静态 TS，静默回退 */
+  }
+}
+
+/** 调用常用配置中的热点风向 AI 模式/模型（查询前后端实时拉最新行情） */
 async function handleAiQuery() {
   aiQueryLoading.value = true
   aiQueryError.value = ''
   try {
     const res = await aiQueryHotspots({ period: activePeriod.value })
     const data = res.data as HotspotAiQueryResult
+    if (Array.isArray(data.recommends)) {
+      liveRecommendsByPeriod.value = {
+        ...liveRecommendsByPeriod.value,
+        [data.period]: data.recommends.map((item) => ({
+          sectorName: item.sectorName,
+          sectorCode: item.sectorCode ?? null,
+          stocks: (item.stocks || []).map((s) => ({
+            code: s.code,
+            name: s.name,
+            changePct: s.changePct ?? null,
+            analysis: s.analysis ?? null,
+          })),
+          etfs: (item.etfs || []).map((e) => ({
+            code: e.code,
+            name: e.name,
+            changePct: e.changePct ?? null,
+          })),
+        })),
+      }
+    }
+    // AI 查询会写盘，再拉快照刷新图表
+    await loadSnapshot()
     aiQueryMeta.value = {
       period: data.period,
+      dataFetchedAt: data.dataFetchedAt,
+      dataSource: data.dataSource,
+      liveError: data.liveError,
+      poolSync: data.poolSync,
       usedAiMode: data.usedAiMode,
       usedAiModel: data.usedAiModel,
+    }
+    if (data.poolSync && !data.poolSync.errors?.length) {
+      ElMessage.success(
+        `已同步股池：概念 ${data.poolSync.conceptsCreated + data.poolSync.conceptsUpdated}，股票+${data.poolSync.poolStocksCreated}，ETF+${data.poolSync.poolEtfsCreated}`,
+      )
     }
     const result = data.result
     const run = result?.run
@@ -239,6 +426,16 @@ function changeClass(value: number | null | undefined): string {
 }
 
 /** ETF 全称过长时截成可读短名 */
+/** 跳转股票测评页，完成测评后可加入关注 */
+function goEvaluate(row: RecommendStock) {
+  const code = String(row.code || '').trim()
+  if (!code) return
+  router.push({
+    name: 'InvestmentStockEvaluate',
+    query: { keyword: code },
+  })
+}
+
 function shortEtfName(name: string): string {
   if (!name) return '-'
   const m = name.match(/[\u4e00-\u9fffA-Za-z0-9]*ETF/)
@@ -246,10 +443,17 @@ function shortEtfName(name: string): string {
   return name.length > 16 ? `${name.slice(0, 16)}…` : name
 }
 
+/** 板块展示名：有 BK 码则「名称(BKxxxx)」 */
+function formatSectorLabel(name: string, code: string | null | undefined): string {
+  return code ? `${name}(${code})` : name
+}
+
 /** 今日截面柱状图 */
 function buildBarOption(): EChartsOption {
   const data = periodData.value
   const categories = data.categories?.length ? data.categories : data.topNames
+  const codes = data.codes || []
+  const labels = categories.map((name, i) => formatSectorLabel(name, codes[i]))
   const values = data.series[0]?.changePct ?? []
   return {
     animation: true,
@@ -259,24 +463,36 @@ function buildBarOption(): EChartsOption {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      valueFormatter: (value) => {
-        if (value == null || value === '') return '-'
-        const num = Number(value)
-        return `${num > 0 ? '+' : ''}${num.toFixed(2)}%`
+      formatter: (params: any) => {
+        const list = Array.isArray(params) ? params : [params]
+        const first = list[0]
+        const idx = first?.dataIndex ?? 0
+        const rawName = categories[idx] || first?.name || ''
+        const code = codes[idx]
+        const title = formatSectorLabel(rawName, code)
+        const lines = list.map((p: any) => {
+          const num = p?.value == null || p.value === '' ? null : Number(p.value)
+          const pct = num == null || Number.isNaN(num)
+            ? '-'
+            : `${num > 0 ? '+' : ''}${num.toFixed(2)}%`
+          return `${p.marker || ''}${p.seriesName || '涨跌幅'}：${pct}`
+        })
+        return [title, ...lines].join('<br/>')
       },
     },
     grid: {
       left: 48,
       right: 24,
       top: 24,
-      bottom: 72,
+      bottom: 88,
     },
     xAxis: {
       type: 'category',
-      data: categories,
+      data: labels,
       axisLabel: {
         interval: 0,
-        rotate: 30,
+        rotate: 35,
+        fontSize: 11,
       },
     },
     yAxis: {
@@ -318,6 +534,9 @@ function buildBarOption(): EChartsOption {
 /** 本周/本月多系列折线图 */
 function buildLineOption(): EChartsOption {
   const data = periodData.value
+  const codes = data.codes || []
+  const nameToCode = new Map<string, string | null>()
+  data.topNames.forEach((n, i) => nameToCode.set(n, codes[i] ?? null))
   return {
     color: SERIES_COLORS,
     animation: true,
@@ -326,16 +545,26 @@ function buildLineOption(): EChartsOption {
     animationDurationUpdate: 800,
     tooltip: {
       trigger: 'axis',
-      valueFormatter: (value) => {
-        if (value == null || value === '') return '-'
-        const num = Number(value)
-        return `${num > 0 ? '+' : ''}${num.toFixed(2)}%`
+      formatter: (params: any) => {
+        const list = Array.isArray(params) ? params : [params]
+        const axis = list[0]?.axisValueLabel || list[0]?.axisValue || ''
+        const lines = list.map((p: any) => {
+          const code = nameToCode.get(p.seriesName) ?? null
+          const label = formatSectorLabel(p.seriesName, code)
+          const num = p?.value == null || p.value === '' ? null : Number(p.value)
+          const pct = num == null || Number.isNaN(num)
+            ? '-'
+            : `${num > 0 ? '+' : ''}${num.toFixed(2)}%`
+          return `${p.marker || ''}${label}：${pct}`
+        })
+        return [axis, ...lines].join('<br/>')
       },
     },
     legend: {
       type: 'scroll',
       top: 0,
       left: 'center',
+      formatter: (name: string) => formatSectorLabel(name, nameToCode.get(name)),
     },
     grid: {
       left: 52,
@@ -419,6 +648,10 @@ watch(activePeriod, async () => {
   await nextTick()
   animToken.value += 1
 })
+
+onMounted(() => {
+  void loadSnapshot()
+})
 </script>
 
 <style scoped>
@@ -471,24 +704,17 @@ watch(activePeriod, async () => {
   cursor: pointer;
 }
 
-.recommend-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+.recommend-sector-tabs {
+  margin-top: 4px;
+}
+
+.recommend-sector-tabs :deep(.el-tabs__header) {
+  margin-bottom: 12px;
 }
 
 .recommend-panel {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--radius, 8px);
-  padding: 12px 14px 14px;
-  background: var(--el-bg-color);
-}
-
-.recommend-panel__title {
-  margin: 0 0 10px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  padding: 0;
+  background: transparent;
 }
 
 .recommend-block + .recommend-block {
@@ -503,6 +729,12 @@ watch(activePeriod, async () => {
 
 .recommend-table {
   width: 100%;
+}
+
+.recommend-analysis-cell {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.5;
 }
 
 .pct-up {

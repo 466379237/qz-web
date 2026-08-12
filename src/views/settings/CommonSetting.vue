@@ -107,6 +107,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'SettingsCommon' })
+
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSysConfigs, createSysConfig, updateSysConfig, toggleSysConfig, deleteSysConfig } from '@/api/sysConfig'
@@ -128,6 +130,10 @@ const STOCK_EVAL_AI_MODE_CONFIG_KEY = 'stock_eval_ai_mode_id'
 const STOCK_EVAL_AI_MODEL_CONFIG_KEY = 'stock_eval_ai_model_id'
 /** 股票 AI 模式（复盘 / 测评共用） */
 const STOCK_AI_MODE_CONFIG_KEY = 'stock_ai_mode_id'
+/** 关注事件选用的 AI 模式配置键 */
+const EVENT_AI_MODE_CONFIG_KEY = 'event_ai_mode_id'
+/** 关注事件选用的大模型配置键（空=全局默认） */
+const EVENT_AI_MODEL_CONFIG_KEY = 'event_ai_model_id'
 
 const configs = ref<any[]>([])
 const loading = ref(false)
@@ -227,6 +233,14 @@ function isStockAiModeKey(key?: string) {
   return key === STOCK_AI_MODE_CONFIG_KEY
 }
 
+function isEventAiModeKey(key?: string) {
+  return key === EVENT_AI_MODE_CONFIG_KEY
+}
+
+function isEventAiModelKey(key?: string) {
+  return key === EVENT_AI_MODEL_CONFIG_KEY
+}
+
 function isHotspotAiModelKey(key?: string) {
   return key === HOTSPOT_AI_MODEL_CONFIG_KEY
 }
@@ -240,10 +254,11 @@ function isAiModeSelectKey(key?: string) {
     || isHotspotAiModeKey(key)
     || isStockEvalAiModeKey(key)
     || isStockAiModeKey(key)
+    || isEventAiModeKey(key)
 }
 
 function isOptionalAiModelKey(key?: string) {
-  return isHotspotAiModelKey(key) || isStockEvalAiModelKey(key)
+  return isHotspotAiModelKey(key) || isStockEvalAiModelKey(key) || isEventAiModelKey(key)
 }
 
 function isProtectedAiConfigKey(key?: string) {
@@ -484,6 +499,12 @@ watch(
     } else if (isStockAiModeKey(key)) {
       addForm.value.configGroup = 'ai'
       if (!addForm.value.configName) addForm.value.configName = '股票AI模式（复盘/测评共用）'
+    } else if (isEventAiModeKey(key)) {
+      addForm.value.configGroup = 'ai'
+      if (!addForm.value.configName) addForm.value.configName = '关注事件AI模式'
+    } else if (isEventAiModelKey(key)) {
+      addForm.value.configGroup = 'ai'
+      if (!addForm.value.configName) addForm.value.configName = '关注事件AI模型'
     }
   },
 )

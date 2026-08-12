@@ -1,23 +1,371 @@
 <!--
- * 关注事件 — 占位页
+ * 关注事件列表
+ * 展示用户关注的事件及 AI 影响评估结果
 -->
 <template>
-  <BaseCard title="关注事件" body-padding="48px 24px">
-    <div class="placeholder">
-      <el-empty description="功能开发中" />
-    </div>
-  </BaseCard>
+  <ListPage title="关注事件">
+    <template #toolbar>
+      <el-button type="primary" plain size="small" @click="importVisible = true">批量导入</el-button>
+      <el-button type="primary" size="small" @click="openCreate">新增事件</el-button>
+    </template>
+
+    <template #search>
+      <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset" />
+    </template>
+
+    <template #table>
+      <BaseTable
+        :columns="columns"
+        :data="list"
+        :loading="loading"
+        stripe
+        show-actions
+        action-width="220"
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @page-change="handlePageChange"
+        @size-change="handleSizeChange"
+      >
+        <template #col-title="{ row }">
+          <el-tooltip
+            v-if="row.title"
+            :content="row.content || row.title"
+            placement="top"
+            :show-after="400"
+          >
+            <span class="title-cell">{{ row.title }}</span>
+          </el-tooltip>
+          <span v-else>-</span>
+        </template>
+        <template #col-occurredAt="{ row }">
+          {{ formatDateTime(row.occurredAt) }}
+        </template>
+        <template #col-followedAt="{ row }">
+          {{ formatDateTime(row.followedAt) }}
+        </template>
+        <template #col-level="{ row }">
+          <el-tag size="small" :type="levelTagType(row.level)">{{ levelLabel(row.level) }}</el-tag>
+        </template>
+        <template #col-status="{ row }">
+          <el-tag size="small" :type="statusTagType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+        </template>
+        <template #col-aiEvalStatus="{ row }">
+          <el-tag size="small" :type="aiEvalTagType(row.aiEvalStatus)">
+            <span v-if="row.aiEvalStatus === 'AI_RUNNING'" class="eval-running">
+              <el-icon class="is-loading"><Loading /></el-icon>
+            </span>
+            {{ aiEvalLabel(row.aiEvalStatus) }}
+          </el-tag>
+        </template>
+        <template #col-aiSuggest="{ row }">
+          <el-tooltip v-if="row.aiSuggest" :content="row.aiSuggest" placement="top" :show-after="400">
+            <span class="suggest-cell">{{ row.aiSuggest }}</span>
+          </el-tooltip>
+          <span v-else>-</span>
+        </template>
+        <template #action="{ row }">
+          <el-button size="small" type="primary" link @click="handleView(row)">查看</el-button>
+          <el-button size="small" type="primary" link @click="handleEdit(row)">编辑</el-button>
+          <el-button
+            size="small"
+            type="warning"
+            link
+            :disabled="row.aiEvalStatus === 'AI_RUNNING'"
+            :loading="reevaluatingId === row.id"
+            @click="handleReEval(row)"
+          >
+            重新评估
+          </el-button>
+          <el-button size="small" type="danger" link @click="handleDelete(row)">删除</el-button>
+        </template>
+      </BaseTable>
+    </template>
+  </ListPage>
+
+  <EventFormDialog
+    v-model="formVisible"
+    :is-edit="formIsEdit"
+    :event="formTarget"
+    @saved="handleFormSaved"
+  />
+
+  <EventBatchImportDialog v-model="importVisible" @imported="handleFormSaved" />
+
+  <EventDetailDrawer v-model="detailVisible" :event="detailTarget" />
+
+  <ConfirmDialog
+    v-model="deleteDialogVisible"
+    title="确认删除"
+    :message="deleteMessage"
+    confirm-text="删除"
+    @confirm="handleDeleteConfirm"
+  />
 </template>
 
 <script setup lang="ts">
-import { BaseCard } from '@/components/base'
+defineOptions({ name: 'InvestmentEvents' })
+
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Loading } from '@element-plus/icons-vue'
+import { ListPage, SearchBar, BaseTable, ConfirmDialog } from '@/components/base'
+import type { ColumnConfig, FieldConfig } from '@/components/base'
+import EventFormDialog from '@/components/investment/EventFormDialog.vue'
+import EventBatchImportDialog from '@/components/investment/EventBatchImportDialog.vue'
+import EventDetailDrawer from '@/components/investment/EventDetailDrawer.vue'
+import {
+  getInvestmentEvents,
+  deleteInvestmentEvent,
+  runInvestmentEventAiEval,
+} from '@/api/investmentEvent'
+import type { InvestmentEvent } from '@/types'
+import { formatDateTime } from '@/utils/format'
+import {
+  levelLabel,
+  levelTagType,
+  statusLabel,
+  statusTagType,
+  aiEvalLabel,
+  aiEvalTagType,
+} from '@/utils/investmentEvent'
+
+const loading = ref(false)
+const list = ref<InvestmentEvent[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(20)
+const reevaluatingId = ref<number | null>(null)
+
+const filters = reactive({
+  keyword: '',
+  status: '',
+  level: '',
+  aiEvalStatus: '',
+})
+
+const searchFields: FieldConfig[] = [
+  { prop: 'keyword', label: '事件', type: 'input', width: '180px', placeholder: '标题或内容关键词' },
+  {
+    prop: 'status',
+    label: '状态',
+    type: 'select',
+    width: '120px',
+    placeholder: '全部',
+    clearable: true,
+    options: [
+      { label: '关注', value: 'FOLLOWING' },
+      { label: '紧急', value: 'URGENT' },
+      { label: '忽略', value: 'IGNORED' },
+      { label: '押后', value: 'DEFERRED' },
+    ],
+  },
+  {
+    prop: 'level',
+    label: '等级',
+    type: 'select',
+    width: '100px',
+    placeholder: '全部',
+    clearable: true,
+    options: [
+      { label: '高', value: 'HIGH' },
+      { label: '中', value: 'MEDIUM' },
+      { label: '低', value: 'LOW' },
+    ],
+  },
+  {
+    prop: 'aiEvalStatus',
+    label: 'AI评估',
+    type: 'select',
+    width: '120px',
+    placeholder: '全部',
+    clearable: true,
+    options: [
+      { label: '待评估', value: 'PENDING' },
+      { label: '正在评估', value: 'AI_RUNNING' },
+      { label: '已评估', value: 'AI_DONE' },
+      { label: '评估失败', value: 'AI_ERROR' },
+    ],
+  },
+]
+
+const columns: ColumnConfig[] = [
+  { prop: 'id', label: 'ID', width: 72 },
+  { prop: 'title', label: '事件', minWidth: 180 },
+  { prop: 'occurredAt', label: '发生时间', width: 150 },
+  { prop: 'followedAt', label: '关注时间', width: 150 },
+  { prop: 'level', label: '等级', width: 80 },
+  { prop: 'status', label: '状态', width: 88 },
+  { prop: 'aiEvalStatus', label: 'AI评估状态', width: 120 },
+  { prop: 'aiSuggest', label: 'AI建议', minWidth: 200 },
+]
+
+const hasRunningEval = computed(() => list.value.some((item) => item.aiEvalStatus === 'AI_RUNNING'))
+
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+function startPolling() {
+  stopPolling()
+  if (!hasRunningEval.value) return
+  pollTimer = setInterval(() => {
+    fetchList({ silent: true })
+  }, 3000)
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function fetchList(options?: { silent?: boolean }) {
+  if (!options?.silent) loading.value = true
+  try {
+    const res = await getInvestmentEvents({
+      page: page.value,
+      pageSize: pageSize.value,
+      keyword: filters.keyword || undefined,
+      status: (filters.status || undefined) as InvestmentEvent['status'] | undefined,
+      level: (filters.level || undefined) as InvestmentEvent['level'] | undefined,
+      aiEvalStatus: (filters.aiEvalStatus || undefined) as InvestmentEvent['aiEvalStatus'] | undefined,
+    })
+    const data = res.data
+    list.value = data?.list || []
+    total.value = data?.total || 0
+    if (hasRunningEval.value) {
+      startPolling()
+    } else {
+      stopPolling()
+    }
+  } catch {
+    if (!options?.silent) {
+      list.value = []
+      total.value = 0
+    }
+  } finally {
+    if (!options?.silent) loading.value = false
+  }
+}
+
+function handleSearch() {
+  page.value = 1
+  fetchList()
+}
+
+function handleReset() {
+  filters.keyword = ''
+  filters.status = ''
+  filters.level = ''
+  filters.aiEvalStatus = ''
+  page.value = 1
+  fetchList()
+}
+
+function handlePageChange(p: number) {
+  page.value = p
+  fetchList()
+}
+
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
+  fetchList()
+}
+
+const formVisible = ref(false)
+const formIsEdit = ref(false)
+const formTarget = ref<InvestmentEvent | null>(null)
+const importVisible = ref(false)
+
+function openCreate() {
+  formIsEdit.value = false
+  formTarget.value = null
+  formVisible.value = true
+}
+
+function handleEdit(row: InvestmentEvent) {
+  formIsEdit.value = true
+  formTarget.value = row
+  formVisible.value = true
+}
+
+function handleFormSaved() {
+  fetchList()
+}
+
+const detailVisible = ref(false)
+const detailTarget = ref<InvestmentEvent | null>(null)
+
+function handleView(row: InvestmentEvent) {
+  detailTarget.value = row
+  detailVisible.value = true
+}
+
+async function handleReEval(row: InvestmentEvent) {
+  if (row.aiEvalStatus === 'AI_RUNNING') return
+  reevaluatingId.value = row.id
+  try {
+    await runInvestmentEventAiEval(row.id)
+    ElMessage.success('AI 评估已启动')
+    await fetchList()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    reevaluatingId.value = null
+  }
+}
+
+const deleteDialogVisible = ref(false)
+const deleteTarget = ref<InvestmentEvent | null>(null)
+const deleteMessage = computed(() => {
+  const row = deleteTarget.value
+  if (!row) return '确认删除该关注事件？'
+  return `确认删除事件「${row.title}」？`
+})
+
+function handleDelete(row: InvestmentEvent) {
+  deleteTarget.value = row
+  deleteDialogVisible.value = true
+}
+
+async function handleDeleteConfirm() {
+  const row = deleteTarget.value
+  if (!row) return
+  try {
+    await deleteInvestmentEvent(row.id)
+    ElMessage.success('已删除')
+    await fetchList()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    deleteDialogVisible.value = false
+    deleteTarget.value = null
+  }
+}
+
+onMounted(() => {
+  fetchList()
+})
+
+onUnmounted(() => {
+  stopPolling()
+})
 </script>
 
 <style scoped>
-.placeholder {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 240px;
+.title-cell,
+.suggest-cell {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.eval-running {
+  margin-right: 4px;
+  vertical-align: middle;
 }
 </style>

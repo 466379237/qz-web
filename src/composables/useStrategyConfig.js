@@ -7,7 +7,7 @@
  *   setupWatchers()  // 在 setup 中调用一次，设置 stockLock ↔ amountLock 互斥监听
  */
 import { reactive, watch } from 'vue'
-import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource } from '@/constants/strategyConfig'
+import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
 /**
@@ -33,7 +33,7 @@ export function useStrategyConfig() {
     form.withdrawalLine = data.withdrawalLine
     form.stockStatus = data.stockStatus || '持有'
     form.industry = data.industry ? String(data.industry).split(',').map(s => s.trim()).filter(Boolean) : []
-    form.stockSource = data.stockSource || ''
+    form.stockSource = normalizeStockSource(data.stockSource)
     // 渠道商信息（调入区间/止损区间/仓位，仅渠道商来源时有值）
     form.channelBuyRange = data.channelBuyRange || ''
     form.channelStopLossRange = data.channelStopLossRange || ''

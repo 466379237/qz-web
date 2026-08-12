@@ -86,6 +86,10 @@ export function saveHoldingReview(
     dkStatus?: string
     /** BOLL指标（从 stock_pool 实时数据固化，作为每日历史记录） */
     bollStatus?: string
+    /** SKDJ指标（从 stock_pool 实时数据固化，作为每日历史记录） */
+    skdjStatus?: string
+    /** MACD指标（从 stock_pool 实时数据固化，作为每日历史记录） */
+    macdStatus?: string
   }
 ) {
   return post(`/reviews/holdings/${holdingId}/save-personal-review`, data)
@@ -95,4 +99,35 @@ export function saveHoldingReview(
 export function batchCompleteHoldings(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/batch-complete-holdings')
   return putReq(url, {}, params ? { params } as AxiosRequestConfig : undefined)
+}
+
+/** 获取关注股购入检查（无则生成候选骨架） */
+export function getWatchlistPurchaseCheck(reviewId: number | string) {
+  const { url, params } = buildReviewUrl(reviewId, '/watchlist-purchase-check')
+  return get(url, params)
+}
+
+/** 对关注股候选串行跑 AI 购入建议（可能较久） */
+export function runWatchlistPurchaseCheckAi(reviewId: number | string) {
+  const { url, params } = buildReviewUrl(reviewId, '/watchlist-purchase-check/run-ai')
+  const config: AxiosRequestConfig = { timeout: 900000 }
+  if (params) config.params = params
+  return post(url, {}, config)
+}
+
+/** 保存关注股购入检查人工决策 */
+export function saveWatchlistPurchaseCheck(
+  reviewId: number | string,
+  data: {
+    items: Array<{
+      watchlistId: number
+      stockCode?: string
+      manualDecision?: string
+      manualNote?: string
+    }>
+    confirm?: boolean
+  },
+) {
+  const { url, params } = buildReviewUrl(reviewId, '/watchlist-purchase-check')
+  return putReq(url, data, params ? { params } as AxiosRequestConfig : undefined)
 }

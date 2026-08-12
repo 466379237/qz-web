@@ -1,5 +1,5 @@
 <!--
- * 计划管理模块
+ * 计划日历模块
  * 支持翻月查看、状态筛选、CRUD、状态流转、复盘功能
  * 使用 el-calendar 显示当月日历，单击日期查看/管理计划，双击管理事件
 -->
@@ -176,6 +176,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'PlanCalendar' })
+
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { BaseCard, CalendarPanel } from '@/components/base'

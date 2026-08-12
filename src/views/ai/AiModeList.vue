@@ -105,6 +105,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'AiModes' })
+
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -129,7 +131,7 @@ const columns: ColumnConfig[] = [
   { prop: 'modeName', label: '模式名称', minWidth: 140 },
   { prop: 'id', label: '模式ID', width: 90, align: 'center' },
   { prop: 'skills', label: '绑定技能', minWidth: 200 },
-  { prop: 'description', label: '说明', minWidth: 160, ellipsis: true },
+  { prop: 'description', label: '说明', minWidth: 280, ellipsis: true },
   { prop: 'enabled', label: '状态', width: 90, align: 'center' },
 ]
 
@@ -164,8 +166,8 @@ const skillOptions = computed(() =>
 /** 表单字段配置（skillIds 用插槽渲染多选） */
 const formFields: FieldConfig[] = [
   { prop: 'modeName', label: '模式名称', type: 'input', placeholder: '如 短信解析调试' },
-  { prop: 'description', label: '说明', type: 'input', placeholder: '模式用途说明（选填）' },
-  { prop: 'systemPrompt', label: '系统提示词', type: 'textarea', rows: 6, placeholder: '自定义系统提示词（选填），绑定技能内容会自动追加在后' },
+  { prop: 'description', label: '说明', type: 'input', placeholder: '角色：…｜擅长：…｜用途一句话' },
+  { prop: 'systemPrompt', label: '系统提示词', type: 'textarea', rows: 8, placeholder: '开篇建议含【AI角色】【擅长领域】【表达-小白可读】；绑定技能内容会自动追加在后' },
   { prop: 'skillIds', label: '绑定技能', type: 'select', placeholder: '选择要绑定的技能（可多选）' },
 ]
 

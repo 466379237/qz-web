@@ -16,6 +16,8 @@ export function useStockIndicator() {
   function syncFromData(data) {
     form.dkStatus = data?.dkStatus || ''
     form.bollStatus = data?.bollStatus || ''
+    form.skdjStatus = data?.skdjStatus || ''
+    form.macdStatus = data?.macdStatus || ''
   }
 
   /** 重置表单为默认值 */
@@ -28,6 +30,8 @@ export function useStockIndicator() {
     return {
       dkStatus: form.dkStatus || undefined,
       bollStatus: form.bollStatus || undefined,
+      skdjStatus: form.skdjStatus || undefined,
+      macdStatus: form.macdStatus || undefined,
     }
   }
 

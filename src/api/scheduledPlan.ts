@@ -1,0 +1,38 @@
+import { get, post, put as putReq, del, patch } from './request'
+import type { ScheduledPlan, ScheduledPlanDto } from '@/types'
+
+/** 定时计划列表响应 */
+export interface ScheduledPlanListResult {
+  list: ScheduledPlan[]
+  total: number
+}
+
+/** 查询定时计划列表 */
+export function getScheduledPlans(params?: { enabled?: boolean; recurType?: string }) {
+  return get<ScheduledPlanListResult>('/scheduledPlans', params)
+}
+
+/** 新建定时计划 */
+export function createScheduledPlan(data: ScheduledPlanDto) {
+  return post<ScheduledPlan>('/scheduledPlans', data)
+}
+
+/** 更新定时计划 */
+export function updateScheduledPlan(id: number, data: Partial<ScheduledPlanDto>) {
+  return putReq<ScheduledPlan>(`/scheduledPlans/${id}`, data)
+}
+
+/** 启停定时计划 */
+export function setScheduledPlanEnabled(id: number, enabled: boolean) {
+  return patch<ScheduledPlan>(`/scheduledPlans/${id}/enabled`, { enabled })
+}
+
+/** 删除定时计划 */
+export function deleteScheduledPlan(id: number) {
+  return del<{ id: number; deleted: boolean }>(`/scheduledPlans/${id}`)
+}
+
+/** 手动立刻执行一次 */
+export function runScheduledPlan(id: number) {
+  return post<any>(`/scheduledPlans/${id}/run`)
+}

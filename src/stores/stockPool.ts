@@ -15,11 +15,20 @@ export const useStockPoolStore = defineStore('stockPool', () => {
   // 排序状态
   const sortField = ref('')
   const sortOrder = ref('')
+  /** 最近一次列表查询条件（排序/翻页时复用，含锁定的 securityType） */
+  const lastFilters = ref<Record<string, any>>({})
 
   async function fetchList(params?: Record<string, any>) {
     loading.value = true
     try {
-      const mergedParams: Record<string, any> = { page: page.value, pageSize: pageSize.value, ...params }
+      if (params) {
+        lastFilters.value = { ...params }
+      }
+      const mergedParams: Record<string, any> = {
+        page: page.value,
+        pageSize: pageSize.value,
+        ...lastFilters.value,
+      }
       // 附加排序参数
       if (sortField.value) {
         mergedParams.sortField = sortField.value
@@ -61,5 +70,19 @@ export const useStockPoolStore = defineStore('stockPool', () => {
     await fetchList()
   }
 
-  return { list, total, page, pageSize, loading, sortField, sortOrder, fetchList, setSort, createItem, updateItem, deleteItem }
+  return {
+    list,
+    total,
+    page,
+    pageSize,
+    loading,
+    sortField,
+    sortOrder,
+    lastFilters,
+    fetchList,
+    setSort,
+    createItem,
+    updateItem,
+    deleteItem,
+  }
 })

@@ -1,8 +1,7 @@
 <!--
  * AI 模式调试台（详情页）
- * 选择大模型 + 绑定技能 + 自定义系统提示词 + 测试输入 → 一键调试
- * 完整展示：请求日志（拼装后的 system/user 消息）、返回日志（LLM 原始回复）、解析结果（提取的结构化 JSON）
- * 每次运行落库保存，下方可回看该模式的历史调试记录
+ * 大模型 + 绑定技能 + 系统提示词（需保存后生效）+ 测试模板/输入 → 一键调试
+ * 完整展示：请求日志、返回日志、解析结果；历史调试记录可回看
 -->
 <template>
   <div class="ai-mode-detail">
@@ -61,6 +60,7 @@
               :value="opt.value"
             />
           </el-select>
+          <span v-if="isDirty" class="form-tip form-tip--warn">修改尚未生效，请先保存</span>
         </el-form-item>
 
         <el-form-item label="系统提示词">
@@ -70,6 +70,25 @@
             :rows="4"
             placeholder="自定义系统提示词（留空则仅使用技能内容），技能内容会自动追加在后"
           />
+          <span v-if="isDirty" class="form-tip form-tip--warn">修改尚未生效，请先保存</span>
+        </el-form-item>
+
+        <el-form-item label="测试模板">
+          <el-select
+            v-model="selectedTemplateLabel"
+            clearable
+            placeholder="选择测试模板（可清空后自行输入）"
+            style="width: 320px;"
+            @change="handleTemplateChange"
+          >
+            <el-option
+              v-for="opt in templateOptions"
+              :key="opt.label"
+              :label="opt.label"
+              :value="opt.label"
+            />
+          </el-select>
+          <span class="form-tip">选择后填入下方测试输入，可再修改</span>
         </el-form-item>
 
         <el-form-item label="测试输入" required>
@@ -82,10 +101,13 @@
         </el-form-item>
 
         <el-form-item>
+          <el-button type="success" :loading="saving" :disabled="!isDirty" @click="handleSaveConfig">
+            保存配置
+          </el-button>
           <el-button type="primary" :loading="running" @click="handleRun">
             发送调试
           </el-button>
-          <span class="form-tip">{{ runTipText }}</span>
+          <span class="form-tip">{{ isDirty ? '有未保存修改，调试将使用库中已保存配置；请先保存后再调试' : runTipText }}</span>
         </el-form-item>
       </el-form>
     </BaseCard>
@@ -285,15 +307,21 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'AiModeDetail' })
+
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getAiModes, runAiMode, getAiModeRuns } from '@/api/aiMode'
+import { getAiModes, updateAiMode, runAiMode, getAiModeRuns } from '@/api/aiMode'
 import { getAiModels } from '@/api/aiModel'
 import { getAiSkills } from '@/api/aiSkills'
 import { BaseCard, BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 import type { AiModeRecord, AiModeRunRecord, AiModelRecord } from '@/types'
+import {
+  getAiModeTestTemplates,
+  getDefaultAiModeTestTemplate,
+} from './aiModeTestTemplates'
 
 const route = useRoute()
 const router = useRouter()
@@ -320,13 +348,57 @@ const skillOptions = computed(() =>
   skillsList.value.map((s) => ({ label: `${s.skillName}（${s.skillKey}）`, value: s.id }))
 )
 
-/** 调试表单（预填模式配置，可临时调整） */
+/** 已落库的技能 / 提示词（用于 dirty 对比；大模型与测试输入不参与） */
+const savedSkillIds = ref<number[]>([])
+const savedSystemPrompt = ref('')
+
+/** 调试表单（Skills/提示词需保存后生效；modelId/input 仅本次调试） */
 const debugForm = reactive({
   modelId: 0 as number,
   skillIds: [] as number[],
   systemPrompt: '',
   input: '',
 })
+
+/** 技能 ID 集合是否一致（忽略顺序） */
+function sameSkillIds(a: number[], b: number[]) {
+  if (a.length !== b.length) return false
+  const sa = [...a].sort((x, y) => x - y)
+  const sb = [...b].sort((x, y) => x - y)
+  return sa.every((id, i) => id === sb[i])
+}
+
+/** Skills / 系统提示词相对库是否有未保存修改 */
+const isDirty = computed(() => {
+  if (!mode.value) return false
+  const promptDirty = (debugForm.systemPrompt || '') !== (savedSystemPrompt.value || '')
+  const skillsDirty = !sameSkillIds(debugForm.skillIds, savedSkillIds.value)
+  return promptDirty || skillsDirty
+})
+
+/** 测试模板 */
+const selectedTemplateLabel = ref<string | null>(null)
+const templateOptions = computed(() => getAiModeTestTemplates(mode.value?.modeName))
+
+function applyTemplateByLabel(label: string | null) {
+  if (!label) return
+  const found = templateOptions.value.find((t) => t.label === label)
+  if (found) debugForm.input = found.content
+}
+
+function handleTemplateChange(label: string | null) {
+  applyTemplateByLabel(label)
+}
+
+/** 按模式预填默认测试模板（仅首次加载模式时） */
+function applyDefaultTemplate() {
+  const def = getDefaultAiModeTestTemplate(mode.value?.modeName)
+  if (!def) return
+  selectedTemplateLabel.value = def.label
+  debugForm.input = def.content
+}
+
+const saving = ref(false)
 
 /** 调试结果 */
 const running = ref(false)
@@ -376,7 +448,7 @@ function formatTraceJson(val: any) {
 }
 
 /** 加载模式：从列表中找到当前 modeId 的模式，并预填配置 */
-async function loadMode() {
+async function loadMode(options?: { applyDefaultInput?: boolean }) {
   const res = await getAiModes()
   const found = (res.data || []).find((m: AiModeRecord) => m.id === modeId.value)
   if (!found) {
@@ -384,8 +456,44 @@ async function loadMode() {
     return
   }
   mode.value = found
-  debugForm.skillIds = found.skills?.map((s) => s.id) || []
+  const skillIds = found.skills?.map((s) => s.id) || []
+  debugForm.skillIds = [...skillIds]
   debugForm.systemPrompt = found.systemPrompt || ''
+  savedSkillIds.value = [...skillIds]
+  savedSystemPrompt.value = found.systemPrompt || ''
+  if (options?.applyDefaultInput) {
+    applyDefaultTemplate()
+  }
+}
+
+/** 保存 Skills / 系统提示词到模式（写库后才对调试与业务生效） */
+async function handleSaveConfig() {
+  if (!mode.value) {
+    ElMessage.warning('模式未加载')
+    return
+  }
+  if (!isDirty.value) {
+    ElMessage.info('没有需要保存的修改')
+    return
+  }
+  saving.value = true
+  try {
+    await updateAiMode(mode.value.id, {
+      modeName: mode.value.modeName,
+      description: mode.value.description || '',
+      systemPrompt: debugForm.systemPrompt,
+      skillIds: debugForm.skillIds,
+      enabled: mode.value.enabled,
+      runMode: mode.value.runMode,
+      agentConfig: mode.value.agentConfig,
+    })
+    ElMessage.success('配置已保存，后续调试与业务调用将使用新配置')
+    await loadMode()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '保存失败')
+  } finally {
+    saving.value = false
+  }
 }
 
 /** 加载大模型：默认选中默认模型（无默认则选第一个） */
@@ -402,7 +510,7 @@ async function loadSkills() {
   skillsList.value = res.data || []
 }
 
-/** 发送调试：调 LLM + 解析 + 落库 */
+/** 发送调试：仅使用库中已保存的 Skills/提示词（不传覆盖字段） */
 async function handleRun() {
   if (!debugForm.modelId) {
     ElMessage.warning('请选择大模型')
@@ -412,13 +520,16 @@ async function handleRun() {
     ElMessage.warning('请输入测试内容')
     return
   }
+  if (isDirty.value) {
+    ElMessage.warning('有未保存的 Skills/系统提示词修改，请先点击「保存配置」后再调试')
+    return
+  }
   running.value = true
   try {
+    // 不传 skillIds / systemPrompt，后端使用 ai_modes 已保存配置（与业务调用一致）
     const res = await runAiMode(modeId.value, {
       modelId: debugForm.modelId,
       input: debugForm.input,
-      skillIds: debugForm.skillIds,
-      systemPrompt: debugForm.systemPrompt,
     }, { multiAgent: isMultiAgent.value })
     const data = res.data
     // 展示结果（成功或失败均落库返回）
@@ -525,7 +636,7 @@ onMounted(async () => {
     ElMessage.warning('缺少模式 ID，请从列表页进入')
     return
   }
-  await Promise.all([loadMode(), loadModels(), loadSkills()])
+  await Promise.all([loadMode({ applyDefaultInput: true }), loadModels(), loadSkills()])
   await loadRuns()
 })
 </script>
@@ -555,6 +666,9 @@ onMounted(async () => {
   margin-left: 10px;
   font-size: 12px;
   color: var(--text-secondary);
+}
+.form-tip--warn {
+  color: var(--el-color-warning);
 }
 .log-block {
   background: #f7f8fa;

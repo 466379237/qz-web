@@ -24,10 +24,20 @@
             <el-menu-item index="/trades"><span>上传记录</span></el-menu-item>
             <el-menu-item index="/records/operations"><span>操作记录</span></el-menu-item>
           </el-sub-menu>
-          <el-menu-item index="/stock-pool"><el-icon><Collection /></el-icon><span>股池管理</span></el-menu-item>
+          <el-sub-menu index="/stock-pool">
+            <template #title><el-icon><Collection /></el-icon><span>股池管理</span></template>
+            <el-menu-item index="/stock-pool/stocks"><span>股票</span></el-menu-item>
+            <el-menu-item index="/stock-pool/cb"><span>转债</span></el-menu-item>
+            <el-menu-item index="/stock-pool/etf"><span>ETF</span></el-menu-item>
+            <el-menu-item index="/stock-pool/concepts"><span>概念板块</span></el-menu-item>
+          </el-sub-menu>
           <!-- 核心功能与管理功能之间的分隔线 -->
           <el-menu-item index="" disabled class="sidebar-divider-item" />
-          <el-menu-item index="/plans"><el-icon><Calendar /></el-icon><span>计划管理</span></el-menu-item>
+          <el-sub-menu index="/plans">
+            <template #title><el-icon><Calendar /></el-icon><span>计划管理</span></template>
+            <el-menu-item index="/plans/calendar"><span>计划日历</span></el-menu-item>
+            <el-menu-item index="/plans/scheduled"><span>定时计划</span></el-menu-item>
+          </el-sub-menu>
           <el-sub-menu index="/investment">
             <template #title><el-icon><TrendCharts /></el-icon><span>投资意向</span></template>
             <el-menu-item index="/investment/hotspots"><span>热点风向</span></el-menu-item>
@@ -53,7 +63,7 @@
       </div>
     </el-aside>
 
-    <el-container style="flex: 1; overflow: hidden;">
+    <el-container style="flex: 1; overflow: hidden;" direction="vertical">
       <!-- 顶部栏 -->
       <el-header style="background: var(--header); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; height: 56px; flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 12px;">
@@ -77,9 +87,16 @@
         </div>
       </el-header>
 
-      <!-- 内容区：独立滚动 -->
-      <el-main style="background: var(--bg-main); padding: 18px 8px; overflow-y: auto; height: calc(100vh - 56px);">
-        <router-view />
+      <!-- 多页签栏：已访问页面切换 + 配合 keep-alive 保活 -->
+      <TagsView />
+
+      <!-- 内容区：独立滚动（顶栏 56px + 页签 36px） -->
+      <el-main style="background: var(--bg-main); padding: 18px 8px; overflow-y: auto; height: calc(100vh - 92px);">
+        <router-view v-slot="{ Component }">
+          <keep-alive :include="tabsStore.cachedNames">
+            <component :is="Component" v-if="Component" :key="viewKey" />
+          </keep-alive>
+        </router-view>
       </el-main>
     </el-container>
 
@@ -110,6 +127,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useLayoutStore } from '@/stores/layout'
+import { useTabsStore } from '@/stores/tabs'
+import TagsView from '@/components/TagsView.vue'
 import {
   Grid, Document,
   Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts,
@@ -119,6 +138,7 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const layoutStore = useLayoutStore()
+const tabsStore = useTabsStore()
 const isCollapse = ref(false)
 /* 顶部栏最后更新时间 */
 const lastUpdateTime = ref('')
@@ -185,8 +205,22 @@ const activeMenu = computed(() => {
   if (path.startsWith('/settings')) return path
   if (path.startsWith('/records')) return path
   if (path.startsWith('/investment')) return path
+  if (path.startsWith('/plans')) return path
   if (path.startsWith('/reviews')) return '/reviews'
-  if (path.startsWith('/stock-pool')) return '/stock-pool'
+  if (path.startsWith('/stock-pool')) {
+    if (path.startsWith('/stock-pool/concepts')) return '/stock-pool/concepts'
+    if (path.startsWith('/stock-pool/cb')) return '/stock-pool/cb'
+    if (path.startsWith('/stock-pool/etf')) return '/stock-pool/etf'
+    if (path.startsWith('/stock-pool/stocks')) return '/stock-pool/stocks'
+    // 详情页：按 query.securityType 高亮对应子菜单，默认股票
+    if (path.startsWith('/stock-pool/detail')) {
+      const type = String(route.query.securityType || 'STOCK').toUpperCase()
+      if (type === 'CB') return '/stock-pool/cb'
+      if (type === 'ETF') return '/stock-pool/etf'
+      return '/stock-pool/stocks'
+    }
+    return '/stock-pool/stocks'
+  }
   if (path.startsWith('/ai')) return path
   return path
 })
@@ -196,6 +230,15 @@ const activeMenu = computed(() => {
  */
 const pageTitle = computed(() => layoutStore.pageTitle || (route.meta.title as string) || '')
 
+/**
+ * AppLayout 直接子路由的 key：用 matched[1].name（Layout 或叶子页）
+ * 避免嵌套路由下 route.name 为叶子名导致 Layout 被反复销毁
+ */
+const viewKey = computed(() => {
+  const record = route.matched[1]
+  return record?.name ? String(record.name) : route.path
+})
+
 function updateTime() {
   const now = new Date()
   lastUpdateTime.value = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
@@ -203,12 +246,17 @@ function updateTime() {
 
 onMounted(() => {
   updateTime()
+  tabsStore.addTab(route)
 })
 
-/* 路由切换时更新时间 */
-watch(() => route.path, () => {
-  updateTime()
-})
+/* 路由切换时更新时间，并登记页签 */
+watch(
+  () => route.fullPath,
+  () => {
+    updateTime()
+    tabsStore.addTab(route)
+  },
+)
 
 async function handleLogout() {
   await authStore.logout()

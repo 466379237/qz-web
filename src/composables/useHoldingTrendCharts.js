@@ -6,6 +6,7 @@
 import { ref, computed, unref, watch } from 'vue'
 import { formatMoney } from '@/utils/format'
 import { getStockKline } from '@/api/stockKline'
+import { calcTechIndicators } from '@/utils/techIndicators'
 
 /**
  * 解析价格区间文本（如 "9.50-10.00" / "9.50~10.00" / 单个数字）
@@ -44,6 +45,7 @@ export function parsePriceRange(text) {
  * @param {import('vue').Ref<boolean|null>|boolean|null} params.isProfit - 是否盈利模式
  * @param {import('vue').Ref<number>|number} params.chartDisplayDays - 图表默认显示天数（常用配置统一控制）
  * @param {import('vue').Ref<string>|string} [params.channelStopLossRange] - 渠道商止损区间（如 "9.50-10.00"）
+ * @param {import('vue').Ref<{ boll?: boolean, macd?: boolean, kdj?: boolean }>|{ boll?: boolean, macd?: boolean, kdj?: boolean }} [params.indicatorVisibility] - 技术指标可见性（默认均隐藏）
  * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef }}
  */
 export function useHoldingTrendCharts(params) {
@@ -57,6 +59,7 @@ export function useHoldingTrendCharts(params) {
     isProfit,
     chartDisplayDays,
     channelStopLossRange,
+    indicatorVisibility,
   } = params
 
   /** 统一解包 ref/原始值（兼容 ref 和裸值两种传参方式） */
@@ -85,7 +88,7 @@ export function useHoldingTrendCharts(params) {
   /** K线加载状态 */
   const klineLoading = ref(false)
 
-  /** 加载股票K线数据（stockCode 变化时自动重新拉取） */
+  /** 加载股票K线数据（stockCode 变化时自动重新拉取；320 根保证 MACD/BOLL 预热足够） */
   async function loadKline() {
     const code = stockCodeValue.value
     if (!code) {
@@ -94,7 +97,7 @@ export function useHoldingTrendCharts(params) {
     }
     klineLoading.value = true
     try {
-      const res = await getStockKline(code)
+      const res = await getStockKline(code, 320)
       klineData.value = res.data?.klines || []
     } catch (e) {
       // K线获取失败仅显示空态，不影响页面其他功能
@@ -313,10 +316,49 @@ export function useHoldingTrendCharts(params) {
   /* ========== K线图 option ========== */
 
   /**
-   * K线图（蜡烛图）option
-   * 数据源：东方财富日K OHLC（红涨绿跌，A股惯例）
+   * 格式化指标数值（null 显示为 -）
+   * @param {number|null|undefined} v
+   * @param {number} [digits=2]
+   */
+  function formatIndicatorValue(v, digits = 2) {
+    if (v == null || !Number.isFinite(Number(v))) return '-'
+    return Number(v).toFixed(digits)
+  }
+
+  /**
+   * 按指标可见性构建 K 线图 grid 布局
+   * @param {boolean} showMacd
+   * @param {boolean} showKdj
+   * @returns {Array<{ left: string, right: string, top: string, height: string, containLabel: boolean }>}
+   */
+  function buildKlineGrids(showMacd, showKdj) {
+    const subCount = (showMacd ? 1 : 0) + (showKdj ? 1 : 0)
+    const grids = [{ left: '3%', right: '4%', containLabel: true }]
+
+    if (subCount === 0) {
+      grids[0].top = '14%'
+      grids[0].height = '78%'
+      return grids
+    }
+    if (subCount === 1) {
+      grids[0].top = '12%'
+      grids[0].height = '52%'
+      grids.push({ left: '3%', right: '4%', top: '68%', height: '18%', containLabel: true })
+      return grids
+    }
+    grids[0].top = '12%'
+    grids[0].height = '38%'
+    grids.push({ left: '3%', right: '4%', top: '52%', height: '16%', containLabel: true })
+    grids.push({ left: '3%', right: '4%', top: '70%', height: '16%', containLabel: true })
+    return grids
+  }
+
+  /**
+   * K线图（蜡烛图 + 可选 BOLL 主图 + 可选 MACD/KDJ 副图）option
+   * 数据源：日K OHLC（红涨绿跌，A股惯例）
    * 参考线：成本价 + 警戒价 + 撤离价 + 渠道商止损（有值才画）
-   * dataZoom 默认聚焦最近 chartDisplayDays 根
+   * 技术指标默认隐藏，由 indicatorVisibility 控制按需展开
+   * dataZoom 默认聚焦最近 chartDisplayDays 根，多图联动
    */
   const klineOption = computed(() => {
     const data = klineData.value
@@ -326,16 +368,28 @@ export function useHoldingTrendCharts(params) {
     const wp = unwrap(warningPrice)
     const wdp = unwrap(withdrawalPrice)
     const stopRange = parsePriceRange(unwrap(channelStopLossRange))
+    const visibility = unwrap(indicatorVisibility) || {}
+    const showBoll = !!visibility.boll
+    const showMacd = !!visibility.macd
+    const showKdj = !!visibility.kdj
+
     // 显示天数由常用配置统一控制，默认 30
     const zoomVisible = Number(unwrap(chartDisplayDays)) || 30
     // 精确可见区间：最后 zoomVisible 根日K（数据不足时从 0 开始）
-    // 用 startValue/endValue 索引精确控制条数，避免百分比取整导致 ±1 条偏差
     const zoomStartIndex = Math.max(0, data.length - zoomVisible)
 
-    /** 水平参考线（辅助 line series，替代 markLine 以支持 legend 点击显隐） */
+    const { macd, kdj, boll } = calcTechIndicators(data)
+    const categoryDates = data.map((k) => k.date.slice(5)) // MM-DD
+    const grids = buildKlineGrids(showMacd, showKdj)
+    const gridCount = grids.length
+    const xAxisIndices = Array.from({ length: gridCount }, (_, i) => i)
+
+    /** 水平参考线（主图 xAxisIndex/yAxisIndex = 0） */
     const makeRefLine = (name, price, lineStyle) => ({
       name,
       type: 'line',
+      xAxisIndex: 0,
+      yAxisIndex: 0,
       data: data.map(() => price),
       lineStyle,
       symbol: 'none',
@@ -344,61 +398,250 @@ export function useHoldingTrendCharts(params) {
 
     const legendData = ['日K', '成本价']
     const refSeries = [
-      // 成本价
       makeRefLine('成本价', Number(cp) || 0, { color: '#909399', type: 'dashed', width: 1 }),
     ]
 
-    // 警戒价（与盈亏图警戒线同色）
     if (wp != null && Number.isFinite(Number(wp))) {
-      legendData.push('警戒价')
+      legendData.splice(2, 0, '警戒价')
       refSeries.push(makeRefLine('警戒价', Number(wp), { color: '#e6a23c', type: 'dashed', width: 2 }))
     }
-    // 撤离价（与盈亏图撤离线同色）
     if (wdp != null && Number.isFinite(Number(wdp))) {
-      legendData.push('撤离价')
+      const insertAt = legendData.length
+      legendData.splice(insertAt, 0, '撤离价')
       refSeries.push(makeRefLine('撤离价', Number(wdp), { color: '#f56c6c', type: 'solid', width: 2 }))
     }
-    // 渠道商止损：单值画「止损价」，区间画上下限
     if (stopRange) {
+      const insertAt = legendData.length
       if (stopRange.low === stopRange.high) {
-        legendData.push('止损价')
+        legendData.splice(insertAt, 0, '止损价')
         refSeries.push(makeRefLine('止损价', stopRange.low, { color: '#b88230', type: 'dotted', width: 2 }))
       } else {
-        legendData.push('止损下限', '止损上限')
+        legendData.splice(insertAt, 0, '止损下限', '止损上限')
         refSeries.push(makeRefLine('止损下限', stopRange.low, { color: '#b88230', type: 'dotted', width: 2 }))
         refSeries.push(makeRefLine('止损上限', stopRange.high, { color: '#b88230', type: 'dotted', width: 2 }))
       }
     }
 
+    if (showBoll) {
+      legendData.push('BOLL上轨', 'BOLL中轨', 'BOLL下轨')
+    }
+    if (showMacd) {
+      legendData.push('DIF', 'DEA', 'MACD')
+    }
+    if (showKdj) {
+      legendData.push('K', 'D', 'J')
+    }
+
+    // MACD 柱：红涨绿跌
+    const macdBarData = macd.macd.map((v) => {
+      if (v == null) return null
+      return {
+        value: v,
+        itemStyle: { color: v >= 0 ? '#f56c6c' : '#67c23a' },
+      }
+    })
+
+    const xAxis = grids.map((_, gridIndex) => {
+      const isLast = gridIndex === gridCount - 1
+      return {
+        type: 'category',
+        data: categoryDates,
+        gridIndex,
+        axisLabel: isLast ? { rotate: 45, fontSize: 11 } : { show: false },
+        axisTick: { show: isLast },
+      }
+    })
+
+    const yAxis = [
+      {
+        type: 'value',
+        scale: true,
+        gridIndex: 0,
+        axisLabel: { formatter: (v) => `¥${v.toFixed(2)}` },
+        splitNumber: 4,
+      },
+    ]
+
+    const series = [
+      {
+        name: '日K',
+        type: 'candlestick',
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+        // ECharts candlestick 数据顺序：开盘、收盘、最低、最高
+        data: data.map((k) => [k.open, k.close, k.low, k.high]),
+        itemStyle: {
+          color: '#f56c6c',
+          color0: '#67c23a',
+          borderColor: '#f56c6c',
+          borderColor0: '#67c23a',
+        },
+      },
+      ...refSeries,
+    ]
+
+    if (showBoll) {
+      series.push(
+        {
+          name: 'BOLL上轨',
+          type: 'line',
+          xAxisIndex: 0,
+          yAxisIndex: 0,
+          data: boll.upper,
+          symbol: 'none',
+          lineStyle: { color: 'rgba(230,162,60,0.75)', type: 'dashed', width: 1 },
+        },
+        {
+          name: 'BOLL中轨',
+          type: 'line',
+          xAxisIndex: 0,
+          yAxisIndex: 0,
+          data: boll.mid,
+          symbol: 'none',
+          lineStyle: { color: 'rgba(64,158,255,0.75)', type: 'solid', width: 1 },
+        },
+        {
+          name: 'BOLL下轨',
+          type: 'line',
+          xAxisIndex: 0,
+          yAxisIndex: 0,
+          data: boll.lower,
+          symbol: 'none',
+          lineStyle: { color: 'rgba(103,194,58,0.75)', type: 'dashed', width: 1 },
+        },
+      )
+    }
+
+    let subGridIndex = 1
+    if (showMacd) {
+      yAxis.push({
+        type: 'value',
+        scale: true,
+        gridIndex: subGridIndex,
+        splitNumber: 2,
+        axisLabel: { fontSize: 10 },
+      })
+      const macdAxisIndex = subGridIndex
+      series.push(
+        {
+          name: 'DIF',
+          type: 'line',
+          xAxisIndex: macdAxisIndex,
+          yAxisIndex: macdAxisIndex,
+          data: macd.dif,
+          symbol: 'none',
+          lineStyle: { color: '#409eff', width: 1 },
+        },
+        {
+          name: 'DEA',
+          type: 'line',
+          xAxisIndex: macdAxisIndex,
+          yAxisIndex: macdAxisIndex,
+          data: macd.dea,
+          symbol: 'none',
+          lineStyle: { color: '#e6a23c', width: 1 },
+        },
+        {
+          name: 'MACD',
+          type: 'bar',
+          xAxisIndex: macdAxisIndex,
+          yAxisIndex: macdAxisIndex,
+          data: macdBarData,
+          barWidth: '40%',
+        },
+      )
+      subGridIndex += 1
+    }
+
+    if (showKdj) {
+      yAxis.push({
+        type: 'value',
+        scale: true,
+        gridIndex: subGridIndex,
+        splitNumber: 2,
+        axisLabel: { fontSize: 10 },
+      })
+      const kdjAxisIndex = subGridIndex
+      series.push(
+        {
+          name: 'K',
+          type: 'line',
+          xAxisIndex: kdjAxisIndex,
+          yAxisIndex: kdjAxisIndex,
+          data: kdj.k,
+          symbol: 'none',
+          lineStyle: { color: '#409eff', width: 1 },
+        },
+        {
+          name: 'D',
+          type: 'line',
+          xAxisIndex: kdjAxisIndex,
+          yAxisIndex: kdjAxisIndex,
+          data: kdj.d,
+          symbol: 'none',
+          lineStyle: { color: '#e6a23c', width: 1 },
+        },
+        {
+          name: 'J',
+          type: 'line',
+          xAxisIndex: kdjAxisIndex,
+          yAxisIndex: kdjAxisIndex,
+          data: kdj.j,
+          symbol: 'none',
+          lineStyle: { color: '#f56c6c', width: 1 },
+        },
+      )
+    }
+
     return {
+      axisPointer: {
+        link: [{ xAxisIndex: 'all' }],
+      },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'cross' },
         formatter: (params) => {
           if (!params || params.length === 0) return ''
-          const item = data[params[0].dataIndex]
+          const index = params[0].dataIndex
+          const item = data[index]
           if (!item) return ''
           const changeColor = item.close >= item.open ? '#f56c6c' : '#67c23a'
-          return [
+          const lines = [
             `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${item.date}</div>`,
             `<div>开盘：<b>${item.open.toFixed(2)}</b></div>`,
             `<div>收盘：<b style="color:${changeColor}">${item.close.toFixed(2)}</b></div>`,
             `<div>最高：${item.high.toFixed(2)}</div>`,
             `<div>最低：${item.low.toFixed(2)}</div>`,
             `<div>成交量：${formatMoney(item.volume)}</div>`,
-          ].join('')
+          ]
+          if (showBoll) {
+            lines.push(`<div style="margin-top:4px;color:#909399">BOLL 上/中/下：${formatIndicatorValue(boll.upper[index])} / ${formatIndicatorValue(boll.mid[index])} / ${formatIndicatorValue(boll.lower[index])}</div>`)
+          }
+          if (showMacd) {
+            lines.push(`<div style="color:#909399">MACD DIF/DEA/柱：${formatIndicatorValue(macd.dif[index], 3)} / ${formatIndicatorValue(macd.dea[index], 3)} / ${formatIndicatorValue(macd.macd[index], 3)}</div>`)
+          }
+          if (showKdj) {
+            lines.push(`<div style="color:#909399">KDJ K/D/J：${formatIndicatorValue(kdj.k[index])} / ${formatIndicatorValue(kdj.d[index])} / ${formatIndicatorValue(kdj.j[index])}</div>`)
+          }
+          return lines.join('')
         },
       },
-      // 图例：点击可控制线条显示/隐藏
       legend: {
         data: legendData,
         top: 0,
+        type: legendData.length > 6 ? 'scroll' : 'plain',
       },
-      grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
+      grid: grids,
       dataZoom: [
-        { type: 'inside', startValue: zoomStartIndex, endValue: data.length - 1 },
+        {
+          type: 'inside',
+          xAxisIndex: xAxisIndices,
+          startValue: zoomStartIndex,
+          endValue: data.length - 1,
+        },
         {
           type: 'slider',
+          xAxisIndex: xAxisIndices,
           startValue: zoomStartIndex,
           endValue: data.length - 1,
           height: 16,
@@ -406,32 +649,9 @@ export function useHoldingTrendCharts(params) {
           borderColor: '#dcdfe6',
         },
       ],
-      xAxis: {
-        type: 'category',
-        data: data.map(k => k.date.slice(5)),  // MM-DD
-        axisLabel: { rotate: 45, fontSize: 11 },
-      },
-      yAxis: {
-        type: 'value',
-        scale: true,
-        axisLabel: { formatter: (v) => `¥${v.toFixed(2)}` },
-      },
-      series: [
-        {
-          name: '日K',
-          type: 'candlestick',
-          // ECharts candlestick 数据顺序：开盘、收盘、最低、最高
-          data: data.map(k => [k.open, k.close, k.low, k.high]),
-          // 红涨绿跌（A股惯例）：color=阳线红，color0=阴线绿
-          itemStyle: {
-            color: '#f56c6c',
-            color0: '#67c23a',
-            borderColor: '#f56c6c',
-            borderColor0: '#67c23a',
-          },
-        },
-        ...refSeries,
-      ],
+      xAxis,
+      yAxis,
+      series,
     }
   })
 

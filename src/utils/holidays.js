@@ -68,3 +68,43 @@ export function getHolidayMap(startYear, endYear) {
   }
   return map
 }
+
+/** 本地今天 YYYY-MM-DD（避免 toISOString 的 UTC 偏差） */
+function formatLocalDate(date = new Date()) {
+  return formatDate(date)
+}
+
+/**
+ * 是否为 A 股工作日（非周末且非法定节假日）
+ * @param {string} dateStr YYYY-MM-DD
+ * @param {Map<string, string>} [holidayMap]
+ */
+export function isWorkingDay(dateStr, holidayMap) {
+  const map = holidayMap || getHolidayMap(2025, 2027)
+  const d = new Date(`${dateStr}T12:00:00`)
+  const day = d.getDay()
+  if (day === 0 || day === 6) return false
+  if (map.has(dateStr)) return false
+  return true
+}
+
+/**
+ * 查找下一个工作日（从基准日的下一天起，跳过周末和节假日）
+ * @param {string} [fromDate] 基准日 YYYY-MM-DD，默认今天
+ * @param {Map<string, string>} [holidayMap]
+ * @returns {string} YYYY-MM-DD
+ */
+export function getNextWorkingDay(fromDate, holidayMap) {
+  const map = holidayMap || getHolidayMap(2025, 2027)
+  const base = fromDate || formatLocalDate()
+  const next = new Date(`${base}T12:00:00`)
+  for (let i = 0; i < 30; i++) {
+    next.setDate(next.getDate() + 1)
+    const dateStr = formatDate(next)
+    if (isWorkingDay(dateStr, map)) return dateStr
+  }
+  // 兜底：30 天内找不到则返回基准日次日
+  const fallback = new Date(`${base}T12:00:00`)
+  fallback.setDate(fallback.getDate() + 1)
+  return formatDate(fallback)
+}

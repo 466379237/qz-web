@@ -84,6 +84,8 @@
 </template>
 
 <script setup lang="ts">
+defineOptions({ name: 'SettingsDataDict' })
+
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
