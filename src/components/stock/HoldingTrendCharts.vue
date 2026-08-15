@@ -27,9 +27,11 @@
           <div class="chart-toolbar" @click.stop>
             <span class="chart-toolbar__label">指标参考</span>
             <span class="chart-toolbar__hint">按需展开指标参考</span>
+            <el-checkbox v-model="indicatorVisibility.volume" label="成交量" />
             <el-checkbox v-model="indicatorVisibility.boll" label="BOLL" />
             <el-checkbox v-model="indicatorVisibility.macd" label="MACD" />
             <el-checkbox v-model="indicatorVisibility.kdj" label="KDJ" />
+            <el-checkbox v-model="indicatorVisibility.skdj" label="SKDJ" />
           </div>
           <VChart :option="klineOption" autoresize :style="{ height: `${klineChartHeight}px` }" />
         </div>
@@ -138,16 +140,21 @@ const sectionCollapseMap = reactive({
   drawdownChart: props.defaultExpanded,
 })
 
-/** 技术指标可见性（默认均隐藏，切换股票时保持） */
+/** 技术指标可见性（默认均隐藏，切换股票时保持；成交量默认显示） */
 const indicatorVisibility = reactive({
+  volume: true,
   boll: false,
   macd: false,
   kdj: false,
+  skdj: false,
 })
 
-/** K 线图动态高度：主图 360px，成交量副图恒占一个 +110px，MACD/KDJ 每开一个再 +110px，上限 520px */
+/** K 线图动态高度：主图 360px，成交量/MACD/KDJ/SKDJ 每个副图 +110px，上限 520px */
 const klineChartHeight = computed(() => {
-  const subCount = 1 + (indicatorVisibility.macd ? 1 : 0) + (indicatorVisibility.kdj ? 1 : 0)
+  const subCount = (indicatorVisibility.volume ? 1 : 0)
+    + (indicatorVisibility.macd ? 1 : 0)
+    + (indicatorVisibility.kdj ? 1 : 0)
+    + (indicatorVisibility.skdj ? 1 : 0)
   return Math.min(360 + subCount * 110, 520)
 })
 

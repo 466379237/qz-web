@@ -46,7 +46,7 @@ export function parsePriceRange(text) {
  * @param {import('vue').Ref<number>|number} params.chartDisplayDays - 图表默认显示天数（常用配置统一控制）
  * @param {import('vue').Ref<string>|string} [params.channelStopLossRange] - 渠道商止损区间（如 "9.50-10.00"）
  * @param {import('vue').Ref<string>|string} [params.startDate] - 当前轮开仓日期（YYYY-MM-DD，盈亏趋势图仅显示本轮快照；空则不过滤）
- * @param {import('vue').Ref<{ boll?: boolean, macd?: boolean, kdj?: boolean }>|{ boll?: boolean, macd?: boolean, kdj?: boolean }} [params.indicatorVisibility] - 技术指标可见性（默认均隐藏）
+ * @param {import('vue').Ref<{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean }>|{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean }} [params.indicatorVisibility] - 技术指标可见性（成交量默认显示，其余默认隐藏）
  * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef }}
  */
 export function useHoldingTrendCharts(params) {
@@ -348,36 +348,55 @@ export function useHoldingTrendCharts(params) {
 
   /**
    * 按指标可见性构建 K 线图 grid 布局
-   * 成交量副图恒显示（第 1 个副图，位于主图下方），MACD/KDJ 按需追加
+   * 成交量副图默认显示（第 1 个副图，位于主图下方），BOLL 主图、MACD/KDJ/SKDJ 副图按需追加
+   * 主图与各副图之间上下间隔统一 5%
+   * @param {boolean} showVolume
    * @param {boolean} showMacd
    * @param {boolean} showKdj
+   * @param {boolean} showSkdj
    * @returns {Array<{ left: string, right: string, top: string, height: string, containLabel: boolean }>}
    */
-  function buildKlineGrids(showMacd, showKdj) {
-    const subCount = 1 + (showMacd ? 1 : 0) + (showKdj ? 1 : 0)
+  function buildKlineGrids(showVolume, showMacd, showKdj, showSkdj) {
+    const subCount = (showVolume ? 1 : 0) + (showMacd ? 1 : 0) + (showKdj ? 1 : 0) + (showSkdj ? 1 : 0)
     const grids = [{ left: '3%', right: '4%', containLabel: true }]
 
-    if (subCount === 1) {
-      // 仅成交量：主图 + 成交量（相邻间距 4%）
+    if (subCount === 0) {
+      // 全部关闭：仅主图占满
       grids[0].top = '12%'
-      grids[0].height = '50%'
-      grids.push({ left: '3%', right: '4%', top: '66%', height: '18%', containLabel: true })
+      grids[0].height = '76%'
+      return grids
+    }
+    if (subCount === 1) {
+      // 仅一个副图：主图 + 副图（间隔 5%）
+      grids[0].top = '12%'
+      grids[0].height = '48%'
+      grids.push({ left: '3%', right: '4%', top: '65%', height: '16%', containLabel: true })
       return grids
     }
     if (subCount === 2) {
-      // 成交量 + MACD/KDJ 其一：主图 + 成交量 + 指标（相邻间距 4%）
+      // 两个副图（间隔 5%）
       grids[0].top = '12%'
-      grids[0].height = '36%'
-      grids.push({ left: '3%', right: '4%', top: '52%', height: '15%', containLabel: true })
-      grids.push({ left: '3%', right: '4%', top: '71%', height: '15%', containLabel: true })
+      grids[0].height = '34%'
+      grids.push({ left: '3%', right: '4%', top: '51%', height: '14%', containLabel: true })
+      grids.push({ left: '3%', right: '4%', top: '70%', height: '14%', containLabel: true })
       return grids
     }
-    // 成交量 + MACD + KDJ 全开（相邻间距 4%）
+    if (subCount === 3) {
+      // 三个副图（间隔 5%）
+      grids[0].top = '12%'
+      grids[0].height = '26%'
+      grids.push({ left: '3%', right: '4%', top: '43%', height: '12%', containLabel: true })
+      grids.push({ left: '3%', right: '4%', top: '60%', height: '12%', containLabel: true })
+      grids.push({ left: '3%', right: '4%', top: '77%', height: '12%', containLabel: true })
+      return grids
+    }
+    // 四个副图（成交量 + MACD + KDJ + SKDJ 全开，间隔 5%）
     grids[0].top = '12%'
-    grids[0].height = '28%'
-    grids.push({ left: '3%', right: '4%', top: '44%', height: '13%', containLabel: true })
-    grids.push({ left: '3%', right: '4%', top: '61%', height: '13%', containLabel: true })
-    grids.push({ left: '3%', right: '4%', top: '78%', height: '13%', containLabel: true })
+    grids[0].height = '21%'
+    grids.push({ left: '3%', right: '4%', top: '38%', height: '10%', containLabel: true })
+    grids.push({ left: '3%', right: '4%', top: '53%', height: '10%', containLabel: true })
+    grids.push({ left: '3%', right: '4%', top: '68%', height: '10%', containLabel: true })
+    grids.push({ left: '3%', right: '4%', top: '83%', height: '10%', containLabel: true })
     return grids
   }
 
@@ -398,17 +417,19 @@ export function useHoldingTrendCharts(params) {
     const stopRange = parsePriceRange(unwrap(channelStopLossRange))
     const visibility = unwrap(indicatorVisibility) || {}
     const showBoll = !!visibility.boll
+    const showVolume = visibility.volume !== false
     const showMacd = !!visibility.macd
     const showKdj = !!visibility.kdj
+    const showSkdj = !!visibility.skdj
 
     // 显示天数由常用配置统一控制，默认 30
     const zoomVisible = Number(unwrap(chartDisplayDays)) || 30
     // 精确可见区间：最后 zoomVisible 根日K（数据不足时从 0 开始）
     const zoomStartIndex = Math.max(0, data.length - zoomVisible)
 
-    const { macd, kdj, boll } = calcTechIndicators(data)
+    const { macd, kdj, boll, skdj } = calcTechIndicators(data)
     const categoryDates = data.map((k) => k.date.slice(5)) // MM-DD
-    const grids = buildKlineGrids(showMacd, showKdj)
+    const grids = buildKlineGrids(showVolume, showMacd, showKdj, showSkdj)
     const gridCount = grids.length
     const xAxisIndices = Array.from({ length: gridCount }, (_, i) => i)
 
@@ -424,7 +445,10 @@ export function useHoldingTrendCharts(params) {
       tooltip: { show: false },
     })
 
-    const legendData = ['日K', '成交量', '成本价']
+    const legendData = ['日K', '成本价']
+    if (showVolume) {
+      legendData.splice(1, 0, '成交量')
+    }
     const refSeries = [
       makeRefLine('成本价', Number(cp) || 0, { color: '#909399', type: 'dashed', width: 1 }),
     ]
@@ -458,6 +482,9 @@ export function useHoldingTrendCharts(params) {
     }
     if (showKdj) {
       legendData.push('K', 'D', 'J')
+    }
+    if (showSkdj) {
+      legendData.push('SKDJ-K', 'SKDJ-D')
     }
 
     // MACD 柱：红涨绿跌
@@ -551,28 +578,30 @@ export function useHoldingTrendCharts(params) {
     }
 
     let subGridIndex = 1
-    // 成交量副图（恒显示，位于主图下方）：红涨绿跌柱，右上角显示名称标签，Y 轴按手数格式化
-    yAxis.push({
-      type: 'value',
-      scale: true,
-      gridIndex: subGridIndex,
-      splitNumber: 2,
-      name: '成交量',
-      nameLocation: 'end',
-      nameGap: 8,
-      nameTextStyle: { fontSize: 13, fontWeight: 'bold', color: '#606266' },
-      axisLabel: { fontSize: 10, formatter: (v) => formatVolumeText(v) },
-    })
-    const volumeAxisIndex = subGridIndex
-    series.push({
-      name: '成交量',
-      type: 'bar',
-      xAxisIndex: volumeAxisIndex,
-      yAxisIndex: volumeAxisIndex,
-      data: volumeBarData,
-      barWidth: '55%',
-    })
-    subGridIndex += 1
+    // 成交量副图（默认显示，可勾选隐藏）：红涨绿跌柱，右上角显示名称标签，Y 轴按手数格式化
+    if (showVolume) {
+      yAxis.push({
+        type: 'value',
+        scale: true,
+        gridIndex: subGridIndex,
+        splitNumber: 2,
+        name: '成交量',
+        nameLocation: 'end',
+        nameGap: 8,
+        nameTextStyle: { fontSize: 13, fontWeight: 'bold', color: '#606266' },
+        axisLabel: { fontSize: 10, formatter: (v) => formatVolumeText(v) },
+      })
+      const volumeAxisIndex = subGridIndex
+      series.push({
+        name: '成交量',
+        type: 'bar',
+        xAxisIndex: volumeAxisIndex,
+        yAxisIndex: volumeAxisIndex,
+        data: volumeBarData,
+        barWidth: '55%',
+      })
+      subGridIndex += 1
+    }
 
     if (showMacd) {
       yAxis.push({
@@ -660,6 +689,42 @@ export function useHoldingTrendCharts(params) {
           lineStyle: { color: '#f56c6c', width: 1 },
         },
       )
+      subGridIndex += 1
+    }
+
+    if (showSkdj) {
+      yAxis.push({
+        type: 'value',
+        scale: true,
+        gridIndex: subGridIndex,
+        splitNumber: 2,
+        name: 'SKDJ',
+        nameLocation: 'end',
+        nameGap: 4,
+        nameTextStyle: { fontSize: 10, color: '#909399' },
+        axisLabel: { fontSize: 10 },
+      })
+      const skdjAxisIndex = subGridIndex
+      series.push(
+        {
+          name: 'SKDJ-K',
+          type: 'line',
+          xAxisIndex: skdjAxisIndex,
+          yAxisIndex: skdjAxisIndex,
+          data: skdj.k,
+          symbol: 'none',
+          lineStyle: { color: '#409eff', width: 1 },
+        },
+        {
+          name: 'SKDJ-D',
+          type: 'line',
+          xAxisIndex: skdjAxisIndex,
+          yAxisIndex: skdjAxisIndex,
+          data: skdj.d,
+          symbol: 'none',
+          lineStyle: { color: '#e6a23c', width: 1 },
+        },
+      )
     }
 
     return {
@@ -681,8 +746,10 @@ export function useHoldingTrendCharts(params) {
             `<div>收盘：<b style="color:${changeColor}">${item.close.toFixed(2)}</b></div>`,
             `<div>最高：${item.high.toFixed(2)}</div>`,
             `<div>最低：${item.low.toFixed(2)}</div>`,
-            `<div>成交量：${formatVolumeText(item.volume)}</div>`,
           ]
+          if (showVolume) {
+            lines.push(`<div>成交量：${formatVolumeText(item.volume)}</div>`)
+          }
           if (showBoll) {
             lines.push(`<div style="margin-top:4px;color:#909399">BOLL 上/中/下：${formatIndicatorValue(boll.upper[index])} / ${formatIndicatorValue(boll.mid[index])} / ${formatIndicatorValue(boll.lower[index])}</div>`)
           }
@@ -691,6 +758,9 @@ export function useHoldingTrendCharts(params) {
           }
           if (showKdj) {
             lines.push(`<div style="color:#909399">KDJ K/D/J：${formatIndicatorValue(kdj.k[index])} / ${formatIndicatorValue(kdj.d[index])} / ${formatIndicatorValue(kdj.j[index])}</div>`)
+          }
+          if (showSkdj) {
+            lines.push(`<div style="color:#909399">SKDJ K/D：${formatIndicatorValue(skdj.k[index])} / ${formatIndicatorValue(skdj.d[index])}</div>`)
           }
           return lines.join('')
         },

@@ -66,6 +66,13 @@
       <div class="ai-assess-panel__label">趋势分析</div>
       <div class="ai-assess-panel__text">{{ stock.trendAnalysis }}</div>
     </div>
+    <div v-if="indicatorItems.length" class="ai-assess-panel__block">
+      <div class="ai-assess-panel__label">股票指标分析</div>
+      <div v-for="item in indicatorItems" :key="item.label" class="ai-assess-panel__indicator">
+        <el-tag size="small" type="primary" effect="plain">{{ item.label }}</el-tag>
+        <span class="ai-assess-panel__text">{{ item.text }}</span>
+      </div>
+    </div>
     <div v-if="stock.mainForceAnalysis" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">主力分析</div>
       <div class="ai-assess-panel__text">{{ stock.mainForceAnalysis }}</div>
@@ -104,6 +111,22 @@ const ROLE_VIEW_META = [
   { key: 'volume' as const, label: '成交量', tagType: 'info' as const },
 ]
 
+/** BOLL/MACD/KDJ/SKDJ 指标分析项（仅展示有值的项） */
+const INDICATOR_META = [
+  { key: 'boll' as const, label: 'BOLL' },
+  { key: 'macd' as const, label: 'MACD' },
+  { key: 'kdj' as const, label: 'KDJ' },
+  { key: 'skdj' as const, label: 'SKDJ' },
+]
+
+const indicatorItems = computed(() => {
+  const analysis = props.stock?.indicatorAnalysis
+  if (!analysis || typeof analysis !== 'object') return []
+  return INDICATOR_META
+    .map((m) => ({ ...m, text: (analysis as any)[m.key] }))
+    .filter((item) => !!item.text && String(item.text).trim())
+})
+
 const roleViewItems = computed(() => {
   const views = props.stock?.roleViews
   if (!views || typeof views !== 'object') return []
@@ -127,7 +150,8 @@ const hasContent = computed(() => {
   const s = props.stock
   return !!(
     s.code || s.name || s.suggest || displayAssessment.value || displayAdvice.value
-    || roleViewItems.value.length || s.sectorAnalysis || s.trendAnalysis || s.mainForceAnalysis
+    || roleViewItems.value.length || indicatorItems.value.length
+    || s.sectorAnalysis || s.trendAnalysis || s.mainForceAnalysis
     || props.rawJson
   )
 })
@@ -224,6 +248,18 @@ function stabilizedTagType(v: string): 'success' | 'warning' | 'info' | 'danger'
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* 股票指标分析：标签 + 文本 单行布局 */
+.ai-assess-panel__indicator {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ai-assess-panel__indicator:last-child {
+  margin-bottom: 0;
 }
 
 .ai-assess-panel__text.suggestion {

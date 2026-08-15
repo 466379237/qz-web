@@ -6,6 +6,14 @@ export interface StockAiRoleViews {
   volume?: string
 }
 
+/** AI 股票指标分析（BOLL/MACD/KDJ/SKDJ，基于服务端权威技术指标快照判断） */
+export interface StockAiIndicatorAnalysis {
+  boll?: string | null
+  macd?: string | null
+  kdj?: string | null
+  skdj?: string | null
+}
+
 /**
  * 复盘 / 股票测评共用的单股 AI 评估展示结构
  */
@@ -29,6 +37,7 @@ export interface StockAiAssessmentStock {
   suggest?: string
   reason?: string
   roleViews?: StockAiRoleViews | null
+  indicatorAnalysis?: StockAiIndicatorAnalysis | null
 }
 
 /** 从复盘 aiReviewResult.stocks[] 项 + holding 字段合并为展示结构 */
@@ -61,5 +70,14 @@ export function mapToStockAiAssessment(
     suggest: s.suggest != null ? String(s.suggest) : '',
     reason: reason || advice,
     roleViews: s.roleViews && typeof s.roleViews === 'object' ? s.roleViews : null,
+    indicatorAnalysis:
+      s.indicatorAnalysis && typeof s.indicatorAnalysis === 'object'
+        ? {
+            boll: s.indicatorAnalysis.boll != null ? String(s.indicatorAnalysis.boll) : null,
+            macd: s.indicatorAnalysis.macd != null ? String(s.indicatorAnalysis.macd) : null,
+            kdj: s.indicatorAnalysis.kdj != null ? String(s.indicatorAnalysis.kdj) : null,
+            skdj: s.indicatorAnalysis.skdj != null ? String(s.indicatorAnalysis.skdj) : null,
+          }
+        : null,
   }
 }

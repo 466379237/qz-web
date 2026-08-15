@@ -151,9 +151,69 @@ export function calcBoll(klines, period = 20, stdMult = 2) {
 }
 
 /**
- * 一次性计算 MACD / KDJ / BOLL
+ * 计算 SKDJ（慢速随机指标，9,3）
+ * RSV = EMA((close - LLV(low,N)) / (HHV(high,N) - LLV(low,N)) * 100, M)
+ * K = EMA(RSV, M)；D = MA(K, M)
+ * @param {Array<{ high: number, low: number, close: number }>} klines 升序日K
+ * @param {number} [period=9]
+ * @param {number} [smooth=3]
+ * @returns {{ k: Array<number|null>, d: Array<number|null> }}
+ */
+export function calcSkdj(klines, period = 9, smooth = 3) {
+  const len = klines.length
+  const rsv = new Array(len).fill(null)
+
+  for (let i = 0; i < len; i++) {
+    if (i < period - 1) continue
+
+    let highest = -Infinity
+    let lowest = Infinity
+    for (let t = i - period + 1; t <= i; t++) {
+      const high = Number(klines[t].high)
+      const low = Number(klines[t].low)
+      if (Number.isFinite(high) && high > highest) highest = high
+      if (Number.isFinite(low) && low < lowest) lowest = low
+    }
+
+    const close = Number(klines[i].close)
+    if (Number.isFinite(close) && highest !== lowest) {
+      rsv[i] = ((close - lowest) / (highest - lowest)) * 100
+    }
+  }
+
+  const k = calcEma(rsv, smooth)
+  const d = calcSma(k, smooth)
+  return { k, d }
+}
+
+/**
+ * 计算 SMA 序列（简单移动平均）
+ * @param {Array<number|null|undefined>} values 数值序列
+ * @param {number} period 周期
+ * @returns {Array<number|null>}
+ */
+function calcSma(values, period) {
+  const result = new Array(values.length).fill(null)
+  for (let i = 0; i < values.length; i++) {
+    if (i < period - 1) continue
+    let sum = 0
+    for (let t = i - period + 1; t <= i; t++) {
+      const v = values[t]
+      if (v == null || !Number.isFinite(v)) {
+        sum = NaN
+        break
+      }
+      sum += v
+    }
+    if (Number.isFinite(sum)) result[i] = sum / period
+  }
+  return result
+}
+
+/**
+ * 一次性计算 MACD / KDJ / BOLL / SKDJ
  * @param {Array<{ open: number, close: number, high: number, low: number }>} klines 升序日K
- * @returns {{ macd: ReturnType<typeof calcMacd>, kdj: ReturnType<typeof calcKdj>, boll: ReturnType<typeof calcBoll> }}
+ * @returns {{ macd: ReturnType<typeof calcMacd>, kdj: ReturnType<typeof calcKdj>, boll: ReturnType<typeof calcBoll>, skdj: ReturnType<typeof calcSkdj> }}
  */
 export function calcTechIndicators(klines) {
   const list = Array.isArray(klines) ? klines : []
@@ -161,5 +221,6 @@ export function calcTechIndicators(klines) {
     macd: calcMacd(list),
     kdj: calcKdj(list),
     boll: calcBoll(list),
+    skdj: calcSkdj(list),
   }
 }
