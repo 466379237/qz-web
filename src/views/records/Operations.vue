@@ -123,7 +123,7 @@ const records = ref<OperationRecord[]>([])
 const selectedRows = ref<OperationRecord[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 
 const filters = reactive({
   tradeDate: todayStr() as string | null,

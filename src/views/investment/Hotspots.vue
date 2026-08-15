@@ -8,7 +8,7 @@
         <div class="hotspots__toolbar">
           <el-tabs v-model="activePeriod" class="hotspots__tabs">
             <el-tab-pane label="今天" name="today" />
-            <el-tab-pane label="本周" name="week" />
+            <el-tab-pane label="周分析" name="week" />
             <el-tab-pane label="本月" name="month" />
           </el-tabs>
           <div class="hotspots__actions">
@@ -34,6 +34,103 @@
         </div>
         <el-empty v-else description="暂无板块走势数据" />
       </div>
+    </BaseCard>
+
+    <!-- 周分析报告（仅周分析页签展示，由「周分析」skill 按交易团队模式生成） -->
+    <BaseCard
+      v-if="activePeriod === 'week'"
+      title="周分析报告"
+      body-padding="16px 24px 24px"
+      class="weekly-analysis-card"
+    >
+      <div class="weekly-analysis__toolbar">
+        <p class="hotspots__meta weekly-analysis__desc">
+          基于近一周板块与推荐数据，按交易团队模式（股票清单→五维数据→多空辩论→风险评估→个股分析→整合报告）生成周度复盘与下周策略。
+        </p>
+        <el-button
+          type="primary"
+          :loading="weeklyLoading"
+          @click="handleWeeklyAnalysis"
+        >
+          生成周分析报告
+        </el-button>
+      </div>
+
+      <el-alert
+        v-if="weeklyError"
+        type="error"
+        :title="weeklyError"
+        show-icon
+        :closable="false"
+        class="weekly-analysis__alert"
+      />
+
+      <div v-if="weeklyMeta" class="weekly-analysis__meta">
+        <span>模式：{{ weeklyMeta.usedAiMode.modeName }}</span>
+        <span>模型：{{ weeklyMeta.usedAiModel.modelName }}</span>
+        <span v-if="weeklyMeta.dataFetchedAt">数据：{{ weeklyMeta.dataFetchedAt }}</span>
+        <span v-if="weeklyMeta.dataSource">{{ dataSourceLabel(weeklyMeta.dataSource) }}</span>
+      </div>
+
+      <div v-if="weeklyReportJson" class="weekly-analysis__report">
+        <WeeklyAnalysisReport :report="weeklyReportJson" />
+      </div>
+      <template v-else-if="weeklyReportRaw">
+        <el-alert
+          type="warning"
+          title="AI 未按约定输出固定 JSON，以下为原始返回内容"
+          show-icon
+          :closable="false"
+          class="weekly-analysis__alert"
+        />
+        <pre class="weekly-analysis__raw">{{ weeklyReportRaw }}</pre>
+      </template>
+      <el-empty
+        v-else-if="!weeklyLoading && !weeklyError"
+        description="点击「生成周分析报告」获取本周复盘与下周策略"
+        :image-size="60"
+      />
+    </BaseCard>
+
+    <!-- 月度板块策略（仅本月页签展示）：本月主力板块 + 板块分析 + 传统板块提醒 -->
+    <BaseCard
+      v-if="activePeriod === 'month'"
+      title="月度板块策略"
+      body-padding="16px 24px 24px"
+      class="month-sector-plan-card"
+    >
+      <div v-if="monthPlan" class="month-sector-plan">
+        <div class="plan-section">
+          <div class="plan-section__label">本月主力板块</div>
+          <div class="plan-section__tags">
+            <el-tag
+              v-for="sector in monthPlan.sectors"
+              :key="sector"
+              size="small"
+              type="danger"
+              effect="plain"
+              class="plan-sector-tag"
+            >
+              {{ sector }}
+            </el-tag>
+          </div>
+        </div>
+
+        <div class="plan-section">
+          <div class="plan-section__label">板块分析</div>
+          <p class="plan-section__analysis">{{ monthPlan.analysis }}</p>
+        </div>
+
+        <div class="plan-section">
+          <div class="plan-section__label">传统板块提醒</div>
+          <ul class="plan-reminders">
+            <li v-for="reminder in monthPlan.reminders" :key="reminder" class="plan-reminders__item">
+              {{ reminder }}
+            </li>
+          </ul>
+        </div>
+      </div>
+      <el-empty v-else description="暂无月度板块策略数据" :image-size="60" />
     </BaseCard>
 
     <BaseCard title="板块推荐" body-padding="16px 24px 24px" class="hotspots-recommend-card">
@@ -190,8 +287,10 @@ import {
   type SectorRecommend,
   type HotspotsRecommendBundle,
 } from './hotspotsRecommendData'
-import { aiQueryHotspots, getHotspotSnapshot, type HotspotAiQueryResult } from '@/api/hotspot'
+import { aiQueryHotspots, getHotspotSnapshot, weeklyAnalysisHotspots, type HotspotAiQueryResult, type WeeklyAnalysisReportData } from '@/api/hotspot'
 import type { RecommendStock } from './hotspotsRecommendData'
+import { getMonthSectorPlan } from './monthSectorPlan'
+import WeeklyAnalysisReport from './WeeklyAnalysisReport.vue'
 
 const router = useRouter()
 
@@ -234,6 +333,20 @@ const aiQueryMeta = ref<{
   usedAiModel: { id: number; modelName: string }
 } | null>(null)
 
+/** 周分析报告状态（交易团队模式生成固定 JSON，前端固定模板渲染） */
+const weeklyLoading = ref(false)
+const weeklyError = ref('')
+/** 固定输出 JSON（LLM 输出的 parseResult），为 null 时降级展示原文 */
+const weeklyReportJson = ref<WeeklyAnalysisReportData | null>(null)
+/** LLM 原始返回（parseResult 为 null 时降级展示，便于排查） */
+const weeklyReportRaw = ref('')
+const weeklyMeta = ref<{
+  dataFetchedAt?: string
+  dataSource?: 'live' | 'stale_snapshot'
+  usedAiMode: { id: number; modeName: string }
+  usedAiModel: { id: number; modelName: string }
+} | null>(null)
+
 /** 服务端快照覆盖静态图表 */
 const liveChartByPeriod = ref<Partial<Record<HotspotPeriod, PeriodChartData>>>({})
 const liveChartFetchedAt = ref<string | null>(null)
@@ -246,6 +359,9 @@ const periodData = computed(() => {
   if (live) return live
   return getPeriodChartData(activePeriod.value)
 })
+
+/** 当前月份板块策略（仅本月页签展示） */
+const monthPlan = computed(() => getMonthSectorPlan(new Date().getMonth() + 1))
 
 /** AI 查询 / 快照刷新后覆盖静态推荐（含 analysis） */
 const liveRecommendsByPeriod = ref<Partial<Record<HotspotPeriod, ReturnType<typeof getPeriodRecommends>>>>({})
@@ -280,7 +396,7 @@ watch(recommends, syncActiveSectorTab, { immediate: true })
 watch(activePeriod, syncActiveSectorTab)
 
 function periodLabel(period: HotspotPeriod) {
-  if (period === 'week') return '本周'
+  if (period === 'week') return '周分析'
   if (period === 'month') return '本月'
   return '今天'
 }
@@ -400,6 +516,40 @@ async function handleAiQuery() {
     ElMessage.error(e?.message || 'AI 查询失败')
   } finally {
     aiQueryLoading.value = false
+  }
+}
+
+/** 生成周分析报告：调用「周分析」AI 模式（交易团队模式），固定 JSON 渲染到页签内 */
+async function handleWeeklyAnalysis() {
+  if (weeklyLoading.value) return
+  weeklyLoading.value = true
+  weeklyError.value = ''
+  weeklyReportJson.value = null
+  weeklyReportRaw.value = ''
+  weeklyMeta.value = null
+  try {
+    const res = await weeklyAnalysisHotspots({})
+    const data = res.data
+    const run = data.result?.run
+    if (run?.status === 'error' || run?.errorMessage) {
+      weeklyError.value = run?.errorMessage || '周分析生成失败'
+      weeklyReportRaw.value = ''
+    } else {
+      // 优先展示固定 JSON（parseResult），解析失败时降级展示原文
+      weeklyReportJson.value = (data.result?.parseResult as WeeklyAnalysisReportData | null) || null
+      weeklyReportRaw.value = data.result?.responseLog || ''
+      weeklyMeta.value = {
+        dataFetchedAt: data.dataFetchedAt,
+        dataSource: data.dataSource,
+        usedAiMode: data.usedAiMode,
+        usedAiModel: data.usedAiModel,
+      }
+    }
+  } catch (e: any) {
+    weeklyError.value = e?.message || '周分析生成失败'
+    ElMessage.error(e?.message || '周分析生成失败')
+  } finally {
+    weeklyLoading.value = false
   }
 }
 
@@ -665,6 +815,69 @@ onMounted(() => {
   margin-top: 0;
 }
 
+.month-sector-plan-card {
+  margin-top: 0;
+}
+
+.month-sector-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plan-section__label {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+.plan-section__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plan-sector-tag {
+  font-size: 12px;
+}
+
+.plan-section__analysis {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+}
+
+.plan-reminders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-reminders__item {
+  position: relative;
+  padding-left: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-regular);
+}
+
+/* 提醒项左侧圆点标记 */
+.plan-reminders__item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-warning);
+}
+
 .hotspots__toolbar {
   display: flex;
   align-items: flex-start;
@@ -769,6 +982,68 @@ onMounted(() => {
   word-break: break-word;
   background: var(--el-fill-color-light);
   border-radius: 6px;
+}
+
+.weekly-analysis-card {
+  margin-top: 0;
+}
+
+.weekly-analysis__toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.weekly-analysis__desc {
+  margin: 2px 0 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.weekly-analysis__alert {
+  margin-top: 8px;
+}
+
+.weekly-analysis__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.weekly-analysis__report {
+  margin-top: 12px;
+  padding: 16px;
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.7;
+  word-break: break-word;
+  max-height: 720px;
+  overflow: auto;
+}
+
+.weekly-analysis__raw {
+  margin: 8px 0 0;
+  max-height: 480px;
+  overflow: auto;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+}
+
+@media (max-width: 960px) {
+  .weekly-analysis__toolbar {
+    flex-direction: column;
+  }
 }
 
 @media (max-width: 960px) {

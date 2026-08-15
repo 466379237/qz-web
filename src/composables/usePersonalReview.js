@@ -19,6 +19,7 @@ import {
 } from '@/api/review'
 import { getStockKline } from '@/api/stockKline'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
+import { getEventsByStock } from '@/api/investmentEvent'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { isChannelStockSource } from '@/constants/strategyConfig'
@@ -26,6 +27,7 @@ import { useStockIndicator } from '@/composables/useStockIndicator'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { getSysConfigByKey } from '@/api/sysConfig'
+import { SCORE_TAG, formatScoreLine } from '@/utils/stockScore'
 
 /**
  * 复盘笔记格式模板
@@ -84,7 +86,7 @@ export function usePersonalReview() {
   const stockPoolLoading = ref(false)
 
   /**
-   * 权威日K行情（与 K 线图同一接口）：{ close, changePct, tradeDate } | null
+   * 权威日K行情（与 K 线图同一接口）：{ close, changePct, tradeDate, volume } | null
    * 用于「今日涨跌」与 AI 面板涨跌幅同屏一致；失败时置 null，禁止用快照价凑数
    */
   const officialQuote = ref(null)
@@ -96,10 +98,12 @@ export function usePersonalReview() {
     aiReview: true,  // AI 复盘总览卡片默认展开
     assessment: true,
     strategyConfig: true,
+    conditionTrading: true,  // 条件交易卡片默认展开
     indicator: true,  // 股票指标卡片默认展开
     channelRef: true,  // 渠道商参考卡片默认展开（仅渠道商来源渲染）
     reviewNotes: true,
     planReview: true,  // 关联计划卡片默认展开
+    eventTracking: true,  // 关联事件卡片默认展开
   })
 
   /** BaseForm 组件 ref */
@@ -144,6 +148,9 @@ export function usePersonalReview() {
   /** StockAssessment 组件 ref */
   const assessmentRef = ref()
 
+  /** 当前股票的评估条件（符合/不符合列表，由 StockAssessment 的 change 事件写入，供保存评分行使用） */
+  const assessmentConditions = ref({ met: [], unmatched: [] })
+
   /** 添加计划弹框显隐 */
   const showPlanDialog = ref(false)
   /** 添加计划提交中状态 */
@@ -160,8 +167,13 @@ export function usePersonalReview() {
   /** 计划复盘提交状态 */
   const reviewPlanSubmitting = ref(false)
 
+  /** 关联事件缓存：stockCode -> 关联事件列表（个人复盘每股卡片 + 总览区展示） */
+  const eventsByStockMap = ref({})
+  /** 关联事件加载状态 */
+  const eventsLoading = ref(false)
+
   /** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
-  const { form: strategyForm, fields: strategyFields, channelFields, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
+  const { form: strategyForm, fields: strategyFields, channelFields, conditionActiveTypes, conditionTypeGroups, applyConditionTypeClearing, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
   setupWatchers()
 
   /** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
@@ -417,6 +429,49 @@ export function usePersonalReview() {
   const reviewedPlans = computed(() => {
     return currentStockPlans.value.filter(p => p.status === 'REVIEWED')
   })
+
+  /** 当前股票的关联事件（每股「关联事件」卡片数据源） */
+  const currentStockEvents = computed(() => {
+    const code = currentHolding.value?.stockCode
+    return code ? (eventsByStockMap.value[code] || []) : []
+  })
+
+  /** 本次复盘全部关联事件（总览区展示，按股票分组） */
+  const reviewRelatedEvents = computed(() => {
+    const result = []
+    for (const h of holdings.value) {
+      const code = h.stockCode
+      const events = eventsByStockMap.value[code] || []
+      if (!events.length) continue
+      result.push({ stockCode: code, stockName: h.stockName, events })
+    }
+    return result
+  })
+
+  /** 按股票代码拉取关联事件（缓存命中则直接返回；force=true 时强制刷新） */
+  async function loadEventsByStock(stockCode, { force = false } = {}) {
+    const code = String(stockCode || '').trim()
+    if (!code) return []
+    if (!force && eventsByStockMap.value[code]) return eventsByStockMap.value[code]
+    try {
+      const res = await getEventsByStock(code)
+      const list = res.data || []
+      eventsByStockMap.value = { ...eventsByStockMap.value, [code]: list }
+      return list
+    } catch {
+      eventsByStockMap.value = { ...eventsByStockMap.value, [code]: [] }
+      return []
+    }
+  }
+
+  /** 批量加载全部持股的关联事件（供总览区聚合展示） */
+  async function loadAllEvents() {
+    const codes = holdings.value.map(h => h.stockCode).filter(Boolean)
+    if (!codes.length) return
+    eventsLoading.value = true
+    await Promise.allSettled(codes.map(code => loadEventsByStock(code)))
+    eventsLoading.value = false
+  }
 
   const pnlInfo = computed(() => {
     const h = currentHolding.value
@@ -700,7 +755,8 @@ export function usePersonalReview() {
     const changePct = prevClose != null && Number.isFinite(prevClose) && prevClose > 0
       ? Number((((close - prevClose) / prevClose) * 100).toFixed(2))
       : null
-    return { close, changePct, tradeDate }
+    // 成交量单位为股（腾讯日K第6个字段），前端按 formatVolumeText 口径格式化展示
+    return { close, changePct, tradeDate, volume: Number(bar.volume) }
   }
 
   /** 拉取权威日K并写入 officialQuote */
@@ -762,9 +818,14 @@ export function usePersonalReview() {
     return String(note).replace(new RegExp(`${STOCK_PLAN_TAG}[^\n]*\n?`), '').trim()
   }
 
-  /** 去除笔记中的结构化标签行（预计明日 + 股票方案），返回纯笔记内容 */
+  /** 去除笔记中的【综合评分】行（含行尾换行），返回剩余内容 */
+  function stripScoreLine(note = '') {
+    return String(note).replace(new RegExp(`${SCORE_TAG}[^\n]*\n?`), '').trim()
+  }
+
+  /** 去除笔记中的结构化标签行（综合评分 + 预计明日 + 股票方案），返回纯笔记内容 */
   function stripStructuredLines(note = '') {
-    return stripStockPlanLine(stripPredictionLine(note))
+    return stripScoreLine(stripStockPlanLine(stripPredictionLine(note)))
   }
 
   /** 构建含今日涨跌注入的基础模板（用于空笔记填充 + 空提交校验） */
@@ -785,15 +846,19 @@ export function usePersonalReview() {
       holdingStore.fetchSnapshotHistory(code)
       loadOfficialQuote(code)
       fetchStockPlans(code)
+      // 关联事件（已全量预载，此处缓存命中不重复请求）
+      loadEventsByStock(code)
     } else {
       officialQuote.value = null
     }
+    // 策略表单：仍从股池同步（保持现状）
     if (code && stockPoolDataMap.value[code]) {
       syncFromData(stockPoolDataMap.value[code])
-      syncIndicatorFromData(stockPoolDataMap.value[code])
     } else {
       resetForm()
     }
+    // 股票指标：从本次复盘的 review_holdings 同步（新复盘为空，续填恢复已保存值）
+    syncIndicatorFromData(currentHolding.value)
     fetchPreviousRecord()
   })
 
@@ -937,6 +1002,12 @@ export function usePersonalReview() {
           gridTier: data.gridTier || '',
           stockLock: data.stockLock,
           amountLock: data.amountLock,
+          // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数，切换股票回填依赖此映射）
+          stopProfitLoss: data.stopProfitLoss || '',
+          pullbackSellPeak: data.pullbackSellPeak,
+          pullbackSellCumulative: data.pullbackSellCumulative,
+          bounceBuyLow: data.bounceBuyLow,
+          bounceBuyCumulative: data.bounceBuyCumulative,
           stockPoolId: data.id,
           warningLine: data.warningLine,
           withdrawalLine: data.withdrawalLine,
@@ -960,10 +1031,9 @@ export function usePersonalReview() {
           // 最高盈利（供套餐变化时前端重算 warningPrice/withdrawalPrice，与后端公式保持一致）
           highestProfit: data.highestProfit != null ? Number(data.highestProfit) : 0,
         }
-        // 首次加载时同步到当前 strategyForm 与 indicatorForm
+        // 首次加载时同步到当前 strategyForm（股票指标已改为从 review_holdings 同步）
         if (i === currentIndex.value) {
           syncFromData(data)
-          syncIndicatorFromData(data)
         }
       }
     })
@@ -1084,6 +1154,7 @@ export function usePersonalReview() {
     currentPreviousIndex.value = 0
     stockPoolDataMap.value = {}
     stockPlansMap.value = {}
+    eventsByStockMap.value = {}
     officialQuote.value = null
     watchlistPurchaseCheck.value = null
   }
@@ -1119,6 +1190,16 @@ export function usePersonalReview() {
         // 加载股池数据（风险状态 + 策略表单）
         await loadStockPoolData()
 
+        // 股票指标：打开即清空（不展示历史/股池旧值），本地持股缓存同步置空；
+        // 用户填写并保存后（saveCurrentHoldingReview 更新本地缓存），本次会话内切换股票可回填
+        holdings.value.forEach(h => {
+          h.dkStatus = null
+          h.bollStatus = null
+          h.skdjStatus = null
+          h.macdStatus = null
+        })
+        syncIndicatorFromData(currentHolding.value)
+
         // ★ 首次加载时 currentIndex 保持为 0，watch 不会触发
         // 需手动加载第一只股票的快照历史、权威日K、上一条复盘与关联计划
         if (currentHolding.value?.stockCode) {
@@ -1128,6 +1209,8 @@ export function usePersonalReview() {
           fetchStockPlans(code)
         }
         fetchPreviousRecord()
+        // 批量预载全部持股的关联事件（每股卡片 + 总览区共用缓存）
+        loadAllEvents()
       } else {
         ElMessage.error(res.message || '加载复盘详情失败')
       }
@@ -1174,6 +1257,12 @@ export function usePersonalReview() {
       note = note ? `${note}\n${STOCK_PLAN_TAG}${plan}` : `${STOCK_PLAN_TAG}${plan}`
     }
 
+    // 保存时把「综合评分」评分行合并进复盘笔记（与评分面板同口径；未设置指标时为空串不追加）
+    const scoreLine = formatScoreLine(indicatorForm, assessmentConditions.value)
+    if (scoreLine && !note.includes(SCORE_TAG)) {
+      note = note ? `${note}\n${scoreLine}` : scoreLine
+    }
+
     // 从 stockPoolDataMap 读取当前股票的实时风控指标，固化到 review_holdings
     const code = holding.stockCode
     const poolData = stockPoolDataMap.value[code] || {}
@@ -1181,13 +1270,22 @@ export function usePersonalReview() {
       gridTier: poolData.gridTier || undefined,
       warningPrice: poolData.warningPrice != null ? Number(poolData.warningPrice) : undefined,
       withdrawalPrice: poolData.withdrawalPrice != null ? Number(poolData.withdrawalPrice) : undefined,
-      // DK状态固化（从 stock_pool 实时数据快照到 review_holdings 作为每日历史记录）
+      // 股票指标固化（从 stock_pool 实时数据快照到 review_holdings 作为本次复盘的历史记录）
       dkStatus: poolData.dkStatus || undefined,
-      // BOLL指标固化（从 stock_pool 实时数据快照到 review_holdings 作为每日历史记录）
       bollStatus: poolData.bollStatus || undefined,
+      skdjStatus: poolData.skdjStatus || undefined,
+      macdStatus: poolData.macdStatus || undefined,
     }
 
     await saveHoldingReview(holding.id, { personalNote: note, ...metrics })
+
+    // 同步更新本地持股的指标值，切换股票回填时以本次保存为准（表单数据源为 review_holdings）
+    Object.assign(holding, {
+      dkStatus: metrics.dkStatus ?? null,
+      bollStatus: metrics.bollStatus ?? null,
+      skdjStatus: metrics.skdjStatus ?? null,
+      macdStatus: metrics.macdStatus ?? null,
+    })
   }
 
   /** 保存当前股票的评估条件（调用 StockAssessment 组件暴露的方法） */
@@ -1475,10 +1573,11 @@ export function usePersonalReview() {
       })
 
       // 保存所有股票的策略到 stock_pool
+      // 注意：保存对象需套用 applyConditionTypeClearing，未启动的条件交易类型字段以 null/'' 置空
       const savePromises = Object.entries(stockPoolDataMap.value)
         .filter(([_, data]) => data.stockPoolId)
         .map(([code, data]) =>
-          updateStockPool(data.stockPoolId, {
+          updateStockPool(data.stockPoolId, applyConditionTypeClearing({
             warningLine: data.warningLine,
             withdrawalLine: data.withdrawalLine,
             stockStatus: data.stockStatus || undefined,
@@ -1493,11 +1592,17 @@ export function usePersonalReview() {
             gridTrading: data.gridTrading || undefined,
             stockLock: data.stockLock,
             amountLock: data.amountLock,
+            // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数）
+            stopProfitLoss: data.stopProfitLoss || undefined,
+            pullbackSellPeak: data.pullbackSellPeak ?? undefined,
+            pullbackSellCumulative: data.pullbackSellCumulative ?? undefined,
+            bounceBuyLow: data.bounceBuyLow ?? undefined,
+            bounceBuyCumulative: data.bounceBuyCumulative ?? undefined,
             // DK状态保存到 stock_pool
             dkStatus: data.dkStatus || undefined,
             // BOLL指标保存到 stock_pool
             bollStatus: data.bollStatus || undefined,
-          })
+          }))
         )
       await Promise.allSettled(savePromises)
 
@@ -1581,12 +1686,17 @@ export function usePersonalReview() {
     previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
     stockPoolDataMap, stockPoolLoading,
     sectionCollapseMap, strategyFormRef,
-    assessmentRef, showPlanDialog, planSubmitting,
+    assessmentRef, assessmentConditions, showPlanDialog, planSubmitting,
     // 关联计划相关状态
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
+    // 关联事件（每股卡片 + 总览区）
+    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
+    loadEventsByStock, loadAllEvents,
     // 策略配置
     strategyForm, strategyFields, strategyRules,
+    // 条件交易（多选栏 + 页签展示：启动类型状态 / 类型分组）
+    conditionActiveTypes, conditionTypeGroups, applyConditionTypeClearing,
     // 渠道商参考（独立卡片）
     channelFields, channelRules, channelFormRef,
     // 股票指标

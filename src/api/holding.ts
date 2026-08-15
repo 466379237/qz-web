@@ -1,5 +1,5 @@
 import { get, post, patch, del } from './request'
-import type { HoldingItem, DashboardSummary, UploadSnapshotResult, HoldingSnapshot, SnapshotBatch, AssessmentConditionItem, SourceStatsItem } from '@/types'
+import type { HoldingItem, DashboardSummary, UploadSnapshotResult, HoldingSnapshot, SnapshotBatch, SnapshotDateCheckResult, AssessmentConditionItem, SourceStatsItem } from '@/types'
 
 /** 查询当前持仓列表 */
 export function getHoldings() {
@@ -31,14 +31,19 @@ export function getHoldingDetail(stockCode: string) {
   return get<any>(`/holdings/${stockCode}/detail`)
 }
 
-/** 上传快照数据（文本方式） */
-export function uploadSnapshot(content: string, snapshotDate?: string, title?: string) {
-  return post<UploadSnapshotResult>('/holdings/upload-snapshot', { content, snapshotDate, title })
+/** 上传快照数据（文本方式；overwrite=true 表示覆盖同日期已有快照） */
+export function uploadSnapshot(content: string, snapshotDate?: string, title?: string, overwrite?: boolean) {
+  return post<UploadSnapshotResult>('/holdings/upload-snapshot', { content, snapshotDate, title, overwrite })
 }
 
-/** 获取单只股票历史快照 */
+/** 上传快照同日预检（一个日期只能有一个快照，返回该日期是否已有快照批次） */
+export function checkSnapshotDate(snapshotDate: string) {
+  return post<SnapshotDateCheckResult>('/holdings/upload-snapshot/check', { snapshotDate })
+}
+
+/** 获取单只股票历史快照（含当前轮开仓日期，供图表只显示本轮数据） */
 export function getSnapshotHistory(stockCode: string) {
-  return get<{ stockCode: string; stockName: string; records: HoldingSnapshot[] }>(
+  return get<{ stockCode: string; stockName: string; roundStartDate: string | null; records: HoldingSnapshot[] }>(
     `/holdings/snapshot-history/${stockCode}`
   )
 }

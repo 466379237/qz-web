@@ -52,21 +52,55 @@
             placeholder="补充事件背景、来源、影响范围等（选填）"
           />
         </el-form-item>
+        <el-form-item label="关联股票">
+          <div class="stock-assoc">
+            <div class="stock-assoc__row">
+              <el-input
+                v-model="assocInput.stockCode"
+                placeholder="6位代码（选填）"
+                maxlength="10"
+                style="width: 140px;"
+              />
+              <el-input
+                v-model="assocInput.stockName"
+                placeholder="名称（选填）"
+                maxlength="32"
+                style="width: 160px;"
+              />
+              <el-button size="small" @click="handleAddAssoc">添加</el-button>
+              <el-button size="small" @click="pickerVisible = true">从股池选择</el-button>
+            </div>
+            <div v-if="form.stockCodes.length" class="stock-assoc__tags">
+              <el-tag
+                v-for="(item, index) in form.stockCodes"
+                :key="item.stockCode"
+                closable
+                size="small"
+                @close="form.stockCodes.splice(index, 1)"
+              >
+                {{ item.stockName || item.stockCode }}（{{ item.stockCode }}）
+              </el-tag>
+            </div>
+            <div class="stock-assoc__tip">事件与股票建立关联后，个人复盘时会展示该事件最新进展；AI 评估也会自动补充受影响股票</div>
+          </div>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.note" type="textarea" :rows="2" maxlength="500" placeholder="个人备注（选填）" />
         </el-form-item>
       </el-form>
     </template>
   </EditDialog>
+
+  <StockPickerDialog v-model="pickerVisible" title="选择关联股票" @confirm="handlePickerConfirm" />
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, watch, computed } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
-import { EditDialog } from '@/components/base'
+import { EditDialog, StockPickerDialog } from '@/components/base'
 import { createInvestmentEvent, updateInvestmentEvent } from '@/api/investmentEvent'
-import type { InvestmentEvent, InvestmentEventLevel, InvestmentEventStatus } from '@/types'
+import type { InvestmentEvent, InvestmentEventLevel, InvestmentEventStatus, InvestmentEventStockInput } from '@/types'
 
 const props = defineProps<{
   modelValue: boolean
@@ -95,12 +129,44 @@ const form = reactive({
   status: 'FOLLOWING' as InvestmentEventStatus,
   content: '',
   note: '',
+  /** 手动关联股票列表（编辑时仅加载 MANUAL 来源） */
+  stockCodes: [] as InvestmentEventStockInput[],
 })
+
+/** 关联股票手动输入 */
+const assocInput = reactive({ stockCode: '', stockName: '' })
+/** 股池选择弹窗 */
+const pickerVisible = ref(false)
 
 const rules: FormRules = {
   title: [{ required: true, message: '请输入事件标题', trigger: 'blur' }],
   occurredAt: [{ required: true, message: '请选择发生时间', trigger: 'change' }],
   level: [{ required: true, message: '请选择等级', trigger: 'change' }],
+}
+
+/** 添加关联股票（去重） */
+function pushStockCode(stockCode: string, stockName?: string) {
+  const code = String(stockCode || '').trim()
+  if (!code) return
+  if (form.stockCodes.some((s) => s.stockCode === code)) return
+  form.stockCodes.push({ stockCode: code, stockName: String(stockName || '').trim() || undefined })
+}
+
+/** 手动输入添加 */
+function handleAddAssoc() {
+  const code = String(assocInput.stockCode || '').trim()
+  if (!/^\d{6}$/.test(code)) {
+    ElMessage.warning('请输入 6 位证券代码')
+    return
+  }
+  pushStockCode(code, assocInput.stockName)
+  assocInput.stockCode = ''
+  assocInput.stockName = ''
+}
+
+/** 股池选择确认（单选，逐个加入） */
+function handlePickerConfirm({ stockCode, stockName }: { stockCode: string; stockName: string }) {
+  pushStockCode(stockCode, stockName)
 }
 
 function resetForm() {
@@ -110,6 +176,7 @@ function resetForm() {
   form.status = 'FOLLOWING'
   form.content = ''
   form.note = ''
+  form.stockCodes = []
 }
 
 function fillForm(event: InvestmentEvent) {
@@ -119,6 +186,10 @@ function fillForm(event: InvestmentEvent) {
   form.status = event.status
   form.content = event.content || ''
   form.note = event.note || ''
+  // 编辑时仅回填手动关联（AI 关联由 AI 评估维护，不在此处编辑）
+  form.stockCodes = (event.stocks || [])
+    .filter((s) => s.source === 'MANUAL')
+    .map((s) => ({ stockCode: s.stockCode, stockName: s.stockName || undefined }))
 }
 
 watch(
@@ -144,6 +215,7 @@ async function handleConfirm() {
 
   submitting.value = true
   try {
+    const stockCodes = form.stockCodes.length ? form.stockCodes : undefined
     if (isEdit.value && props.event) {
       await updateInvestmentEvent(props.event.id, {
         title: form.title,
@@ -152,6 +224,8 @@ async function handleConfirm() {
         status: form.status,
         content: form.content || undefined,
         note: form.note || undefined,
+        // 编辑时始终提交手动关联（空数组=清空），覆盖服务端 MANUAL 关联
+        stockCodes: form.stockCodes,
       })
       ElMessage.success('更新成功')
     } else {
@@ -161,6 +235,7 @@ async function handleConfirm() {
         level: form.level,
         content: form.content || undefined,
         note: form.note || undefined,
+        stockCodes,
       })
       ElMessage.success('创建成功，AI 评估已自动启动')
     }
@@ -173,3 +248,26 @@ async function handleConfirm() {
   }
 }
 </script>
+
+<style scoped>
+.stock-assoc__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.stock-assoc__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.stock-assoc__tip {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+  line-height: 1.5;
+}
+</style>

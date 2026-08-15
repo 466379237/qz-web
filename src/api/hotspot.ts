@@ -63,3 +63,124 @@ export function getHotspotSnapshot() {
 export function aiQueryHotspots(data: HotspotAiQueryDto) {
   return post<HotspotAiQueryResult>('/investment/hotspots/ai-query', data, { timeout: 1800000 })
 }
+
+/** 周分析固定输出 JSON 结构（前端固定 HTML 模板渲染，缺失字段显示「暂无法确认」） */
+export interface WeeklyAnalysisReportData {
+  /** 报告日期 YYYY-MM-DD */
+  reportDate?: string
+  /** ① 决策摘要 */
+  decisionSummary?: {
+    /** 看多 | 看空 | 震荡 */
+    direction?: string
+    /** 高 | 中 | 低 */
+    riskLevel?: string
+    /** 建议仓位，如 "50%" */
+    suggestedPosition?: string
+    /** 核心区间，如 "上证 3200~3280" */
+    coreRange?: string
+    /** 领涨方向 */
+    leadingSector?: string
+    /** 回避方向 */
+    avoidSector?: string
+  }
+  /** ② 五维数据速览 */
+  fiveDimensions?: {
+    /** 市场概览 */
+    marketOverview?: string
+    /** 周线技术 */
+    weeklyTech?: string
+    /** 政策与事件 */
+    policyNews?: string
+    /** 资金情绪 */
+    capitalSentiment?: string
+  }
+  /** ③ 市场多空辩论 */
+  bullBearDebate?: {
+    /** 多头理由 */
+    bullReasons?: string[]
+    /** 空头理由 */
+    bearReasons?: string[]
+    /** 研究主管判决 */
+    verdict?: string
+  }
+  /** ④ 风险评估 */
+  riskAssessment?: {
+    /** 激进派 */
+    aggressive?: string
+    /** 保守派 */
+    conservative?: string
+    /** 中性派 */
+    neutral?: string
+    /** 风险主管裁决 */
+    verdict?: string
+  }
+  /** ⑤ 个股深度分析 */
+  stockAnalysis?: Array<{
+    code?: string
+    name?: string
+    /** 标签，如 "龙头,长期" */
+    tags?: string
+    /** 优先级，如 "高优" */
+    priority?: string
+    /** 周涨幅 */
+    weeklyChange?: string
+    /** 技术面 */
+    trend?: string
+    /** 资金面 */
+    capital?: string
+    /** 催化事件 */
+    catalyst?: string
+    /** 多空判断 */
+    judgment?: string
+    /** 操作建议 */
+    suggestion?: string
+  }>
+  /** ⑥ 个股综合评分（0-10，合格线 6.0） */
+  stockScores?: Array<{
+    code?: string
+    name?: string
+    /** 趋势(25%) */
+    trend?: number
+    /** 估值(20%) */
+    valuation?: number
+    /** 资金(20%) */
+    capital?: number
+    /** 催化(15%) */
+    catalyst?: number
+    /** 风险(20%) */
+    risk?: number
+    /** 加权总分 */
+    total?: number
+    /** 评级，如 "积极关注" */
+    rating?: string
+  }>
+  /** ⑦ 下周操作策略 */
+  nextWeekStrategy?: {
+    /** 持仓比例 */
+    positionRatio?: string
+    /** 进攻方向 */
+    attackDirection?: string
+    /** 防御方向 */
+    defenseDirection?: string
+    /** 关键观察点 */
+    keyObservations?: string[]
+  }
+}
+
+/** 周分析报告结果 */
+export interface WeeklyAnalysisResult {
+  period: HotspotPeriod
+  /** 权威数据时间（实时拉取或降级快照） */
+  dataFetchedAt?: string
+  /** live=本次实时拉取；stale_snapshot=实时失败后用旧快照 */
+  dataSource?: 'live' | 'stale_snapshot'
+  liveError?: string | null
+  usedAiMode: { id: number; modeName: string }
+  usedAiModel: { id: number; modelName: string }
+  result: AiModeRunResult
+}
+
+/** 调用周分析 AI 查询（刷新周度数据 + 交易团队模式报告，超时放宽到 30 分钟） */
+export function weeklyAnalysisHotspots(data: { question?: string }) {
+  return post<WeeklyAnalysisResult>('/investment/hotspots/weekly-analysis', data, { timeout: 1800000 })
+}

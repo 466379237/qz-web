@@ -37,9 +37,24 @@
             <span v-else class="empty-value">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="120">
+        <el-table-column label="状态" width="130">
           <template #default="{ row }">
-            <el-tag v-if="row.status === 'COMPLETED'" type="success" size="small">AI复盘完成</el-tag>
+            <!-- AI 分析运行中：优先展示运行状态与进度（总览/逐股阶段由后端 progress 驱动） -->
+            <template v-if="isAiRunning(row)">
+              <el-tooltip :content="aiProgressMessage(row)" placement="top">
+                <div class="ai-running">
+                  <el-tag type="warning" size="small">正在 AI 分析</el-tag>
+                  <el-progress
+                    :percentage="aiProgressPercent(row)"
+                    :stroke-width="6"
+                    :show-text="false"
+                    style="width: 90px; margin-top: 4px;"
+                  />
+                  <span class="ai-progress-num">{{ aiProgressPercent(row) }}%</span>
+                </div>
+              </el-tooltip>
+            </template>
+            <el-tag v-else-if="row.status === 'COMPLETED'" type="success" size="small">AI复盘完成</el-tag>
             <el-tag v-else-if="row.status === 'PERSONAL_REVIEWED'" type="primary" size="small">待AI复盘</el-tag>
             <el-tag v-else-if="row.status === 'PENDING'" type="warning" size="small">待个人复盘</el-tag>
             <el-tag v-else type="danger" size="small">失败</el-tag>
@@ -47,7 +62,12 @@
         </el-table-column>
         <el-table-column label="使用 AI 模式" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag v-if="row.usedAiMode?.modeName" size="small" type="info">
+            <el-tooltip v-if="typeModeSummary(row)" :content="typeModeDetail(row)" placement="top">
+              <el-tag size="small" type="info">
+                {{ row.usedAiMode?.modeName || '-' }} · {{ typeModeSummary(row) }}
+              </el-tag>
+            </el-tooltip>
+            <el-tag v-else-if="row.usedAiMode?.modeName" size="small" type="info">
               {{ row.usedAiMode.modeName }}
             </el-tag>
             <span v-else class="empty-value">-</span>
@@ -91,7 +111,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'Reviews' })
 
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
@@ -104,11 +124,60 @@ const router = useRouter()
 const loading = ref(false)
 const reviewList = ref<ReviewRecord[]>([])
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const total = ref(0)
 const statusFilter = ref('')
 
+/** AI 分析轮询间隔（ms）：列表存在运行中记录时定时刷新进度 */
+const AI_POLL_INTERVAL = 3000
+let pollTimer = null
+
+/** 是否 AI 分析运行中（后端 progress 的 overall 总览 / stock 逐股阶段） */
+function isAiRunning(row: ReviewRecord) {
+  const phase = row.aiReviewResult?.progress?.phase
+  return phase === 'overall' || phase === 'stock'
+}
+
+/** AI 进度百分比：overall 显示 0%（总览阶段），stock 按 currentIndex/total 计算，收敛 0-100 */
+function aiProgressPercent(row: ReviewRecord) {
+  const p = row.aiReviewResult?.progress
+  if (!p) return 0
+  const totalCount = Number(p.total) || 0
+  if (p.phase === 'stock' && totalCount > 0) {
+    const idx = Number(p.currentIndex) || 0
+    return Math.max(0, Math.min(100, Math.round((idx / totalCount) * 100)))
+  }
+  return 0
+}
+
+/** AI 进度消息（悬停 tooltip 展示后端文案） */
+function aiProgressMessage(row: ReviewRecord) {
+  return row.aiReviewResult?.progress?.message || ''
+}
+
+/** 类型中文名（usedAiModes 摘要展示用） */
+const TYPE_LABEL: Record<string, string> = { STOCK: '股票', ETF: 'ETF', CB: '债券' }
+
+/** 各类型模式摘要：与主模式不同的类型集合，如「股票+ETF」；全同或为空时返回 '' */
+function typeModeSummary(row: ReviewRecord) {
+  const modes = row.usedAiModes
+  if (!Array.isArray(modes) || modes.length <= 1) return ''
+  const mainName = row.usedAiMode?.modeName
+  const extra = modes.filter((m) => m.modeName !== mainName)
+  if (!extra.length) return ''
+  return extra.map((m) => TYPE_LABEL[m.type] || m.type).join('+')
+}
+
+/** 各类型模式详情（tooltip 多行：类型：模式名） */
+function typeModeDetail(row: ReviewRecord) {
+  const modes = row.usedAiModes
+  if (!Array.isArray(modes)) return ''
+  return modes.map((m) => `${TYPE_LABEL[m.type] || m.type}：${m.modeName}`).join('\n')
+}
+
 async function fetchReviews() {
+  // 轮询/翻页/筛选触发时避免请求重叠
+  if (loading.value) return
   loading.value = true
   try {
     const params: Record<string, any> = {
@@ -123,10 +192,22 @@ async function fetchReviews() {
       reviewList.value = res.data.list
       total.value = res.data.total
     }
+    refreshPolling()
   } catch (e) {
     console.error('获取复盘列表失败', e)
   } finally {
     loading.value = false
+  }
+}
+
+/** 存在 AI 运行中记录则启动轮询刷新，否则停止 */
+function refreshPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+  if (reviewList.value.some(isAiRunning)) {
+    pollTimer = setInterval(fetchReviews, AI_POLL_INTERVAL)
   }
 }
 
@@ -168,6 +249,14 @@ async function handleDelete(id: number | string) {
 onMounted(() => {
   fetchReviews()
 })
+
+onUnmounted(() => {
+  // 离开列表页时停止 AI 进度轮询，避免定时器泄漏
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+})
 </script>
 
 <style scoped>
@@ -178,5 +267,18 @@ onMounted(() => {
 
 .empty-value {
   color: var(--el-text-secondary, #909399);
+}
+
+.ai-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ai-progress-num {
+  font-size: 12px;
+  color: var(--el-color-warning);
+  font-weight: 600;
 }
 </style>

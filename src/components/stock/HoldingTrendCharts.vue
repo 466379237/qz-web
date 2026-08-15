@@ -125,6 +125,11 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  /** 当前轮开仓日期（YYYY-MM-DD，盈亏趋势图仅显示本轮快照；空则不过滤显示全部） */
+  startDate: {
+    type: String,
+    default: '',
+  },
 })
 
 /** 各折叠卡片展开/收起状态 */
@@ -140,9 +145,9 @@ const indicatorVisibility = reactive({
   kdj: false,
 })
 
-/** K 线图动态高度：仅主图 360px，每开一个副图 +110px，上限 520px */
+/** K 线图动态高度：主图 360px，成交量副图恒占一个 +110px，MACD/KDJ 每开一个再 +110px，上限 520px */
 const klineChartHeight = computed(() => {
-  const subCount = (indicatorVisibility.macd ? 1 : 0) + (indicatorVisibility.kdj ? 1 : 0)
+  const subCount = 1 + (indicatorVisibility.macd ? 1 : 0) + (indicatorVisibility.kdj ? 1 : 0)
   return Math.min(360 + subCount * 110, 520)
 })
 
@@ -174,6 +179,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   isProfit: toRef(props, 'isProfit'),
   chartDisplayDays: toRef(props, 'chartDisplayDays'),
   channelStopLossRange: toRef(props, 'channelStopLossRange'),
+  startDate: toRef(props, 'startDate'),
   indicatorVisibility,
 })
 </script>

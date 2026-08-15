@@ -41,6 +41,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 保存评估成功后触发 */
   saved: []
+  /** 条件符合/不符合列表变化时触发（含初始加载），供父组件计算评分 */
+  change: [{ met: string[]; unmatched: string[] }]
 }>()
 
 /* ========== 评估条件（Transfer 穿梭框） ========== */
@@ -189,6 +191,17 @@ onMounted(() => {
   loadAvailableConditions()
   loadAssessmentConditions()
 })
+
+/** 条件变化时通知父组件（含初始加载），供评分面板计算条件得分 */
+watch(
+  [metValues, allConditionKeys],
+  () => {
+    const met = metValues.value.filter(v => allConditionKeys.value.includes(v))
+    const unmatched = allConditionKeys.value.filter(v => !metValues.value.includes(v))
+    emit('change', { met, unmatched })
+  },
+  { deep: true, immediate: true }
+)
 
 /** 切换股票时重新加载 */
 watch(() => props.stockCode, () => {

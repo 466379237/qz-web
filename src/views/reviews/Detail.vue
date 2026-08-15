@@ -117,6 +117,9 @@
               <span class="stock-index">{{ index + 1 }}</span>
               <span class="stock-name">{{ holding.stockName }}</span>
               <span class="stock-code">{{ holding.stockCode }}</span>
+              <el-tag size="small" :type="getSecurityTypeMeta(holding.stockCode).tagType">
+                {{ getSecurityTypeMeta(holding.stockCode).label }}
+              </el-tag>
             </div>
             <div v-if="holding.pnlRatio !== undefined && holding.pnlRatio !== null" :class="['pnl-badge', Number(holding.pnlRatio) >= 0 ? 'profit' : 'loss']">
               {{ Number(holding.pnlRatio) >= 0 ? '+' : '' }}{{ Number(holding.pnlRatio).toFixed(2) }}%
@@ -224,6 +227,7 @@ import { getReviewDetail, deleteReview, completeReview, updateHoldingNote } from
 import { getStockPoolByCode } from '@/api/stockPool'
 import type { ReviewRecord, ReviewHolding } from '@/types'
 import { formatDateTime } from '@/utils/format'
+import { getSecurityTypeMeta } from '@/utils/securityType'
 import { mapToStockAiAssessment, type StockAiAssessmentStock } from '@/types/stockAi'
 
 const route = useRoute()

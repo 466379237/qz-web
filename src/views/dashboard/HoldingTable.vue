@@ -284,14 +284,14 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Document, Refresh } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
-import { uploadSnapshot, batchAiAssessment, updateStockSource, updateStockTags, syncStockPrices } from '@/api/holding'
+import { uploadSnapshot, checkSnapshotDate, batchAiAssessment, updateStockSource, updateStockTags, syncStockPrices } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
 import EditStockSourceDialog from './EditStockSourceDialog.vue'
 import WatchlistQueryDialog from '@/components/WatchlistQueryDialog.vue'
@@ -505,9 +505,34 @@ async function handleUpload() {
     ElMessage.warning('请输入快照内容')
     return
   }
+
+  // 同日唯一快照校验：一个日期只能有一个快照，已有则弹出确认框提示是否覆盖
+  let overwrite = false
+  try {
+    const checkRes = await checkSnapshotDate(snapshotDate.value)
+    if (checkRes.data?.exists) {
+      const { stockCount, title, reviewExists } = checkRes.data
+      const titleText = title ? `（标题：${title}）` : ''
+      const reviewText = reviewExists ? '，且该批次已关联复盘，覆盖后复盘将被删除' : ''
+      const confirmed = await ElMessageBox.confirm(
+        `${snapshotDate.value} 已有快照${titleText}（${stockCount ?? 0} 条记录）${reviewText}，是否覆盖？`,
+        '快照日期重复',
+        {
+          confirmButtonText: '覆盖上传',
+          cancelButtonText: '取消',
+          type: 'warning',
+        }
+      ).catch(() => false)
+      if (!confirmed) return // 用户取消 → 中止上传，保留旧批次
+      overwrite = true
+    }
+  } catch {
+    // 预检失败不阻塞上传（后端 uploadSnapshot 会做兜底校验）
+  }
+
   uploading.value = true
   try {
-    const res = await uploadSnapshot(uploadContent.value, snapshotDate.value, uploadTitle.value || undefined)
+    const res = await uploadSnapshot(uploadContent.value, snapshotDate.value, uploadTitle.value || undefined, overwrite)
     ElMessage.success(res.data.message)
     uploadDialogVisible.value = false
     emit('refresh')

@@ -35,6 +35,42 @@
         <el-descriptions-item v-if="event.aiSuggest" label="AI 建议">{{ event.aiSuggest }}</el-descriptions-item>
       </el-descriptions>
 
+      <!-- 关联股票（手动 + AI 自动） -->
+      <div class="linked-stocks">
+        <div class="linked-stocks__header">
+          <h4 class="section-title">关联股票</h4>
+          <el-button
+            v-if="canSyncAffected"
+            size="small"
+            type="primary"
+            link
+            :loading="syncingAffected"
+            @click="handleSyncAffected"
+          >
+            从受影响股票加入
+          </el-button>
+        </div>
+        <el-table
+          v-if="event.stocks?.length"
+          :data="event.stocks"
+          size="small"
+          stripe
+          class="section-table"
+        >
+          <el-table-column prop="stockCode" label="代码" width="88" />
+          <el-table-column prop="stockName" label="名称" min-width="96" show-overflow-tooltip />
+          <el-table-column prop="impact" label="影响" width="72" />
+          <el-table-column label="来源" width="72">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.source === 'AI' ? 'info' : 'primary'" effect="plain">
+                {{ row.source === 'AI' ? 'AI' : '手动' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-else description="暂无关联股票" :image-size="56" />
+      </div>
+
       <template v-if="aiResult">
         <h4 class="section-title">主题预判</h4>
         <el-table
@@ -113,8 +149,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { InvestmentEvent, InvestmentEventAiResult } from '@/types'
+import { updateInvestmentEvent } from '@/api/investmentEvent'
 import { formatDateTime } from '@/utils/format'
 import {
   levelLabel,
@@ -132,6 +170,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
+  updated: []
 }>()
 
 const visible = computed({
@@ -153,6 +192,44 @@ const aiResult = computed<InvestmentEventAiResult | null>(() => {
     return null
   }
 })
+
+/** 是否存在「受影响股票」尚未加入关联（用于一键加入按钮显隐） */
+const canSyncAffected = computed(() => {
+  const affected = aiResult.value?.affectedStocks || []
+  if (!affected.length) return false
+  const linked = new Set((props.event?.stocks || []).map((s) => s.stockCode))
+  return affected.some((s) => s.code && !linked.has(s.code))
+})
+
+const syncingAffected = ref(false)
+
+/** 从 AI 受影响股票一键加入关联（作为手动关联保存，未关联的才加入） */
+async function handleSyncAffected() {
+  const event = props.event
+  if (!event) return
+  const affected = aiResult.value?.affectedStocks || []
+  const linked = new Set((event.stocks || []).map((s) => s.stockCode))
+  const manualCodes = (event.stocks || [])
+    .filter((s) => s.source === 'MANUAL')
+    .map((s) => ({ stockCode: s.stockCode, stockName: s.stockName || undefined }))
+  const added = affected
+    .filter((s) => s.code && !linked.has(s.code))
+    .map((s) => ({ stockCode: s.code!, stockName: s.name || undefined }))
+  if (!added.length) return
+
+  syncingAffected.value = true
+  try {
+    await updateInvestmentEvent(event.id, {
+      stockCodes: [...manualCodes, ...added],
+    })
+    ElMessage.success(`已关联 ${added.length} 只股票`)
+    emit('updated')
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    syncingAffected.value = false
+  }
+}
 
 function formatPrice(price: number | null | undefined) {
   if (price == null) return '-'
@@ -187,6 +264,16 @@ function changeClass(pct: number | null | undefined) {
   margin: 16px 0 8px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.linked-stocks__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.linked-stocks__header .section-title {
+  margin-bottom: 8px;
 }
 
 .section-table {

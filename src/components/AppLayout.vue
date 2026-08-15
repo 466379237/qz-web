@@ -2,7 +2,7 @@
   <el-container style="min-height: 100vh; height: 100vh;">
     <!-- 侧边栏：Logo 固定，菜单区域可纵向滚动 -->
     <el-aside :width="isCollapse ? '64px' : '200px'" class="app-aside">
-      <div class="sidebar-logo" @click="router.push('/dashboard')">
+      <div class="sidebar-logo" @click="router.push('/home')">
         <svg viewBox="0 0 24 24" width="20" height="20" style="stroke: var(--info); fill: none;">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
         </svg>
@@ -18,6 +18,7 @@
           router
           class="sidebar-menu"
         >
+          <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
           <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
           <el-sub-menu index="/records">
             <template #title><el-icon><Document /></el-icon><span>记录管理</span></template>
@@ -130,7 +131,7 @@ import { useLayoutStore } from '@/stores/layout'
 import { useTabsStore } from '@/stores/tabs'
 import TagsView from '@/components/TagsView.vue'
 import {
-  Grid, Document,
+  HomeFilled, Grid, Document,
   Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts,
 } from '@element-plus/icons-vue'
 

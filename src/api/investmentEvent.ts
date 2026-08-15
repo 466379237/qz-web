@@ -2,6 +2,7 @@ import { get, post, put, del } from './request'
 import type {
   InvestmentEvent,
   InvestmentEventListResult,
+  InvestmentEventByStockItem,
   CreateInvestmentEventDto,
   UpdateInvestmentEventDto,
   InvestmentEventStatus,
@@ -21,6 +22,11 @@ export interface InvestmentEventListParams {
 /** 分页查询关注事件 */
 export function getInvestmentEvents(params?: InvestmentEventListParams) {
   return get<InvestmentEventListResult>('/investment/events', params)
+}
+
+/** 按股票代码查询关联事件（个人复盘展示事件最新进展） */
+export function getEventsByStock(stockCode: string) {
+  return get<InvestmentEventByStockItem[]>(`/investment/events/by-stock/${stockCode}`)
 }
 
 /** 获取关注事件详情 */

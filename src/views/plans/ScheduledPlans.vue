@@ -252,7 +252,7 @@ import type {
 const loading = ref(false)
 const list = ref<ScheduledPlan[]>([])
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const togglingId = ref<number | null>(null)
 const runningId = ref<number | null>(null)
 

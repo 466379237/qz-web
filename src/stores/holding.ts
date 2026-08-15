@@ -11,6 +11,8 @@ export const useHoldingStore = defineStore('holding', () => {
   /** 详情页：当前股票的历史快照 */
   const snapshotHistory = ref<HoldingSnapshot[]>([])
   const snapshotHistoryLoading = ref(false)
+  /** 详情页：当前轮开仓日期（YYYY-MM-DD，快照接口下发，供盈亏趋势图只显示本轮数据） */
+  const snapshotRoundStartDate = ref<string | null>(null)
 
   /** 按来源聚合的盈亏统计（本轮 + 历史结束轮） */
   const sourceStats = ref<SourceStatsItem[]>([])
@@ -33,12 +35,13 @@ export const useHoldingStore = defineStore('holding', () => {
     } catch { /* ignore */ }
   }
 
-  /** 加载单只股票的历史快照 */
+  /** 加载单只股票的历史快照（同时记录当前轮开仓日期） */
   async function fetchSnapshotHistory(stockCode: string) {
     snapshotHistoryLoading.value = true
     try {
       const res = await getSnapshotHistory(stockCode)
       snapshotHistory.value = res.data.records
+      snapshotRoundStartDate.value = res.data.roundStartDate ?? null
     } catch { /* ignore */ }
     finally {
       snapshotHistoryLoading.value = false
@@ -59,7 +62,7 @@ export const useHoldingStore = defineStore('holding', () => {
 
   return {
     holdings, summary, loading,
-    snapshotHistory, snapshotHistoryLoading,
+    snapshotHistory, snapshotHistoryLoading, snapshotRoundStartDate,
     sourceStats, sourceStatsLoading,
     fetchHoldings, fetchSummary, fetchSnapshotHistory, fetchSourceStats,
   }

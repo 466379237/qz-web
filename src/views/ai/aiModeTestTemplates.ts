@@ -69,6 +69,14 @@ const WATCHLIST_TEMPLATES: AiModeTestTemplate[] = [
   },
 ]
 
+const WEEKLY_ANALYSIS_TEMPLATES: AiModeTestTemplate[] = [
+  {
+    label: '生成周分析报告',
+    content: '请基于权威行情数据，按交易团队模式生成本周 A 股周度复盘与下周策略报告（决策摘要、五维数据、多空辩论、风险评级、个股分析、个股评分、下周操作策略），并只输出约定 JSON 结构。',
+    default: true,
+  },
+]
+
 const ETFIRST_TEMPLATES: AiModeTestTemplate[] = [
   {
     label: '查沪深300相关ETF',
@@ -100,6 +108,7 @@ const GENERIC_TEMPLATES: AiModeTestTemplate[] = [
 /** modeName → 模板列表 */
 const TEMPLATES_BY_MODE = new Map<string, AiModeTestTemplate[]>([
   ['热点风向查询', HOTSPOT_TEMPLATES],
+  ['周分析', WEEKLY_ANALYSIS_TEMPLATES],
   ['股票测评查询', STOCK_EVAL_TEMPLATES],
   ['股票AI测评（多角色）', STOCK_EVAL_TEMPLATES],
   ['持仓智能分析（妙想金融）', HOLDING_TEMPLATES],

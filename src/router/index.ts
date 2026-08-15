@@ -20,8 +20,9 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/components/AppLayout.vue'),
-    redirect: '/dashboard',
+    redirect: '/home',
     children: [
+      { path: 'home', name: 'Home', component: () => import('@/views/home/index.vue'), meta: { title: '首页' } },
       { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/dashboard/index.vue'), meta: { title: '持仓看板' } },
       { path: 'holding-detail', name: 'HoldingDetail', component: () => import('@/views/holding-detail/index.vue'), meta: { title: '持仓详情', noCache: true } },
       { path: 'trades', name: 'Trades', component: () => import('@/views/trades/index.vue'), meta: { title: '上传记录' } },

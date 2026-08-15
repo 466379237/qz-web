@@ -101,6 +101,39 @@
                   <li v-for="(item, index) in aiReviewResult.suggestions" :key="index">{{ item }}</li>
                 </ol>
               </div>
+
+              <!-- 关联事件：本次复盘涉及的关联事件最新进展（按股票分组） -->
+              <div v-if="reviewRelatedEvents.length" class="ai-events">
+                <div class="section-label"><el-icon><Bell /></el-icon> 关联事件</div>
+                <div
+                  v-for="group in reviewRelatedEvents"
+                  :key="group.stockCode"
+                  class="ai-events__group"
+                >
+                  <div class="ai-events__stock">{{ group.stockName }}（{{ group.stockCode }}）</div>
+                  <div
+                    v-for="evt in group.events"
+                    :key="evt.id"
+                    class="ai-events__item"
+                  >
+                    <span class="ai-events__title">{{ evt.title }}</span>
+                    <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
+                    <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
+                    <el-tag size="small" :type="evtAiEvalTagType(evt.aiEvalStatus)" effect="plain">
+                      {{ evtAiEvalLabel(evt.aiEvalStatus) }}
+                    </el-tag>
+                    <el-tooltip
+                      v-if="evt.aiSuggest"
+                      :content="evt.aiSuggest"
+                      placement="top"
+                      :show-after="400"
+                    >
+                      <span class="ai-events__suggest">{{ evt.aiSuggest }}</span>
+                    </el-tooltip>
+                    <span v-if="evt.evaluatedAt" class="ai-events__time">评估 {{ formatDateOnly(evt.evaluatedAt) }}</span>
+                  </div>
+                </div>
+              </div>
             </template>
           </div>
         </el-collapse-transition>
@@ -169,8 +202,10 @@
         <!-- 持仓信息锚点：股票头图 / 指标网格 / K线，不含 AI 复盘与后续折叠模块 -->
         <div data-toc-key="holding">
         <div class="stock-info">
+        <div class="stock-info-left">
           <div class="stock-name-row">
             <span class="stock-name">{{ currentHolding.stockName }}</span>
+            <el-tag size="small" :type="currentSecurityTypeMeta.tagType">{{ currentSecurityTypeMeta.label }}</el-tag>
             <el-tag size="small" type="info">{{ currentHolding.stockCode }}</el-tag>
             <el-tag v-if="currentHolding.personalReviewStatus === 'DRAFT'" size="small" type="warning">草稿</el-tag>
             <el-tag v-else-if="currentHolding.personalReviewStatus === 'COMPLETED'" size="small" type="success">已完成</el-tag>
@@ -199,6 +234,12 @@
               >安全</el-tag>
             </el-tooltip>
           </div>
+          <!-- 按证券类型展示的关注点提示：股票/ETF/债券关注维度不同 -->
+          <div class="stock-focus-tip">
+            <el-icon><ChatDotRound /></el-icon>
+            <span>{{ currentSecurityTypeMeta.focus }}</span>
+          </div>
+        </div>
           <div v-if="pnlInfo" class="stock-pnl" :class="{ 'profit': pnlInfo.isProfit, 'loss': !pnlInfo.isProfit }">
             {{ pnlInfo.text }}
           </div>
@@ -210,6 +251,12 @@
             <span class="metric-label">收盘价</span>
             <span class="metric-value">{{ formatClosePrice(currentHolding.latestPrice) }}</span>
             <span v-if="currentReviewDate" class="metric-sub">收盘 {{ currentReviewDate }}</span>
+          </div>
+          <!-- 成交量：来自权威日K（与收盘价同源），副文案为对应交易日 -->
+          <div class="metric-item">
+            <span class="metric-label">成交量</span>
+            <span class="metric-value">{{ currentVolume }}</span>
+            <span v-if="currentReviewDate" class="metric-sub">{{ currentReviewDate }}</span>
           </div>
           <!-- 成本卡片：主显成本价；右上角悬停提示持有股价成本 / 持有成本 -->
           <div class="metric-item cost-metric">
@@ -293,6 +340,7 @@
           :channel-buy-range="currentRiskStatus?.channelBuyRange"
           :channel-stop-loss-range="currentRiskStatus?.channelStopLossRange"
           :channel-position="currentRiskStatus?.channelPosition"
+          :start-date="holdingStore.snapshotRoundStartDate || ''"
         />
         </div>
 
@@ -323,6 +371,7 @@
                 ref="assessmentRef"
                 v-if="currentHolding?.stockCode"
                 :stock-code="currentHolding.stockCode"
+                @change="assessmentConditions = $event"
               />
             </div>
           </el-collapse-transition>
@@ -363,6 +412,52 @@
                   </div>
                 </template>
               </BaseForm>
+            </div>
+          </el-collapse-transition>
+        </div>
+
+        <!-- 条件交易：止盈止损/回落卖出/反弹买入 + 移入的 网格交易/股票锁定/金额锁定 -->
+        <div class="collapse-card" data-toc-key="conditionTrading">
+          <div class="collapse-card__header" @click="toggleSection('conditionTrading')">
+            <span class="collapse-card__title">条件交易</span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.conditionTrading }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.conditionTrading" class="collapse-card__body">
+              <!-- 条件交易类型多选栏：勾选 = 启动，启动类型以页签展示，避免一次性平铺全部字段 -->
+              <div class="condition-type-bar">
+                <span class="condition-type-bar__label">启动类型：</span>
+                <el-checkbox-group v-model="conditionActiveTypes">
+                  <el-checkbox-button
+                    v-for="group in conditionTypeGroups"
+                    :key="group.key"
+                    :value="group.key"
+                  >
+                    {{ group.label }}
+                  </el-checkbox-button>
+                </el-checkbox-group>
+              </div>
+              <!-- 页签：每个启动类型一个 tab，tab 内展示该类型的配置字段 -->
+              <el-tabs v-if="activeConditionGroups.length" v-model="activeConditionTab">
+                <el-tab-pane
+                  v-for="group in activeConditionGroups"
+                  :key="group.key"
+                  :name="group.key"
+                  :label="group.label"
+                >
+                  <BaseForm
+                    :fields="group.fields"
+                    :model="strategyForm"
+                    :columns="group.fields.length"
+                    label-width="100px"
+                    size="small"
+                  />
+                </el-tab-pane>
+              </el-tabs>
+              <!-- 空态：全部类型取消勾选时提示 -->
+              <el-empty v-else description="请至少启动一个条件交易类型" :image-size="60" />
             </div>
           </el-collapse-transition>
         </div>
@@ -413,6 +508,8 @@
                 label-width="100px"
                 size="small"
               />
+              <!-- 股票评分面板：随指标表单与评估条件实时计算展示 -->
+              <StockScorePanel :model="indicatorForm" :conditions="assessmentConditions" />
             </div>
           </el-collapse-transition>
         </div>
@@ -634,6 +731,67 @@
           </el-collapse-transition>
         </div>
 
+        <!-- 关联事件卡片：当前股票关联的事件及最新进展（AI建议/状态/评估时间） -->
+        <div class="collapse-card event-review-card" data-toc-key="eventTracking">
+          <div class="collapse-card__header" @click="toggleSection('eventTracking')">
+            <span class="collapse-card__title">
+              关联事件
+              <el-badge
+                v-if="currentStockEvents.length > 0"
+                :value="currentStockEvents.length"
+                type="warning"
+                class="event-badge"
+              />
+            </span>
+            <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.eventTracking }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <el-collapse-transition>
+            <div v-show="sectionCollapseMap.eventTracking" class="collapse-card__body">
+              <div v-if="eventsLoading" class="event-loading">
+                <el-skeleton :rows="2" animated />
+              </div>
+              <el-empty
+                v-else-if="currentStockEvents.length === 0"
+                description="该股票暂无关联事件"
+                :image-size="60"
+              />
+              <div v-else class="event-list">
+                <div
+                  v-for="evt in currentStockEvents"
+                  :key="evt.id"
+                  class="event-item"
+                >
+                  <div class="event-item__header">
+                    <span class="event-item__title">{{ evt.title }}</span>
+                    <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
+                    <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
+                    <el-tag size="small" :type="evtAiEvalTagType(evt.aiEvalStatus)" effect="plain">
+                      {{ evtAiEvalLabel(evt.aiEvalStatus) }}
+                    </el-tag>
+                    <span v-if="evt.impact" class="event-item__impact" :class="evtImpactClass(evt.impact)">
+                      {{ evt.impact }}
+                    </span>
+                    <span class="event-item__time">
+                      关注 {{ formatDateOnly(evt.followedAt) }}
+                      <template v-if="evt.evaluatedAt"> · 评估 {{ formatDateOnly(evt.evaluatedAt) }}</template>
+                    </span>
+                  </div>
+                  <el-tooltip
+                    v-if="evt.aiSuggest"
+                    :content="evt.aiSuggest"
+                    placement="top"
+                    :show-after="400"
+                  >
+                    <div class="event-item__suggest">{{ evt.aiSuggest }}</div>
+                  </el-tooltip>
+                </div>
+              </div>
+            </div>
+          </el-collapse-transition>
+        </div>
+
 
         <div class="wizard-actions">
           <el-button @click="handlePrev" :disabled="currentIndex === 0">
@@ -689,9 +847,9 @@ defineOptions({ name: 'ReviewPersonal' })
 
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled, Bell } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
-import { HoldingTrendCharts } from '@/components/stock'
+import { HoldingTrendCharts, StockScorePanel } from '@/components/stock'
 import { BaseForm, DictSelect } from '@/components/base'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
@@ -704,18 +862,29 @@ import { usePersonalReview } from '@/composables/usePersonalReview'
 import { mapToStockAiAssessment } from '@/types/stockAi'
 // @ts-ignore - holidays.js 无类型声明
 import { getNextWorkingDay } from '@/utils/holidays'
+import { getSecurityTypeMeta } from '@/utils/securityType'
+import {
+  levelLabel as evtLevelLabel,
+  levelTagType as evtLevelTagType,
+  statusLabel as evtStatusLabel,
+  statusTagType as evtStatusTagType,
+  aiEvalLabel as evtAiEvalLabel,
+  aiEvalTagType as evtAiEvalTagType,
+} from '@/utils/investmentEvent'
 
 const {
   // 状态
   loading, submitting, aiRetryLoading, review, holdings, currentIndex,
   previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
   sectionCollapseMap, strategyFormRef,
-  assessmentRef, showPlanDialog, planSubmitting,
+  assessmentRef, assessmentConditions, showPlanDialog, planSubmitting,
   // 关联计划相关状态
   stockPlansLoading,
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   // 策略配置
   strategyForm, strategyFields, strategyRules,
+  // 条件交易（多选栏 + 页签展示：启动类型状态 / 类型分组）
+  conditionActiveTypes, conditionTypeGroups,
   // 渠道商参考（独立卡片）
   channelFields, channelRules, channelFormRef,
   // 股票指标
@@ -731,6 +900,8 @@ const {
   watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
   runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
   currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
+  // 关联事件（每股卡片 + 总览区）
+  currentStockEvents, reviewRelatedEvents, eventsLoading,
   pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
   currentWarningPrice, currentWithdrawalPrice,
   currentWarningLine, currentWithdrawalLine, currentGridTier,
@@ -747,6 +918,33 @@ const {
   handleComplete, handleBack, handleTabClick,
   toggleSection,
 } = usePersonalReview()
+
+/** 启动中的条件交易类型分组（页签渲染用，仅展示多选栏勾选的类型） */
+const activeConditionGroups = computed(() =>
+  conditionTypeGroups.filter((g: any) => conditionActiveTypes.value.includes(g.key))
+)
+
+/** 当前持股的证券类型元信息（股票/ETF/债券，含标签与关注点提示） */
+const currentSecurityTypeMeta = computed(() =>
+  getSecurityTypeMeta(currentHolding.value?.stockCode)
+)
+
+/** 当前激活的条件交易页签（默认第一个启动类型） */
+const activeConditionTab = ref('')
+
+/**
+ * 条件交易类型勾选变化时，若当前激活页签被取消勾选，自动切换到剩余第一个启动类型
+ * （全部取消时清空，展示空态提示）
+ */
+watch(activeConditionGroups, (groups) => {
+  if (!groups.length) {
+    activeConditionTab.value = ''
+    return
+  }
+  if (!groups.some((g: any) => g.key === activeConditionTab.value)) {
+    activeConditionTab.value = groups[0].key
+  }
+}, { immediate: true })
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
 const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
@@ -772,6 +970,21 @@ const currentAiAssessment = computed(() => {
   }
   return base
 })
+
+/**
+ * 成交量格式化：股 → 万手/手（与后端 applyAuthoritativeQuotesToAiResult 的 formatVolumeText 口径一致）
+ * 无有效成交量时返回 '-'（不编造数据）
+ */
+function formatVolumeText(volumeShares) {
+  if (volumeShares == null || !Number.isFinite(Number(volumeShares)) || Number(volumeShares) <= 0) return '-'
+  const v = Number(volumeShares)
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}万手`
+  if (v >= 100) return `${(v / 100).toFixed(0)}手`
+  return `${v}股`
+}
+
+/** 当前股票成交量（来自权威日K，与收盘价同源） */
+const currentVolume = computed(() => formatVolumeText(officialQuote.value?.volume))
 
 /** 已复盘组折叠状态（默认折叠） */
 const reviewedPlansCollapsed = ref<string[]>([])
@@ -808,10 +1021,12 @@ const tocItems = computed(() => {
     { key: 'stockAiReview', label: 'AI 复盘' },
     { key: 'assessment', label: '股票评估' },
     { key: 'strategyConfig', label: '策略配置' },
+    { key: 'conditionTrading', label: '条件交易' },
     { key: 'channelRef', label: '渠道商参考' },
     { key: 'indicator', label: '股票指标' },
     { key: 'reviewNotes', label: '复盘笔记' },
     { key: 'planReview', label: '关联计划' },
+    { key: 'eventTracking', label: '关联事件' },
   ]
   return items.filter((i) => {
     if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
@@ -868,6 +1083,19 @@ function formatClosePrice(val: unknown): string {
   const num = Number(val)
   if (val == null || val === '' || isNaN(num) || num <= 0) return '-'
   return num.toFixed(3)
+}
+
+/** 日期归一为 YYYY-MM-DD（关联事件评估/关注时间展示） */
+function formatDateOnly(val: unknown): string {
+  if (!val) return '-'
+  return String(val).slice(0, 10)
+}
+
+/** 关联事件影响方向颜色：利好红 / 利空绿 / 中性灰（A股惯例） */
+function evtImpactClass(impact: string): string {
+  if (impact === '利好') return 'impact-up'
+  if (impact === '利空') return 'impact-down'
+  return 'impact-flat'
 }
 
 /** 金额格式化：≥1万显示"xx.xx 万"，否则保留两位小数 */
@@ -983,6 +1211,23 @@ function showAddConditionDialog() {
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 16px;
+}
+
+/* 左侧：名称行 + 类型关注点提示，右侧为盈亏文案，两端对齐 */
+.stock-info-left {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 类型关注点提示：轻量文本行，颜色弱化避免抢视觉 */
+.stock-focus-tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+  line-height: 1.5;
 }
 
 .stock-name-row {
@@ -1146,6 +1391,30 @@ function showAddConditionDialog() {
   padding: 16px;
 }
 
+/* ===== 条件交易：类型多选栏 + 页签 ===== */
+.condition-type-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
+}
+
+.condition-type-bar__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+/* 页签表单区留白，与多选栏视觉分层 */
+.condition-type-bar + .el-tabs {
+  margin-top: 4px;
+}
+
 /* ===== 关联计划卡片 ===== */
 .plan-review-card {
   margin-bottom: 12px;
@@ -1240,6 +1509,139 @@ function showAddConditionDialog() {
   border-radius: 4px;
   text-align: center;
   font-style: italic;
+}
+
+/* ===== 关联事件卡片 ===== */
+.event-review-card {
+  margin-bottom: 12px;
+}
+
+.event-badge {
+  margin-left: 8px;
+}
+
+.event-loading {
+  padding: 16px;
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.event-item {
+  padding: 10px 12px;
+  background: var(--fill-color-light, #fafafa);
+  border: 1px solid var(--border-lighter, #ebeef5);
+  border-radius: 4px;
+}
+
+.event-item__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.event-item__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+}
+
+.event-item__impact {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: var(--el-fill-color-light);
+}
+
+.event-item__impact.impact-up {
+  color: var(--el-color-danger, #f56c6c);
+}
+
+.event-item__impact.impact-down {
+  color: var(--el-color-success, #67c23a);
+}
+
+.event-item__impact.impact-flat {
+  color: var(--text-secondary, #909399);
+}
+
+.event-item__time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary, #909399);
+}
+
+.event-item__suggest {
+  font-size: 12px;
+  color: var(--text-regular, #606266);
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* ===== AI 复盘总览：关联事件区块 ===== */
+.ai-events {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border, #e5e7eb);
+}
+
+.ai-events__group {
+  margin-bottom: 8px;
+}
+
+.ai-events__stock {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  margin-bottom: 4px;
+}
+
+.ai-events__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+}
+
+.ai-events__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-events__suggest {
+  font-size: 12px;
+  color: var(--text-regular, #606266);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.ai-events__time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary, #909399);
+  white-space: nowrap;
 }
 
 /* ===== 盈亏趋势图 ===== */

@@ -12,6 +12,11 @@
       @click="$emit('select', index)"
     >
       <span class="tab-stock-name">{{ holding.stockName }}</span>
+      <el-tag
+        size="small"
+        :type="getSecurityTypeMeta(holding.stockCode).tagType"
+        class="tab-stock-type"
+      >{{ getSecurityTypeMeta(holding.stockCode).label }}</el-tag>
       <span class="tab-stock-code">{{ holding.stockCode }}</span>
       <span v-if="holding.personalReviewStatus === 'DRAFT'" class="tab-status-dot draft" />
       <span v-else-if="holding.personalReviewStatus === 'COMPLETED'" class="tab-status-dot completed" />
@@ -22,6 +27,7 @@
 
 <script setup lang="ts">
 import type { ReviewHolding } from '@/types'
+import { getSecurityTypeMeta } from '@/utils/securityType'
 
 defineProps<{
   holdings: ReviewHolding[]
@@ -90,6 +96,14 @@ defineEmits<{
   font-size: 13px;
   font-weight: 500;
   color: #303133;
+}
+
+/* 类型标签紧凑显示，不挤压名称与代码 */
+.tab-stock-type {
+  flex-shrink: 0;
+  padding: 0 4px;
+  height: 18px;
+  line-height: 18px;
 }
 
 .tab-stock-code {

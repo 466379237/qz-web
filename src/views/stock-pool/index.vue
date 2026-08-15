@@ -69,11 +69,12 @@
     @confirm="handleDeleteConfirm"
   />
 
-  <!-- 新增股池弹窗 -->
+  <!-- 新增股池弹窗：一行一列展示，避免多列布局在窄弹窗中变形 -->
   <EditDialog
     v-model="createDialogVisible"
     :title="createDialogTitle"
     width="500px"
+    columns="1"
     submit-text="确定"
     :submitting="createSaving"
     :fields="createFields"
@@ -95,8 +96,7 @@ import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
-import { useStrategyConfig } from '@/composables/useStrategyConfig'
-import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage, CHANNEL_CONFIG_FIELDS, CHANNEL_FIELD_PROPS, isChannelStockSource } from '@/constants/strategyConfig'
+import { STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
 
 const route = useRoute()
 const router = useRouter()
@@ -287,27 +287,22 @@ const createForm = reactive({
   industry: [] as string[],
   stockSource: '',
   note: '',
-  gridTrading: '',
   tradingStrategy: '',
-  stockLock: undefined as number | undefined,
-  amountLock: undefined as number | undefined,
-  // 渠道商信息（仅股票来源为渠道商时显示）
-  channelBuyRange: '',
-  channelStopLossRange: '',
-  channelPosition: '',
 })
 const createSaving = ref(false)
 
-/** 策略配置组合式函数（共享策略字段互斥监听） */
-const { setupWatchers } = useStrategyConfig()
-setupWatchers()
-
-/** 基础字段 + 策略字段 + 渠道商字段合并为新增弹窗字段配置（reactive 包裹使字段 visible 属性可响应） */
+/** 新增弹窗字段配置：一行一列展示；只保留基础字段 + 策略字段（到备注为止），备注之后的条件交易/渠道商字段已移除 */
 const createFields = reactive([
   { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '证券代码' },
   { prop: 'stockName', label: '证券名称', type: 'input', placeholder: '证券名称' },
-  ...STRATEGY_CONFIG_FIELDS,
-  ...CHANNEL_CONFIG_FIELDS,
+  { prop: 'pullbackLinePackage', label: '回跌线套餐', type: 'select', dictKey: 'pullback_line', placeholder: '选择套餐', clearable: false },
+  { prop: 'warningLine', label: '警戒线(%)', type: 'display' },
+  { prop: 'withdrawalLine', label: '撤离线(%)', type: 'display' },
+  { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态' },
+  { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, placeholder: '选择行业（可多选）' },
+  { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源' },
+  { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略' },
+  { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息' },
 ])
 
 const createRules = {
@@ -315,13 +310,6 @@ const createRules = {
   stockName: [{ required: true, message: '请输入证券名称', trigger: 'blur' }],
 }
 
-/* 股票锁定与金额锁定互斥（新增弹窗） */
-watch(() => createForm.stockLock, (val) => {
-  if (val && val > 0) createForm.amountLock = undefined
-})
-watch(() => createForm.amountLock, (val) => {
-  if (val && val > 0) createForm.stockLock = undefined
-})
 /* 回跌线套餐联动：选择套餐时自动填充警戒线/撤离线 */
 watch(() => createForm.pullbackLinePackage, (val) => {
   const parsed = parsePullbackLinePackage(val)
@@ -329,15 +317,6 @@ watch(() => createForm.pullbackLinePackage, (val) => {
     createForm.warningLine = parsed.warningLine
     createForm.withdrawalLine = parsed.withdrawalLine
   }
-})
-/* 渠道商字段显隐联动（新增弹窗）：股票来源为渠道商时显示，非渠道商时隐藏并清空 */
-watch(() => createForm.stockSource, (val) => {
-  const isChannel = isChannelStockSource(val)
-  CHANNEL_FIELD_PROPS.forEach(prop => {
-    const field = createFields.find(f => f.prop === prop)
-    if (field) field.visible = isChannel
-    if (!isChannel) (createForm as any)[prop] = ''
-  })
 })
 
 function handleAdd() {
@@ -349,13 +328,6 @@ function handleAdd() {
 }
 
 async function handleCreateConfirm() {
-  // 渠道商来源时，调入区间/止损区间/仓位必填（与个人复盘保存校验口径一致）
-  if (isChannelStockSource(createForm.stockSource)) {
-    if (!createForm.channelBuyRange?.trim() || !createForm.channelStopLossRange?.trim() || !createForm.channelPosition?.trim()) {
-      ElMessage.error('请填写渠道商调入区间、止损区间、仓位')
-      return
-    }
-  }
   createSaving.value = true
   try {
     await store.createItem({
@@ -367,15 +339,8 @@ async function handleCreateConfirm() {
       stockStatus: createForm.stockStatus,
       industry: createForm.industry?.length ? createForm.industry.join(',') : undefined,
       stockSource: createForm.stockSource || undefined,
-      // 渠道商信息（调入区间/止损区间/仓位）
-      channelBuyRange: createForm.channelBuyRange || undefined,
-      channelStopLossRange: createForm.channelStopLossRange || undefined,
-      channelPosition: createForm.channelPosition || undefined,
       note: createForm.note || undefined,
-      gridTrading: createForm.gridTrading || undefined,
       tradingStrategy: createForm.tradingStrategy || undefined,
-      stockLock: createForm.stockLock,
-      amountLock: createForm.amountLock,
     })
     ElMessage.success('创建成功')
     createDialogVisible.value = false

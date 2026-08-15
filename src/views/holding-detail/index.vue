@@ -56,8 +56,9 @@
               />
               <StatCard
                 title="轮回次数"
-                :value="`第 ${detail?.currentRound?.roundNumber || '-'} 轮 / 共 ${detail?.roundCount || '-'} 轮`"
-                change="总轮回次数"
+                :value="`第 ${detail?.currentRound?.roundNumber || '-'} 轮`"
+                :change="`历史盈亏 ${formatMoney(detail?.clearedPnl || 0)}`"
+                :change-type="(detail?.clearedPnl || 0) >= 0 ? 'up' : 'down'"
                 :loading="loading"
               />
             </div>
@@ -161,6 +162,7 @@
               :channel-buy-range="stockPoolData?.channelBuyRange"
               :channel-stop-loss-range="stockPoolData?.channelStopLossRange"
               :channel-position="stockPoolData?.channelPosition"
+              :start-date="currentRound?.openDate ? currentRound.openDate.split('T')[0] : ''"
             />
           </div>
         </div>
@@ -216,39 +218,54 @@
           </div>
         </div>
 
-        <!-- 上传记录（快照历史） -->
+        <!-- 上传记录（快照历史）：按轮次分组，可展开查看每轮操作记录 -->
         <div class="panel-section">
           <div class="section-header">
-            <span class="section-title">上传记录（本轮第 {{ currentRound?.roundNumber || '-' }} 轮）</span>
+            <span class="section-title">上传记录（共 {{ roundGroups.length || '-' }} 轮）</span>
             <el-button link type="primary" @click="toggleSection('upload')">
               <el-icon><ArrowUp v-if="expandedSections.upload" /><ArrowDown v-else /></el-icon>
             </el-button>
           </div>
           <div v-show="expandedSections.upload" class="section-content">
-            <BaseTable
-              :columns="snapshotColumns"
-              :data="currentRoundSnapshots"
-              :loading="snapshotHistoryLoading"
-              stripe
-              :total="currentRoundSnapshots.length"
-              :page="1"
-              :page-size="currentRoundSnapshots.length"
-              show-selection="false"
-            >
-              <template #col-unrealizedPnl="{ row }">
-                <span :class="row.unrealizedPnl >= 0 ? 'up' : 'down'">
-                  {{ formatMoney(row.unrealizedPnl) }}
-                  <br />
-                  <span style="font-size: 11px;">({{ formatPercent(row.pnlRatio) }})</span>
-                </span>
-              </template>
-              <template #col-assessedStatus="{ row }">
-                <el-tag v-if="row.assessedStatus" :type="snapshotStatusTagType(row.assessedStatus)" size="small">
-                  {{ row.assessedStatus }}
-                </el-tag>
-                <span v-else>-</span>
-              </template>
-            </BaseTable>
+            <!-- 轮次列表：第1轮/第2轮...，点击展开显示轮内操作记录（快照） -->
+            <div v-if="roundGroups.length" class="round-list">
+              <div v-for="round in roundGroups" :key="round.roundNumber" class="round-item">
+                <!-- 轮次头部：点击展开/收起 -->
+                <div class="round-header" @click="toggleRound(round.roundNumber)">
+                  <el-icon class="round-arrow" :class="{ expanded: isRoundExpanded(round.roundNumber) }">
+                    <ArrowDown />
+                  </el-icon>
+                  <span class="round-title">第 {{ round.roundNumber }} 轮</span>
+                  <span class="round-range">{{ roundDateRange(round) }}</span>
+                  <span class="round-meta">{{ round.records.length }} 条记录</span>
+                </div>
+                <!-- 轮内操作记录表格 -->
+                <div v-show="isRoundExpanded(round.roundNumber)" class="round-body">
+                  <BaseTable
+                    :columns="snapshotColumns"
+                    :data="round.records"
+                    :loading="snapshotHistoryLoading"
+                    stripe
+                    :show-pagination="false"
+                  >
+                    <template #col-unrealizedPnl="{ row }">
+                      <span :class="row.unrealizedPnl >= 0 ? 'up' : 'down'">
+                        {{ formatMoney(row.unrealizedPnl) }}
+                        <br />
+                        <span style="font-size: 11px;">({{ formatPercent(row.pnlRatio) }})</span>
+                      </span>
+                    </template>
+                    <template #col-assessedStatus="{ row }">
+                      <el-tag v-if="row.assessedStatus" :type="snapshotStatusTagType(row.assessedStatus)" size="small">
+                        {{ row.assessedStatus }}
+                      </el-tag>
+                      <span v-else>-</span>
+                    </template>
+                  </BaseTable>
+                </div>
+              </div>
+            </div>
+            <el-empty v-else :image-size="60" description="暂无快照记录" />
           </div>
         </div>
       </div>
@@ -271,7 +288,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'HoldingDetail' })
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, WarningFilled, ArrowUp, ArrowDown, EditPen, DataAnalysis, ChatDotRound } from '@element-plus/icons-vue'
 import { getHoldingDetail } from '@/api/holding'
@@ -294,8 +311,6 @@ const loading = ref(true)
 const detail = ref<any>(null)
 const stockCode = route.query.stockCode as string
 const stockName = ref('')
-/** 当前轮次信息（含 roundNumber、openDate），用于过滤快照 */
-const currentRound = ref<{ roundNumber: number; openDate: string } | null>(null)
 /** 股池数据（实时风控指标来源：档位/警戒价格/撤离价格/趋势等） */
 const stockPoolData = ref<any>(null)
 
@@ -387,16 +402,77 @@ const holdingStore = useHoldingStore()
 const snapshotHistory = computed(() => holdingStore.snapshotHistory || [])
 const snapshotHistoryLoading = computed(() => holdingStore.snapshotHistoryLoading)
 
-/** 过滤出本轮（当前轮次开仓后）的快照记录
- * 注意：snapshotDate 是 YYYY-MM-DD 格式（本地日期），
- * openDate 是完整 ISO 时间戳，需要截取日期部分做字符串比较，
- * 避免时间部分导致同一天被过滤掉 */
-const currentRoundSnapshots = computed(() => {
-  const round = currentRound.value
-  if (!round?.openDate) return snapshotHistory.value
-  // 截取日期部分 "YYYY-MM-DD"，与 snapshotDate 做字符串比较
-  const openDateStr = round.openDate.split('T')[0]
-  return snapshotHistory.value.filter(s => s.snapshotDate >= openDateStr)
+/**
+ * 将快照历史按「轮次」分组（清仓边界 = quantity 为 0 的快照）
+ * 规则：
+ *  1. 按上传顺序（id 升序）排列：0 股清仓记录一定排在后续重新买入之前
+ *  2. quantity=0 视为轮次边界：该条 0 股记录并入当前轮尾部（标记清仓日）并结束该轮
+ *  3. 轮次编号以后端权威轮次（detail.roundCount）为最新轮，往前依次递减
+ */
+const roundGroups = computed(() => {
+  const list = snapshotHistory.value
+  if (!list.length) return []
+  // 按 id 升序（上传顺序），避免快照日期被指定为过去日期时边界错乱
+  const asc = [...list].sort((a, b) => ((a as any).id ?? 0) - ((b as any).id ?? 0))
+  const groups: { roundNumber: number; startDate: string; endDate: string | null; records: any[] }[] = []
+  let current: (typeof groups)[number] | null = null
+  for (const s of asc) {
+    if (s.quantity <= 0) {
+      // 清仓边界：并入当前轮尾部并结束该轮
+      if (current) {
+        current.records.push(s)
+        current.endDate = s.snapshotDate
+        current = null
+      }
+      continue
+    }
+    if (!current) {
+      // 开新轮
+      current = { roundNumber: 0, startDate: s.snapshotDate, endDate: null, records: [] }
+      groups.push(current)
+    }
+    current.records.push(s)
+  }
+  // 最新轮排在最前展示
+  groups.reverse()
+  // 轮内记录按时间倒序：最近的快照排在最上面
+  groups.forEach((g) => { g.records.reverse() })
+  // 轮次编号：最新轮 = 总轮次（后端权威），往前依次递减
+  const total = detail.value?.roundCount ?? groups.length
+  groups.forEach((g, i) => { g.roundNumber = total - i })
+  return groups
+})
+
+/** 已展开的轮次号列表（默认只展开最新一轮） */
+const expandedRounds = ref<number[]>([])
+
+/** 判断某轮是否展开 */
+function isRoundExpanded(roundNumber: number): boolean {
+  return expandedRounds.value.includes(roundNumber)
+}
+
+/** 切换某轮展开/收起 */
+function toggleRound(roundNumber: number) {
+  const idx = expandedRounds.value.indexOf(roundNumber)
+  if (idx >= 0) expandedRounds.value.splice(idx, 1)
+  else expandedRounds.value.push(roundNumber)
+}
+
+/** 轮次时间范围展示：起始日 ~ 结束日（未结束显示「至今」） */
+function roundDateRange(round: { startDate: string; endDate: string | null }): string {
+  const start = round.startDate || '-'
+  const end = round.endDate || '至今'
+  return `${start} ~ ${end}`
+}
+
+// 快照加载完成后，默认展开最新一轮（仅初始化一次，避免覆盖用户手动展开状态）
+let roundsInitialized = false
+watch(roundGroups, (groups) => {
+  if (roundsInitialized) return
+  if (groups.length) {
+    roundsInitialized = true
+    expandedRounds.value = [groups[0].roundNumber]
+  }
 })
 
 /** 快照历史表格列配置 */
@@ -438,8 +514,6 @@ async function loadDetail() {
     const res = await getHoldingDetail(stockCode)
     detail.value = res.data
     stockName.value = res.data.stockName || ''
-    // 保存当前轮次信息用于过滤快照
-    currentRound.value = res.data.currentRound || null
   } catch (error) {
     console.error('加载持仓详情失败:', error)
   } finally {
@@ -747,5 +821,65 @@ onMounted(async () => {
 
 .section-content-text.suggestion {
   color: var(--el-color-primary);
+}
+
+/* ===== 上传记录：轮次分组列表 ===== */
+.round-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.round-item {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.round-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  background: var(--el-fill-color-light);
+  transition: background 0.2s ease;
+}
+
+.round-header:hover {
+  background: var(--el-fill-color);
+}
+
+.round-arrow {
+  color: var(--el-text-color-secondary);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.round-arrow.expanded {
+  transform: rotate(180deg);
+}
+
+.round-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.round-range {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.round-meta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  flex-shrink: 0;
+}
+
+.round-body {
+  padding: 12px;
 }
 </style>

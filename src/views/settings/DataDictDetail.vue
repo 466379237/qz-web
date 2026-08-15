@@ -156,7 +156,7 @@ const pageTitle = computed(() => {
 
 /** 分页状态 */
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const total = ref(0)
 
 function handlePageChange(p: number) {

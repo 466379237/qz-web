@@ -70,7 +70,7 @@ async function handleLogin() {
   errorMsg.value = ''
   try {
     await authStore.login({ username: form.username, password: form.password }, remember.value)
-    router.push('/dashboard')
+    router.push('/home')
   } catch (err: any) {
     errorMsg.value = err.response?.data?.message || '登录失败，请重试'
   } finally {

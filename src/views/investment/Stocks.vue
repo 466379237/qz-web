@@ -138,7 +138,7 @@ const router = useRouter()
 const loading = ref(false)
 const list = ref<WatchlistItem[]>([])
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 
 const filters = reactive({
   stockCode: '',

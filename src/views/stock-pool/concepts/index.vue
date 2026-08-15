@@ -82,7 +82,7 @@ const loading = ref(false)
 const list = ref<ConceptBoardItem[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 
 const filters = reactive({
   name: '',
@@ -111,7 +111,7 @@ async function fetchList() {
     list.value = res.data.list || []
     total.value = res.data.total || 0
     page.value = res.data.page || 1
-    pageSize.value = res.data.pageSize || 20
+    pageSize.value = res.data.pageSize || 10
   } catch {
     list.value = []
     total.value = 0

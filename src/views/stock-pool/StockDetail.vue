@@ -162,6 +162,27 @@
                 <span class="label">金额锁定</span>
                 <span class="value">{{ item?.amountLock ? formatMoney(item.amountLock) : '-' }}</span>
               </div>
+              <!-- 条件交易：止盈止损 + 回落卖出/反弹买入 参数 -->
+              <div class="detail-item">
+                <span class="label">止盈止损</span>
+                <span class="value">{{ stopProfitLossLabel }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">回落顶点</span>
+                <span class="value">{{ item?.pullbackSellPeak ?? '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">累计回落</span>
+                <span class="value">{{ item?.pullbackSellCumulative != null ? `${item.pullbackSellCumulative}%` : '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">反弹低点</span>
+                <span class="value">{{ item?.bounceBuyLow ?? '-' }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">累计反弹</span>
+                <span class="value">{{ item?.bounceBuyCumulative != null ? `${item.bounceBuyCumulative}%` : '-' }}</span>
+              </div>
             </div>
             <!-- 编辑模式 -->
             <BaseForm
@@ -208,6 +229,8 @@
               label-width="100px"
               size="small"
             />
+            <!-- 股票评分面板：随指标与评估条件实时计算展示 -->
+            <StockScorePanel :model="indicatorScoreModel" :conditions="assessmentConditions" />
           </div>
         </div>
 
@@ -266,7 +289,7 @@
             </el-button>
           </div>
           <div v-show="expandedSections.assessment" class="section-content">
-            <StockAssessment ref="assessmentRef" :stock-code="stockCode" :editable="isEditing" />
+            <StockAssessment ref="assessmentRef" :stock-code="stockCode" :editable="isEditing" @change="assessmentConditions = $event" />
           </div>
         </div>
 
@@ -326,7 +349,7 @@ import {
 } from '@/api/stockPool'
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
 import TradeHistorySection from './TradeHistorySection.vue'
-import { StockAssessment } from '@/components/stock'
+import { StockAssessment, StockScorePanel } from '@/components/stock'
 
 const route = useRoute()
 const router = useRouter()
@@ -356,6 +379,9 @@ function toggleSection(section: keyof typeof expandedSections.value) {
 
 /** 股票评估组件 ref */
 const assessmentRef = ref()
+
+/** 当前股票的评估条件（符合/不符合列表，由 StockAssessment 的 change 事件驱动，供评分面板计算条件得分） */
+const assessmentConditions = ref<{ met: string[]; unmatched: string[] }>({ met: [], unmatched: [] })
 
 /* ========== 加载数据 ========== */
 
@@ -446,14 +472,37 @@ const tradingStrategyLabel = computed(() => {
   return found ? found.label : item.value!.tradingStrategy
 })
 
+/** 止盈止损标签：字典值 ON→开启 / OFF→关闭，未设置显示 - */
+const stopProfitLossLabel = computed(() => {
+  const val = item.value?.stopProfitLoss
+  if (!val) return '-'
+  if (val === 'ON') return '开启'
+  if (val === 'OFF') return '关闭'
+  return val
+})
+
 /* ========== 编辑表单（策略配置） ========== */
 
 /** 策略配置组合式函数 */
-const { form: editForm, fields: editFields, syncFromData, getSaveData, setupWatchers } = useStrategyConfig()
+const { form: editForm, fields: strategyFields, conditionFields, syncFromData, getSaveData, setupWatchers } = useStrategyConfig()
 setupWatchers()
+
+/** 编辑表单字段：策略配置 + 条件交易 合并渲染 */
+const editFields = computed(() => [...strategyFields, ...conditionFields])
 
 /** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
 const { form: indicatorForm, fields: indicatorFields, syncFromData: syncIndicatorFromData, getSaveData: getIndicatorSaveData } = useStockIndicator()
+
+/** 评分面板数据源：查看模式取股池已保存值，编辑模式取实时表单（修改即刷新评分） */
+const indicatorScoreModel = computed(() => {
+  if (isEditing.value) return indicatorForm
+  return {
+    dkStatus: item.value?.dkStatus || '',
+    bollStatus: item.value?.bollStatus || '',
+    skdjStatus: item.value?.skdjStatus || '',
+    macdStatus: item.value?.macdStatus || '',
+  }
+})
 
 /** DK状态标签（D=红/K=绿/未设置=灰，遵循A股红涨绿跌惯例） */
 const dkStatusLabel = computed(() => {

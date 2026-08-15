@@ -57,6 +57,8 @@
             label-width="90px"
             :columns="1"
           />
+          <!-- 股票评分面板：填写指标后实时展示综合评分，辅助「加入关注」判断 -->
+          <StockScorePanel :model="indicatorForm" />
         </div>
 
         <div class="actions">
@@ -77,6 +79,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { BaseCard, BaseForm } from '@/components/base'
+import { StockScorePanel } from '@/components/stock'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import { aiQueryStockEval, type StockEvalParsed } from '@/api/stockEval'
 import { createWatchlist } from '@/api/watchlist'

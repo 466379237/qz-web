@@ -151,12 +151,12 @@ defineOptions({ name: 'ReviewCreate' })
 
 import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { BaseCard } from '@/components/base'
 import { createReview } from '@/api/review'
-import { uploadSnapshot } from '@/api/holding'
+import { uploadSnapshot, checkSnapshotDate } from '@/api/holding'
 import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/operationRecord'
 import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
 import dayjs from 'dayjs'
@@ -267,6 +267,34 @@ async function loadOpsPreview() {
   }
 }
 
+/**
+ * 上传快照同日预检（一个日期只能有一个快照）：
+ * 该日期已存在快照时弹出覆盖确认框，用户确认后返回 'overwrite'，取消返回 'cancel'，无冲突返回 'ok'
+ * @param dateStr 快照日期 YYYY-MM-DD
+ */
+async function checkAndConfirmOverwrite(dateStr: string): Promise<'overwrite' | 'ok' | 'cancel'> {
+  try {
+    const checkRes = await checkSnapshotDate(dateStr)
+    if (!checkRes.data?.exists) return 'ok'
+    const { stockCount, title, reviewExists } = checkRes.data
+    const titleText = title ? `（标题：${title}）` : ''
+    const reviewText = reviewExists ? '，且该批次已关联复盘，覆盖后复盘将被删除' : ''
+    const confirmed = await ElMessageBox.confirm(
+      `${dateStr} 已有快照${titleText}（${stockCount ?? 0} 条记录）${reviewText}，是否覆盖？`,
+      '快照日期重复',
+      {
+        confirmButtonText: '覆盖上传',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    ).catch(() => false)
+    return confirmed ? 'overwrite' : 'cancel'
+  } catch {
+    // 预检失败不阻塞上传（后端 uploadSnapshot 会做兜底校验）
+    return 'ok'
+  }
+}
+
 async function handleSubmit() {
   if (!formRef.value) return
   await formRef.value.validate(async (valid) => {
@@ -285,7 +313,13 @@ async function handleSubmit() {
             return
           }
           const snapshotDate = form.reviewTime || dayjs().format('YYYY-MM-DD')
-          const snapshotRes = await uploadSnapshot(content, snapshotDate, form.title || undefined)
+          // 同日唯一快照校验：已有则弹框确认是否覆盖；取消则中止
+          const action = await checkAndConfirmOverwrite(snapshotDate)
+          if (action === 'cancel') {
+            submitting.value = false
+            return
+          }
+          const snapshotRes = await uploadSnapshot(content, snapshotDate, form.title || undefined, action === 'overwrite')
           if (!snapshotRes.data) {
             throw new Error(snapshotRes.message || '上传快照失败，请重试')
           }
@@ -307,9 +341,16 @@ async function handleSubmit() {
             submitting.value = false
             return
           }
+          // 同日唯一快照校验：成交日已有快照则弹框确认是否覆盖；取消则中止
+          const action = await checkAndConfirmOverwrite(opsTradeDate.value)
+          if (action === 'cancel') {
+            submitting.value = false
+            return
+          }
           const snapshotRes = await uploadSnapshotFromOperationRecords(
             opsTradeDate.value,
             form.title || undefined,
+            action === 'overwrite',
           )
           if (!snapshotRes.data) {
             throw new Error(snapshotRes.message || '操作记录上传快照失败，请重试')

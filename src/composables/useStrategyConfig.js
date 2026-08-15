@@ -6,8 +6,8 @@
  *   const { form, fields, syncFromData, resetForm, getSaveData, setupWatchers } = useStrategyConfig()
  *   setupWatchers()  // 在 setup 中调用一次，设置 stockLock ↔ amountLock 互斥监听
  */
-import { reactive, watch } from 'vue'
-import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
+import { reactive, ref, watch } from 'vue'
+import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CONDITION_TRADING_FIELDS, CONDITION_TRADING_DEFAULTS, CONDITION_TRADING_GROUPS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 
 /**
@@ -15,14 +15,54 @@ import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict
  * 返回表单模型、字段配置、同步/重置/保存方法
  */
 export function useStrategyConfig() {
-  /** 表单数据模型 */
-  const form = reactive({ ...STRATEGY_CONFIG_DEFAULTS })
+  /** 表单数据模型（策略配置 + 条件交易共用同一模型） */
+  const form = reactive({ ...STRATEGY_CONFIG_DEFAULTS, ...CONDITION_TRADING_DEFAULTS })
 
   /** 字段配置（深拷贝常量，使 pullbackLinePackage.dictKey 可按盈亏模式动态切换） */
   const fields = reactive(STRATEGY_CONFIG_FIELDS.map(f => ({ ...f })))
 
+  /** 条件交易字段配置（独立折叠卡片展示） */
+  const conditionFields = reactive(CONDITION_TRADING_FIELDS.map(f => ({ ...f })))
+
   /** 渠道商参考字段配置（调入区间/止损区间/仓位，独立卡片展示，仅渠道商来源显示） */
   const channelFields = reactive(CHANNEL_CONFIG_FIELDS.map(f => ({ ...f })))
+
+  /**
+   * 条件交易类型启动状态（多选栏勾选 = 启动，页签展示）
+   * 默认 5 个类型全部启动，保持现有「全部展示」行为；不随股票切换重置、不持久化
+   */
+  const conditionActiveTypes = ref(CONDITION_TRADING_GROUPS.map(g => g.key))
+
+  /** 条件交易字段 prop → 字段类型 映射（number → 清空传 null；select → 清空传 ''） */
+  const CONDITION_FIELD_TYPE_MAP = Object.fromEntries(
+    CONDITION_TRADING_FIELDS.map(f => [f.prop, f.type])
+  )
+
+  /**
+   * 条件交易类型分组（含按组解析出的字段配置，供页签内 BaseForm 渲染）
+   * 字段配置从 conditionFields 深拷贝引用，保持响应式
+   */
+  const conditionTypeGroups = CONDITION_TRADING_GROUPS.map(g => ({
+    ...g,
+    fields: CONDITION_TRADING_FIELDS.filter(f => g.props.includes(f.prop)).map(f => ({ ...f })),
+  }))
+
+  /**
+   * 保存时清空未启动类型的条件交易字段
+   * - 未启动类型字段按类型置清空值：number → null、select → ''（后端 update 以 !== undefined 守卫，传 null/'' 才能置空）
+   * - 已启动类型字段保持原样（沿用调用方现有 || undefined 语义，避免覆盖已有数据）
+   * @param {object} saveData 待保存的数据对象（原地改造并返回新对象）
+   */
+  function applyConditionTypeClearing(saveData) {
+    const result = { ...saveData }
+    CONDITION_TRADING_GROUPS.forEach(group => {
+      if (conditionActiveTypes.value.includes(group.key)) return
+      group.props.forEach(prop => {
+        result[prop] = CONDITION_FIELD_TYPE_MAP[prop] === 'number' ? null : ''
+      })
+    })
+    return result
+  }
 
   /**
    * 从后端数据同步到表单
@@ -46,6 +86,12 @@ export function useStrategyConfig() {
     form.tradingStrategy = data.tradingStrategy || ''
     form.stockLock = data.stockLock
     form.amountLock = data.amountLock
+    // 条件交易字段同步（止盈止损 + 回落卖出/反弹买入 参数）
+    form.stopProfitLoss = data.stopProfitLoss || ''
+    form.pullbackSellPeak = data.pullbackSellPeak
+    form.pullbackSellCumulative = data.pullbackSellCumulative
+    form.bounceBuyLow = data.bounceBuyLow
+    form.bounceBuyCumulative = data.bounceBuyCumulative
     // 反查回跌线套餐：按盈亏模式选择对应字典
     // 盈利模式→pullback_line（默认 40_70），亏损模式→pullback_line_loss（默认 6_10）
     // isProfit 缺省时兜底为盈利模式，保持原有行为
@@ -72,7 +118,7 @@ export function useStrategyConfig() {
    * 注意：industry 为多选数组，需每次创建新数组，避免操作共享的默认数组引用
    */
   function resetForm() {
-    Object.assign(form, { ...STRATEGY_CONFIG_DEFAULTS, industry: [] })
+    Object.assign(form, { ...STRATEGY_CONFIG_DEFAULTS, ...CONDITION_TRADING_DEFAULTS, industry: [] })
     // 渠道商字段默认隐藏（stockSource 为 ''，若 watch 未触发则显式兜底）
     CHANNEL_FIELD_PROPS.forEach(prop => {
       const field = channelFields.find(f => f.prop === prop)
@@ -98,10 +144,11 @@ export function useStrategyConfig() {
 
   /**
    * 提取待保存的数据（过滤掉空字符串，保留数字 0 等有效值）
+   * 末尾对未启动的条件交易类型字段套用清空（number → null、select → ''）
    * @returns 适合传给 updateStockPool / createStockPool 的数据对象
    */
   function getSaveData() {
-    return {
+    return applyConditionTypeClearing({
       warningLine: form.warningLine,
       withdrawalLine: form.withdrawalLine,
       stockStatus: form.stockStatus,
@@ -116,7 +163,13 @@ export function useStrategyConfig() {
       tradingStrategy: form.tradingStrategy || undefined,
       stockLock: form.stockLock,
       amountLock: form.amountLock,
-    }
+      // 条件交易字段（空串/空值不提交，避免覆盖已有数据）
+      stopProfitLoss: form.stopProfitLoss || undefined,
+      pullbackSellPeak: form.pullbackSellPeak ?? undefined,
+      pullbackSellCumulative: form.pullbackSellCumulative ?? undefined,
+      bounceBuyLow: form.bounceBuyLow ?? undefined,
+      bounceBuyCumulative: form.bounceBuyCumulative ?? undefined,
+    })
   }
 
   /**
@@ -147,11 +200,19 @@ export function useStrategyConfig() {
   return {
     form,
     fields,
+    // 条件交易字段（独立卡片展示用）
+    conditionFields,
+    // 条件交易类型启动状态（多选栏勾选 = 启动）
+    conditionActiveTypes,
+    // 条件交易类型分组（含字段配置，页签展示用）
+    conditionTypeGroups,
     // 渠道商参考字段（独立卡片展示用，仅渠道商来源时渲染）
     channelFields,
     syncFromData,
     resetForm,
     getSaveData,
+    // 保存时清空未启动条件交易类型字段（handleComplete 等手工组装保存对象时复用）
+    applyConditionTypeClearing,
     setupWatchers,
     // 供外部表单（如股池新增弹窗）复用渠道商字段显隐逻辑
     syncChannelFieldsVisibility,

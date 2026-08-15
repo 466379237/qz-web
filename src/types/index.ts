@@ -1,4 +1,4 @@
-﻿/* ============================================
+/* ============================================
  * 股票短信管理系统 - 前端类型定义
  * 对齐后端 docs/qz-backend/API文档.md v1.1
  * ============================================ */
@@ -420,6 +420,16 @@ export interface SnapshotBatch {
   reviewStatus?: string | null
 }
 
+/** 上传快照同日预检结果（一个日期只能有一个快照） */
+export interface SnapshotDateCheckResult {
+  exists: boolean
+  batchId?: string
+  snapshotDate?: string
+  stockCount?: number
+  title?: string
+  reviewExists?: boolean
+}
+
 /** 止损配置（含警戒线/撤离线） */
 export interface StopLossConfig {
   stockCode: string
@@ -526,6 +536,16 @@ export interface StockPoolItem {
   stockLock?: number
   /** 金额锁定（与股票锁定二选一） */
   amountLock?: number
+  /** 止盈止损（数据字典：stop_profit_loss，ON=开启/OFF=关闭） */
+  stopProfitLoss?: string
+  /** 回落卖出-顶点价 */
+  pullbackSellPeak?: number
+  /** 回落卖出-累计回落百分比 */
+  pullbackSellCumulative?: number
+  /** 反弹买入-低点价 */
+  bounceBuyLow?: number
+  /** 反弹买入-累计反弹百分比 */
+  bounceBuyCumulative?: number
   /** 本轮累计资金持有成本 */
   roundHoldingCost?: number
   /** 欠缺备注（上传后自动生成） */
@@ -577,6 +597,16 @@ export interface StockPoolDto {
   stockLock?: number
   /** 金额锁定（与股票锁定二选一） */
   amountLock?: number
+  /** 止盈止损（数据字典：stop_profit_loss，ON=开启/OFF=关闭） */
+  stopProfitLoss?: string
+  /** 回落卖出-顶点价 */
+  pullbackSellPeak?: number
+  /** 回落卖出-累计回落百分比 */
+  pullbackSellCumulative?: number
+  /** 反弹买入-低点价 */
+  bounceBuyLow?: number
+  /** 反弹买入-累计反弹百分比 */
+  bounceBuyCumulative?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
   /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
@@ -698,6 +728,8 @@ export interface ReviewRecord {
   positionPercent?: number
   /** AI 复盘实际使用的 AI 模式（后端聚合：优先快照，无快照则回退当前默认模式） */
   usedAiMode?: { id: number; modeName: string } | null
+  /** AI 复盘按证券类型实际使用的 AI 模式快照（股票/ETF/可转债各一条，供列表展示三模式分流） */
+  usedAiModes?: Array<{ type: 'STOCK' | 'ETF' | 'CB'; id: number; modeName: string }>
   createdAt: string
   updatedAt: string
   holdings?: ReviewHolding[]
@@ -1120,6 +1152,29 @@ export type InvestmentEventLevel = 'HIGH' | 'MEDIUM' | 'LOW'
 export type InvestmentEventStatus = 'FOLLOWING' | 'URGENT' | 'IGNORED' | 'DEFERRED'
 export type InvestmentEventAiEvalStatus = 'PENDING' | 'AI_RUNNING' | 'AI_DONE' | 'AI_ERROR'
 
+/** 事件-股票关联来源：MANUAL 手动 / AI 自动 */
+export type InvestmentEventStockSource = 'MANUAL' | 'AI'
+
+/** 关注事件关联股票条目 */
+export interface InvestmentEventStock {
+  id: number
+  eventId: number
+  stockCode: string
+  stockName?: string
+  /** 影响方向：利好/利空/中性 */
+  impact?: string
+  /** 关联理由 */
+  reason?: string | null
+  /** 来源：MANUAL手动 / AI自动 */
+  source: InvestmentEventStockSource
+}
+
+/** 创建/更新事件时提交的关联股票 */
+export interface InvestmentEventStockInput {
+  stockCode: string
+  stockName?: string
+}
+
 /** 关注事件列表/详情 */
 export interface InvestmentEvent {
   id: number
@@ -1137,6 +1192,16 @@ export interface InvestmentEvent {
   note?: string | null
   createdAt: string
   updatedAt: string
+  /** 关联股票列表（手动 + AI 自动） */
+  stocks?: InvestmentEventStock[]
+}
+
+/** 按股票代码查询关联事件（个人复盘展示用）：事件字段 + 关联方向/来源 */
+export interface InvestmentEventByStockItem extends InvestmentEvent {
+  /** 该股在此事件中的影响方向：利好/利空/中性 */
+  impact?: string
+  /** 关联来源：MANUAL手动 / AI自动 */
+  linkSource?: InvestmentEventStockSource
 }
 
 /** AI 结构化评估结果 */
@@ -1163,6 +1228,8 @@ export interface CreateInvestmentEventDto {
   level?: InvestmentEventLevel
   status?: InvestmentEventStatus
   note?: string
+  /** 手动关联股票（选填） */
+  stockCodes?: InvestmentEventStockInput[]
 }
 
 export interface UpdateInvestmentEventDto {
@@ -1172,6 +1239,8 @@ export interface UpdateInvestmentEventDto {
   level?: InvestmentEventLevel
   status?: InvestmentEventStatus
   note?: string
+  /** 手动关联股票（传空数组表示清空手动关联） */
+  stockCodes?: InvestmentEventStockInput[]
 }
 
 export interface InvestmentEventListResult {
@@ -1179,4 +1248,69 @@ export interface InvestmentEventListResult {
   total: number
   page: number
   pageSize: number
+}
+
+// ---------- 首页（/home） ----------
+
+/** 首页-持有中明细项 */
+export interface HomeHoldingItem {
+  stockCode: string
+  stockName: string
+  /** 证券类型（STOCK/ETF/CB） */
+  securityType: string
+  latestPrice: number
+  unrealizedPnl: number
+  pnlRatio: number
+}
+
+/** 首页-来源占比明细（各来源只数） */
+export interface HomeSourceCount {
+  /** 股票来源（数据字典：stock_source） */
+  source: string
+  count: number
+}
+
+/** 首页-自选/渠道商占比（按持仓只数） */
+export interface HomeSourceRatios {
+  /** 自选占比 0~1（SELF_SELECT 只数 / 总只数） */
+  selfSelectRatio: number
+  /** 渠道商占比 0~1（非自选来源只数 / 总只数） */
+  channelRatio: number
+  /** 各来源只数明细 */
+  sourceStats: HomeSourceCount[]
+}
+
+/** 首页-持有中汇总 */
+export interface HomeHoldings {
+  count: number
+  totalMarketValue: number
+  totalPnl: number
+  totalPnlRatio: number
+  list: HomeHoldingItem[]
+}
+
+/** 首页-关注股票（WATCHING） */
+export interface HomeWatchStock {
+  id: number
+  stockCode: string
+  stockName: string
+  status: string
+  dkStatus?: string | null
+  bollStatus?: string | null
+  /** AI 结论摘要 */
+  aiSummary?: string | null
+  /** 测评时间 */
+  evaluatedAt?: string | null
+}
+
+/** 首页聚合数据（对齐后端 /api/v1/home/overview） */
+export interface HomeOverview {
+  /** 本周待办计划（PENDING） */
+  pendingPlans: WeeklyPlan[]
+  /** 持有中汇总 */
+  holdings: HomeHoldings
+  /** 自选/渠道商占比 */
+  sourceRatios: HomeSourceRatios
+  /** 关注股票（WATCHING） */
+  watchStocks: HomeWatchStock[]
 }

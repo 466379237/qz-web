@@ -64,6 +64,28 @@
           </el-tooltip>
           <span v-else>-</span>
         </template>
+        <template #col-stocks="{ row }">
+          <template v-if="row.stocks?.length">
+            <el-tag
+              v-for="(s, i) in row.stocks.slice(0, 3)"
+              :key="`${row.id}-${s.id}`"
+              size="small"
+              effect="plain"
+              class="stock-tag"
+            >
+              {{ s.stockName || s.stockCode }}
+            </el-tag>
+            <el-tooltip
+              v-if="row.stocks.length > 3"
+              :content="stockNamesText(row.stocks)"
+              placement="top"
+              :show-after="400"
+            >
+              <el-tag size="small" type="info" effect="plain">+{{ row.stocks.length - 3 }}</el-tag>
+            </el-tooltip>
+          </template>
+          <span v-else>-</span>
+        </template>
         <template #action="{ row }">
           <el-button size="small" type="primary" link @click="handleView(row)">查看</el-button>
           <el-button size="small" type="primary" link @click="handleEdit(row)">编辑</el-button>
@@ -92,7 +114,7 @@
 
   <EventBatchImportDialog v-model="importVisible" @imported="handleFormSaved" />
 
-  <EventDetailDrawer v-model="detailVisible" :event="detailTarget" />
+  <EventDetailDrawer v-model="detailVisible" :event="detailTarget" @updated="handleDrawerUpdated" />
 
   <ConfirmDialog
     v-model="deleteDialogVisible"
@@ -116,6 +138,7 @@ import EventBatchImportDialog from '@/components/investment/EventBatchImportDial
 import EventDetailDrawer from '@/components/investment/EventDetailDrawer.vue'
 import {
   getInvestmentEvents,
+  getInvestmentEvent,
   deleteInvestmentEvent,
   runInvestmentEventAiEval,
 } from '@/api/investmentEvent'
@@ -134,7 +157,7 @@ const loading = ref(false)
 const list = ref<InvestmentEvent[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const reevaluatingId = ref<number | null>(null)
 
 const filters = reactive({
@@ -198,6 +221,7 @@ const columns: ColumnConfig[] = [
   { prop: 'status', label: '状态', width: 88 },
   { prop: 'aiEvalStatus', label: 'AI评估状态', width: 120 },
   { prop: 'aiSuggest', label: 'AI建议', minWidth: 200 },
+  { prop: 'stocks', label: '关联股票', minWidth: 140 },
 ]
 
 const hasRunningEval = computed(() => list.value.some((item) => item.aiEvalStatus === 'AI_RUNNING'))
@@ -302,6 +326,24 @@ function handleView(row: InvestmentEvent) {
   detailVisible.value = true
 }
 
+/** 详情抽屉内「从受影响股票加入」等操作后刷新列表与详情目标 */
+async function handleDrawerUpdated() {
+  await fetchList()
+  if (detailTarget.value?.id) {
+    try {
+      const res = await getInvestmentEvent(detailTarget.value.id)
+      if (res.data) detailTarget.value = res.data
+    } catch {
+      /* 忽略详情刷新失败 */
+    }
+  }
+}
+
+/** 关联股票名称文本（列表「+N」tooltip 展示用） */
+function stockNamesText(stocks: any[]): string {
+  return (stocks || []).map((s) => s?.stockName || s?.stockCode).join('、')
+}
+
 async function handleReEval(row: InvestmentEvent) {
   if (row.aiEvalStatus === 'AI_RUNNING') return
   reevaluatingId.value = row.id
@@ -367,5 +409,9 @@ onUnmounted(() => {
 .eval-running {
   margin-right: 4px;
   vertical-align: middle;
+}
+
+.stock-tag {
+  margin-right: 4px;
 }
 </style>

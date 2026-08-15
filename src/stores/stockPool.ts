@@ -10,7 +10,7 @@ export const useStockPoolStore = defineStore('stockPool', () => {
   const list = ref<StockPoolItem[]>([])
   const total = ref(0)
   const page = ref(1)
-  const pageSize = ref(20)
+  const pageSize = ref(10)
   const loading = ref(false)
   // 排序状态
   const sortField = ref('')

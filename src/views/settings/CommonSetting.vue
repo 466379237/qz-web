@@ -130,6 +130,10 @@ const STOCK_EVAL_AI_MODE_CONFIG_KEY = 'stock_eval_ai_mode_id'
 const STOCK_EVAL_AI_MODEL_CONFIG_KEY = 'stock_eval_ai_model_id'
 /** 股票 AI 模式（复盘 / 测评共用） */
 const STOCK_AI_MODE_CONFIG_KEY = 'stock_ai_mode_id'
+/** ETF 复盘 AI 模式（空则回退股票AI模式） */
+const ETF_AI_MODE_CONFIG_KEY = 'etf_ai_mode_id'
+/** 可转债复盘 AI 模式（空则回退股票AI模式） */
+const CB_AI_MODE_CONFIG_KEY = 'cb_ai_mode_id'
 /** 关注事件选用的 AI 模式配置键 */
 const EVENT_AI_MODE_CONFIG_KEY = 'event_ai_mode_id'
 /** 关注事件选用的大模型配置键（空=全局默认） */
@@ -233,6 +237,14 @@ function isStockAiModeKey(key?: string) {
   return key === STOCK_AI_MODE_CONFIG_KEY
 }
 
+function isEtfAiModeKey(key?: string) {
+  return key === ETF_AI_MODE_CONFIG_KEY
+}
+
+function isCbAiModeKey(key?: string) {
+  return key === CB_AI_MODE_CONFIG_KEY
+}
+
 function isEventAiModeKey(key?: string) {
   return key === EVENT_AI_MODE_CONFIG_KEY
 }
@@ -254,6 +266,8 @@ function isAiModeSelectKey(key?: string) {
     || isHotspotAiModeKey(key)
     || isStockEvalAiModeKey(key)
     || isStockAiModeKey(key)
+    || isEtfAiModeKey(key)
+    || isCbAiModeKey(key)
     || isEventAiModeKey(key)
 }
 
@@ -330,7 +344,7 @@ const displayColumns = computed(() => {
 
 /** 分页状态 */
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const total = ref(0)
 
 function handlePageChange(p: number) {
