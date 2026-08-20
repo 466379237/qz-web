@@ -13,6 +13,8 @@ declare module 'vue' {
     BaseForm: typeof import('./src/components/base/BaseForm.vue')['default']
     BaseTable: typeof import('./src/components/base/BaseTable.vue')['default']
     CalendarPanel: typeof import('./src/components/CalendarPanel.vue')['default']
+    ChannelHoldingCheck: typeof import('./src/components/reviews/ChannelHoldingCheck.vue')['default']
+    ChannelStockDialog: typeof import('./src/components/investment/ChannelStockDialog.vue')['default']
     ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
     DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
     DictPickerInput: typeof import('./src/components/base/DictPickerInput.vue')['default']

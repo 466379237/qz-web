@@ -137,7 +137,7 @@
 
         <el-form-item>
           <el-button type="primary" @click="handleSubmit" :loading="submitting">
-            {{ submitting ? '正在创建并AI复盘分析（约30-60秒）...' : '提交并开始个人复盘' }}
+            {{ submitting ? '正在创建复盘...' : '提交并开始个人复盘' }}
           </el-button>
           <el-button @click="goBack">取消</el-button>
         </el-form-item>
@@ -369,15 +369,12 @@ async function handleSubmit() {
         positionPercent: form.positionPercent || undefined,
       })
 
-      // 跳转到个人复盘页面（使用uuid）
-      if (reviewRes.data.aiStatus === 'failed') {
-        if (reviewRes.data.aiReviewResult?.summary) {
-          ElMessage.warning('复盘已创建，AI总览已完成但部分个股未完成，可在个人复盘页继续生成')
-        } else {
-          ElMessage.warning('复盘已创建，但AI总览失败，可在个人复盘页重新生成')
-        }
-      } else {
-        ElMessage.success('复盘创建成功，AI复盘已完成，请开始个人复盘')
+      // AI 分析在后端异步执行：立即跳转个人复盘页，进度在该页轮询展示
+      ElMessage.success('复盘创建成功，AI 分析进行中，请在个人复盘页查看进度')
+      // 清仓股票条件单清理提醒：常驻文案（不自动消失），ElMessage 挂 body 层跨路由跳转仍可见
+      const reminders = reviewRes.data.conditionOrderReminders || []
+      if (reminders.length) {
+        ElMessage.warning({ message: reminders.join('；'), duration: 0, showClose: true })
       }
       router.push({ path: '/reviews/personal', query: { uuid: reviewRes.data.uuid } })
     } catch (e: any) {

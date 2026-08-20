@@ -173,7 +173,7 @@ async function handleAdd() {
   const stockCode = String(p?.code || '').trim()
   const stockName = String(p?.name || '').trim()
   if (!stockCode || !stockName) {
-    ElMessage.warning('未能解析证券代码/名称，请重新测评后再加入')
+    ElMessage.warning('未能解析股票代码/名称，请重新测评后再加入')
     return
   }
   if (!indicatorForm.dkStatus || !indicatorForm.bollStatus) {

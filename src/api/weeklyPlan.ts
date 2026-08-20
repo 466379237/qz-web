@@ -6,6 +6,7 @@ import type {
   PaginatedData,
   DeletePlanBatchDto,
   DeletePlanBatchResult,
+  CalendarOverviewData,
 } from '@/types'
 
 /** 查询计划列表（支持按月筛选） */
@@ -69,4 +70,9 @@ export function reviewWeeklyPlan(id: number, data: ReviewPlanDto) {
 /** 生成指定月的交割日提醒计划 */
 export function generateReminderPlans(year: number, month: number) {
   return post<WeeklyPlan[]>('/weeklyPlans/generate-reminders', { year, month })
+}
+
+/** 日历总览：本月计划 + 本月交割日 + 交割日前2天控制仓位计划 */
+export function getCalendarOverview(params: { year: number; month: number; status?: string }) {
+  return get<CalendarOverviewData>('/weeklyPlans/calendar-overview', params)
 }

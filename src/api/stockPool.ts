@@ -2,7 +2,19 @@
  * 股池管理 API
  */
 import { get, post, put, del } from './request'
-import type { StockPoolItem, StockPoolDto, PaginatedData, StockRoundRecord, SaveStockRoundRecordDto, TradingRound, RoundDetail } from '@/types'
+import type { StockPoolItem, StockPoolDto, PaginatedData, StockRoundRecord, SaveStockRoundRecordDto, TradingRound, RoundDetail, StockLookupResult } from '@/types'
+
+// ========== 股票代码/名称互查 ==========
+
+/** 股票代码/名称互查（输入其一，返回候选列表，用于自动补全另一项） */
+export function lookupStock(keyword: string) {
+  return get<StockLookupResult>('/stocks/lookup', { keyword })
+}
+
+/** 股票权威解析（妙想优先，新浪兜底）：新增股票点确定后回填正确代码/名称（妙想链路较慢，超时放宽到 60s） */
+export function resolveStock(keyword: string) {
+  return get<StockLookupResult>('/stocks/resolve', { keyword }, { timeout: 60000 })
+}
 
 /** 查询股池列表（分页） */
 export function getStockPoolList(params?: Record<string, any>) {

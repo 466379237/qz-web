@@ -18,6 +18,7 @@ export function useStockIndicator() {
     form.bollStatus = data?.bollStatus || ''
     form.skdjStatus = data?.skdjStatus || ''
     form.macdStatus = data?.macdStatus || ''
+    form.volumeStatus = data?.volumeStatus || ''
   }
 
   /** 重置表单为默认值 */
@@ -32,6 +33,7 @@ export function useStockIndicator() {
       bollStatus: form.bollStatus || undefined,
       skdjStatus: form.skdjStatus || undefined,
       macdStatus: form.macdStatus || undefined,
+      volumeStatus: form.volumeStatus || undefined,
     }
   }
 

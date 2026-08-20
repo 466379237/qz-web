@@ -245,7 +245,7 @@
         v-model="uploadContent"
         type="textarea"
         :rows="12"
-        placeholder="证券代码 | 证券名称 | 持仓数量 | 最新价格（元） | 成本价（元）&#10;000333   | 美的集团 | 300      | 77.010         | 76.456"
+        placeholder="股票代码 | 股票名称 | 持仓数量 | 最新价格（元） | 成本价（元）&#10;000333   | 美的集团 | 300      | 77.010         | 76.456"
         style="font-family: monospace;"
       />
       <template #footer>
@@ -256,7 +256,7 @@
 
     <!-- 上传AI建议弹窗 -->
     <el-dialog v-model="aiDialogVisible" title="上传AI建议" width="600px" :close-on-click-modal="false" draggable resizable>
-      <el-alert type="info" title="格式：证券代码 | 证券名称 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
+      <el-alert type="info" title="格式：股票代码 | 股票名称 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
       <div style="margin-bottom: 12px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">评估日期：</span>
         <el-date-picker
@@ -623,8 +623,8 @@ function handleSizeChange(size: number) {
 
 /* 表格列配置 */
 const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '证券代码', width: 90 },
-  { prop: 'stockName', label: '证券名称', width: 100 },
+  { prop: 'stockCode', label: '股票代码', width: 90 },
+  { prop: 'stockName', label: '股票名称', width: 100 },
   { prop: 'holdingQuantity', label: '数量', width: 70, align: 'right' },
   { prop: 'avgCostPrice', label: '成本价', width: 90, align: 'right', formatter: (row) => formatMoney(row.avgCostPrice) },
   { prop: 'roundHoldingCost', label: '本轮持有成本', width: 110, align: 'right', formatter: (row) => formatMoney(row.roundHoldingCost || 0) },

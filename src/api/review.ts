@@ -35,9 +35,9 @@ export function getPreviousHoldingReviewList(stockCode: string, excludeReviewId:
   return get('/reviews/previous-holding-review-list', { stockCode, excludeReviewId })
 }
 
-/** 创建复盘（后端串行 AI：总览+逐股，最长等待 15 分钟） */
+/** 创建复盘（后端异步 AI：接口立即返回，进度通过 aiReviewResult.progress 轮询获取） */
 export function createReview(data: CreateReviewDto) {
-  return post<ReviewRecord>('/reviews', data, { timeout: 900000 })
+  return post<ReviewRecord>('/reviews', data)
 }
 
 /** 更新复盘（支持 uuid 或数字 id） */
@@ -129,5 +129,37 @@ export function saveWatchlistPurchaseCheck(
   },
 ) {
   const { url, params } = buildReviewUrl(reviewId, '/watchlist-purchase-check')
+  return putReq(url, data, params ? { params } as AxiosRequestConfig : undefined)
+}
+
+/** 获取渠道商持仓检查（自动生成候选骨架；refresh=true 时重建候选并合并保留已有 AI/人工结果） */
+export function getChannelHoldingCheck(reviewId: number | string, refresh = false) {
+  const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check')
+  return get(url, { ...params, ...(refresh ? { refresh: 1 } : {}) })
+}
+
+/** 对渠道商股票串行跑 AI 持仓建议（可能较久） */
+export function runChannelHoldingCheckAi(reviewId: number | string) {
+  const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check/run-ai')
+  const config: AxiosRequestConfig = { timeout: 900000 }
+  if (params) config.params = params
+  return post(url, {}, config)
+}
+
+/** 保存渠道商持仓检查人工决策（confirm=true 时确认，并移除"不再持有"股票） */
+export function saveChannelHoldingCheck(
+  reviewId: number | string,
+  data: {
+    items: Array<{
+      stockId: number
+      channelId?: number
+      stockCode?: string
+      manualDecision?: string
+      manualNote?: string
+    }>
+    confirm?: boolean
+  },
+) {
+  const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check')
   return putReq(url, data, params ? { params } as AxiosRequestConfig : undefined)
 }

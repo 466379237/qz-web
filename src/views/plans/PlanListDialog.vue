@@ -33,19 +33,25 @@
       :action-width="210"
       stripe
     >
-      <!-- 股票列：名称 + 代码，风控提醒计划特殊显示，多天计划带「组」标识 -->
-      <template #col-stockName="{ row }">
+      <!-- 标题列：显示计划标题，风控提醒计划特殊显示，多天计划带「组」标识 -->
+      <template #col-title="{ row }">
         <div class="stock-cell">
           <el-tag v-if="row.groupId" type="warning" size="small" effect="dark" class="group-tag">组</el-tag>
-          <span v-if="row.source === 'SYSTEM' && row.stockCode === 'POS_CTRL'" class="stock-name stock-name--risk">
+          <span v-if="row.title" class="stock-name">{{ row.title }}</span>
+          <span v-else-if="row.source === 'SYSTEM' && row.stockCode === 'POS_CTRL'" class="stock-name stock-name--risk">
             仓位控制 (风控提醒)
           </span>
-          <template v-else-if="row.stockCode">
-            <span class="stock-name">{{ row.stockName }}</span>
-            <span class="stock-code">{{ row.stockCode }}</span>
-          </template>
-          <span v-else class="empty-value">无具体股票</span>
+          <span v-else class="empty-value">-</span>
         </div>
+      </template>
+
+      <!-- 股票列：名称 + 代码，无具体股票时显示占位 -->
+      <template #col-stockName="{ row }">
+        <template v-if="row.stockCode && !(row.source === 'SYSTEM' && row.stockCode === 'POS_CTRL')">
+          <span class="stock-name">{{ row.stockName }}</span>
+          <span class="stock-code">{{ row.stockCode }}</span>
+        </template>
+        <span v-else class="empty-value">无具体股票</span>
       </template>
 
       <!-- 优先级列：tag 标签 -->
@@ -67,14 +73,6 @@
         <el-tag :type="statusTagType(row.status)" size="small">
           {{ statusLabel(row.status) }}
         </el-tag>
-      </template>
-
-      <!-- 类型列：模板类型标签 -->
-      <template #col-planType="{ row }">
-        <el-tag v-if="row.planType" size="small" :type="planTypeTagType(row.planType)">
-          {{ planTypeLabel(row.planType) }}
-        </el-tag>
-        <span v-else class="empty-value">-</span>
       </template>
 
       <!-- 实际价列：价格 + 达标/未达标标签 -->
@@ -179,13 +177,11 @@ const filteredPlans = computed(() => {
 /* ==================== 表格列配置 ==================== */
 
 const columns: ColumnConfig[] = [
+  { prop: 'title', label: '标题', minWidth: 100 },
   { prop: 'stockName', label: '股票', minWidth: 100 },
   { prop: 'priority', label: '优先', width: 60 },
-  
-  { prop: 'planType', label: '类型', width: 80 },
   { prop: 'status', label: '状态', width: 70 },
   { prop: 'content', label: '内容', minWidth: 160 },
-
   { prop: 'action', label: '操作', width: 55 },
 ]
 
@@ -231,26 +227,6 @@ function priorityLabel(priority?: number): string {
 function priorityTagType(priority?: number): string {
   const map: Record<number, string> = { 1: 'danger', 2: 'warning', 3: 'info' }
   return priority != null ? map[priority] || 'info' : 'info'
-}
-
-/** 模板类型名称映射 */
-function planTypeLabel(type?: string): string {
-  const map: Record<string, string> = {
-    BUY_STOCK: '买入',
-    SELL_STOCK: '卖出',
-    POSITION_CTRL: '风控',
-  }
-  return type ? (map[type] || type) : '-'
-}
-
-/** 模板类型标签颜色 */
-function planTypeTagType(type?: string): string {
-  const map: Record<string, string> = {
-    BUY_STOCK: 'danger',
-    SELL_STOCK: 'success',
-    POSITION_CTRL: 'warning',
-  }
-  return type ? (map[type] || 'info') : 'info'
 }
 
 /* ==================== 事件处理 ==================== */
@@ -307,6 +283,11 @@ function handleViewReview(plan: WeeklyPlan) {
 </script>
 
 <style scoped>
+/* 弹窗内容区：压缩上下内边距，使搜索栏与表格更紧凑 */
+:deep(.el-dialog__body) {
+  padding: 12px 16px 16px;
+}
+
 /* 弹窗内搜索栏：去除卡片边框和内边距，与 DictPickerDialog 风格一致 */
 .dialog-searchbar {
   margin-bottom: 8px;

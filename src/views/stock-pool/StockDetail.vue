@@ -31,11 +31,11 @@
           <div v-show="expandedSections.info" class="section-content">
             <div class="detail-grid">
               <div class="detail-item">
-                <span class="label">证券代码</span>
+                <span class="label">股票代码</span>
                 <span class="value">{{ item?.stockCode || '-' }}</span>
               </div>
               <div class="detail-item">
-                <span class="label">证券名称</span>
+                <span class="label">股票名称</span>
                 <span class="value">{{ item?.stockName || '-' }}</span>
               </div>
               <div class="detail-item">
@@ -350,10 +350,12 @@ import {
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
 import TradeHistorySection from './TradeHistorySection.vue'
 import { StockAssessment, StockScorePanel } from '@/components/stock'
+import { getGridTradingDictKey } from '@/utils/gridTradingDict'
 
 const route = useRoute()
 const router = useRouter()
 const stockCode = route.query.stockCode as string
+const securityType = computed(() => route.query.securityType || 'STOCK')
 
 const loading = ref(true)
 const item = ref<StockPoolItem | null>(null)
@@ -397,6 +399,8 @@ async function loadData() {
     roundRecords.value = recordsRes.data || []
     // 同步编辑表单
     await syncFromData(poolRes.data)
+    // 根据证券类型设置网格交易字典键
+    setGridTradingDictKey(securityType.value)
   } catch {
     ElMessage.error('加载数据失败')
   } finally {
@@ -460,7 +464,8 @@ const stockSourceLabel = computed(() => {
 
 const gridTradingLabel = computed(() => {
   if (!item.value?.gridTrading) return '-'
-  const opts = getCachedDictOptions('grid_trading')
+  const dictKey = getGridTradingDictKey(securityType.value)
+  const opts = getCachedDictOptions(dictKey)
   const found = opts.find(o => o.value === item.value!.gridTrading)
   return found ? found.label : item.value!.gridTrading
 })
@@ -484,7 +489,7 @@ const stopProfitLossLabel = computed(() => {
 /* ========== 编辑表单（策略配置） ========== */
 
 /** 策略配置组合式函数 */
-const { form: editForm, fields: strategyFields, conditionFields, syncFromData, getSaveData, setupWatchers } = useStrategyConfig()
+const { form: editForm, fields: strategyFields, conditionFields, syncFromData, getSaveData, setupWatchers, setGridTradingDictKey } = useStrategyConfig()
 setupWatchers()
 
 /** 编辑表单字段：策略配置 + 条件交易 合并渲染 */

@@ -9,6 +9,38 @@
 import { reactive, ref, watch } from 'vue'
 import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CONDITION_TRADING_FIELDS, CONDITION_TRADING_DEFAULTS, CONDITION_TRADING_GROUPS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
+import { getGridTradingDictKey } from '@/utils/gridTradingDict'
+
+/**
+ * 根据股票字段值推断其已启动的条件交易类型（与 syncFromData 回显口径一致）
+ * 每只股票独立推断，避免批量保存时互相串用启动类型
+ * @param {object} data 股池数据对象（含 stopProfitLoss/pullbackSellPeak 等条件交易字段）
+ * @returns {string[]} 已启动的类型 key 数组
+ */
+export function inferActiveTypesFromData(data) {
+  const activeTypes = []
+  // 止盈止损：ON 表示启动
+  if (data.stopProfitLoss === 'ON') {
+    activeTypes.push('stopProfitLoss')
+  }
+  // 回落卖出：两个字段都有值表示启动
+  if (data.pullbackSellPeak != null && data.pullbackSellCumulative != null) {
+    activeTypes.push('pullbackSell')
+  }
+  // 反弹买入：两个字段都有值表示启动
+  if (data.bounceBuyLow != null && data.bounceBuyCumulative != null) {
+    activeTypes.push('bounceBuy')
+  }
+  // 网格交易：有值表示启动
+  if (data.gridTrading && String(data.gridTrading).trim()) {
+    activeTypes.push('gridTrading')
+  }
+  // 锁定：股票锁定或金额锁定有值表示启动
+  if ((data.stockLock && Number(data.stockLock) > 0) || (data.amountLock && Number(data.amountLock) > 0)) {
+    activeTypes.push('lock')
+  }
+  return activeTypes
+}
 
 /**
  * 创建策略配置表单模型
@@ -52,11 +84,12 @@ export function useStrategyConfig() {
    * - 未启动类型字段按类型置清空值：number → null、select → ''（后端 update 以 !== undefined 守卫，传 null/'' 才能置空）
    * - 已启动类型字段保持原样（沿用调用方现有 || undefined 语义，避免覆盖已有数据）
    * @param {object} saveData 待保存的数据对象（原地改造并返回新对象）
+   * @param {string[]} [activeTypes] 本次保留（启动）的类型集合；不传时默认取当前股票的启动类型
    */
-  function applyConditionTypeClearing(saveData) {
+  function applyConditionTypeClearing(saveData, activeTypes = conditionActiveTypes.value) {
     const result = { ...saveData }
     CONDITION_TRADING_GROUPS.forEach(group => {
-      if (conditionActiveTypes.value.includes(group.key)) return
+      if (activeTypes.includes(group.key)) return
       group.props.forEach(prop => {
         result[prop] = CONDITION_FIELD_TYPE_MAP[prop] === 'number' ? null : ''
       })
@@ -111,6 +144,10 @@ export function useStrategyConfig() {
       : ''
     const opts = getCachedDictOptions(pullbackDictKey)
     form.pullbackLinePackage = opts.some(o => o.value === candidate) ? candidate : ''
+
+    // 根据字段值推断启动类型（每个股票独立保存，根据字段值判断是否启动）
+    // 与 inferActiveTypesFromData 共享同一套推断口径，批量保存时也用它按股票独立推断
+    conditionActiveTypes.value = inferActiveTypesFromData(data)
   }
 
   /**
@@ -124,6 +161,8 @@ export function useStrategyConfig() {
       const field = channelFields.find(f => f.prop === prop)
       if (field) field.visible = false
     })
+    // 重置启动类型为空数组（无数据时全空）
+    conditionActiveTypes.value = []
   }
 
   /**
@@ -197,6 +236,28 @@ export function useStrategyConfig() {
     })
   }
 
+  /**
+   * 根据证券类型动态设置网格交易字典键
+   * @param {string} securityType 证券类型（STOCK/ETF/CB）
+   */
+  function setGridTradingDictKey(securityType) {
+    const gridTradingField = conditionFields.find(f => f.prop === 'gridTrading')
+    if (gridTradingField) {
+      const dictKey = getGridTradingDictKey(securityType)
+      gridTradingField.dictKey = dictKey
+      // 同时更新 conditionTypeGroups 中的字段配置
+      const gridTradingGroup = conditionTypeGroups.find(g => g.key === 'gridTrading')
+      if (gridTradingGroup) {
+        const groupField = gridTradingGroup.fields.find(f => f.prop === 'gridTrading')
+        if (groupField) {
+          groupField.dictKey = dictKey
+        }
+      }
+      // 预加载对应字典
+      loadDictOptions(dictKey)
+    }
+  }
+
   return {
     form,
     fields,
@@ -213,6 +274,10 @@ export function useStrategyConfig() {
     getSaveData,
     // 保存时清空未启动条件交易类型字段（handleComplete 等手工组装保存对象时复用）
     applyConditionTypeClearing,
+    // 按股票字段值推断其已启动的条件交易类型（批量保存时按股票独立推断，避免误清其他股票）
+    inferActiveTypesFromData,
+    // 根据证券类型动态设置网格交易字典键
+    setGridTradingDictKey,
     setupWatchers,
     // 供外部表单（如股池新增弹窗）复用渠道商字段显隐逻辑
     syncChannelFieldsVisibility,

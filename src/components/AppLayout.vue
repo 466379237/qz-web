@@ -42,7 +42,9 @@
           <el-sub-menu index="/investment">
             <template #title><el-icon><TrendCharts /></el-icon><span>投资意向</span></template>
             <el-menu-item index="/investment/hotspots"><span>热点风向</span></el-menu-item>
+            <el-menu-item index="/investment/month-sectors"><span>本月投资板块</span></el-menu-item>
             <el-menu-item index="/investment/events"><span>关注事件</span></el-menu-item>
+            <el-menu-item index="/investment/channels"><span>渠道商管理</span></el-menu-item>
             <el-menu-item index="/investment/stocks"><span>关注股票</span></el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="/settings">
@@ -50,6 +52,7 @@
             <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
             <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
             <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/users"><span>用户管理</span></el-menu-item>
+            <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/sync"><span>数据同步</span></el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="/ai">
             <template #title><el-icon><MagicStick /></el-icon><span>AI 管理</span></template>
@@ -205,7 +208,11 @@ const activeMenu = computed(() => {
   // 设置/记录/复盘/股池/AI 子路径：用完整路径高亮对应菜单项
   if (path.startsWith('/settings')) return path
   if (path.startsWith('/records')) return path
-  if (path.startsWith('/investment')) return path
+  if (path.startsWith('/investment')) {
+    // 渠道商详情页高亮渠道商管理菜单项
+    if (path.startsWith('/investment/channels')) return '/investment/channels'
+    return path
+  }
   if (path.startsWith('/plans')) return path
   if (path.startsWith('/reviews')) return '/reviews'
   if (path.startsWith('/stock-pool')) {

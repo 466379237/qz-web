@@ -32,7 +32,8 @@ export const CONDITION_TRADING_FIELDS = [
   { prop: 'bounceBuyLow', label: '反弹低点', type: 'number', min: 0, precision: 3, placeholder: '反弹买入低点价', width: '120px' },
   { prop: 'bounceBuyCumulative', label: '累计反弹', type: 'number', min: 0, precision: 2, placeholder: '从低点累计反弹%', width: '120px' },
   // 移入字段：网格交易 / 股票锁定 / 金额锁定（原策略配置）
-  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: 'grid_trading', placeholder: '选择网格交易策略', width: '120px' },
+  // 网格交易字典键由运行时根据证券类型动态设置（见 useStrategyConfig.setGridTradingDictKey）
+  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: '', placeholder: '选择网格交易策略', width: '120px' },
   { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量', width: '120px' },
   { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额', width: '120px' },
 ]

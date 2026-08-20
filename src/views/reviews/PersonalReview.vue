@@ -27,7 +27,8 @@
             AI 复盘总览
           </span>
           <div class="collapse-card__actions" @click.stop>
-            <el-tag v-if="aiFullyDone" size="small" type="success">AI分析已完成</el-tag>
+            <el-tag v-if="isAiRunning" size="small" type="warning">AI 分析中</el-tag>
+            <el-tag v-else-if="aiFullyDone" size="small" type="success">AI分析已完成</el-tag>
             <el-tag v-else-if="canPersonalReview" size="small" type="warning">总览已完成</el-tag>
             <el-tag v-else size="small" type="danger">待生成总览</el-tag>
             <el-button
@@ -47,7 +48,12 @@
         <el-collapse-transition>
           <div v-show="sectionCollapseMap.aiReview" class="collapse-card__body">
             <div v-if="aiProgressText" class="ai-progress-tip">
-              <el-alert :title="aiProgressText" type="info" :closable="false" show-icon />
+              <el-alert :title="aiProgressText" :type="isAiRunning ? 'warning' : 'info'" :closable="false" show-icon />
+            </div>
+            <!-- AI 运行中：展示实时进度条（每 3 秒轮询后端 progress） -->
+            <div v-if="isAiRunning" class="ai-progress-bar">
+              <el-progress :percentage="aiProgressPercent" :stroke-width="6" :show-text="false" />
+              <span class="ai-progress-num">{{ aiProgressPercent }}%</span>
             </div>
             <!-- 无总览：提供重试（对接 POST /reviews/:id/complete） -->
             <div v-if="!canPersonalReview" class="ai-review-empty">
@@ -179,6 +185,19 @@
           @run-ai="runWatchlistPurchaseAi"
           @update:item="updatePurchaseCheckItem"
           @confirm="confirmWatchlistPurchaseCheck"
+        />
+        <!-- 渠道商持仓检查：关注股购入检查确认后展示 -->
+        <ChannelHoldingCheck
+          v-if="purchaseCheckConfirmed"
+          data-toc-key="channelHoldingCheck"
+          :check="channelHoldingCheck"
+          :loading="channelHoldingCheckLoading"
+          :ai-loading="channelHoldingCheckAiLoading"
+          :saving="channelHoldingCheckSaving"
+          @run-ai="runChannelHoldingCheckAiMethod"
+          @update:item="updateChannelHoldingCheckItem"
+          @confirm="confirmChannelHoldingCheck"
+          @add-stock="handleAddChannelStock"
         />
         <div class="wizard-actions">
           <el-button @click="handleBack">
@@ -829,6 +848,7 @@
     :stock-code="currentHolding?.stockCode || ''"
     :stock-name="currentHolding?.stockName || ''"
     :default-date="defaultPlanDate"
+    :default-content="planDefaultContent"
     :loading="planSubmitting"
     @confirm="handlePlanConfirm"
   />
@@ -839,6 +859,14 @@
     :plan="currentReviewPlan"
     :submitting="reviewPlanSubmitting"
     @confirm="handleReviewPlanConfirm"
+  />
+
+  <!-- 渠道商新增股票弹窗：标题携带渠道商名称，明确操作对象 -->
+  <ChannelStockDialog
+    v-model="addStockDialogVisible"
+    :channel-name="addStockChannelName"
+    :loading="addStockSaving"
+    @confirm="handleAddStockConfirm"
   />
 </template>
 
@@ -854,10 +882,14 @@ import { BaseForm, DictSelect } from '@/components/base'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
 import WatchlistPurchaseCheck from '@/components/reviews/WatchlistPurchaseCheck.vue'
+import ChannelHoldingCheck from '@/components/reviews/ChannelHoldingCheck.vue'
 import FloatingToc from '@/components/FloatingToc.vue'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
 import ReviewPlanDialog from '@/views/plans/ReviewPlanDialog.vue'
+import ChannelStockDialog from '@/components/investment/ChannelStockDialog.vue'
+import type { ChannelStockFormData } from '@/components/investment/ChannelStockDialog.vue'
 import { isChannelStockSource } from '@/constants/strategyConfig'
+import { addChannelStock } from '@/api/channel'
 import { usePersonalReview } from '@/composables/usePersonalReview'
 import { mapToStockAiAssessment } from '@/types/stockAi'
 // @ts-ignore - holidays.js 无类型声明
@@ -877,7 +909,7 @@ const {
   loading, submitting, aiRetryLoading, review, holdings, currentIndex,
   previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
   sectionCollapseMap, strategyFormRef,
-  assessmentRef, assessmentConditions, showPlanDialog, planSubmitting,
+  assessmentRef, assessmentConditions, showPlanDialog, planSubmitting, planDefaultContent,
   // 关联计划相关状态
   stockPlansLoading,
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
@@ -893,12 +925,16 @@ const {
   holdingStore,
   // 计算属性
   currentHolding, currentNote, currentReviewDate, aiReviewResult,
-  canPersonalReview, aiProgressText, aiFullyDone, needAiRetry,
+  canPersonalReview, aiProgressText, aiFullyDone, needAiRetry, isAiRunning, aiProgressPercent,
   currentPrediction, todayChangeText, officialQuote, EXPECT_OPTIONS,
   currentStockPlan, stockPlanDictKey,
   completedCount, uneditedHoldings, allDraft, progress,
   watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
+  purchaseCheckConfirmed,
+  channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading, channelHoldingCheckSaving,
   runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
+  runChannelHoldingCheckAiMethod, updateChannelHoldingCheckItem, confirmChannelHoldingCheck,
+  refreshChannelHoldingCheck,
   currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
   // 关联事件（每股卡片 + 总览区）
   currentStockEvents, reviewRelatedEvents, eventsLoading,
@@ -1010,10 +1046,15 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
  */
 const tocItems = computed(() => {
   if (allDraft.value) {
-    return [
+    const items = [
       { key: 'aiReview', label: 'AI 复盘总览' },
       { key: 'watchlistPurchase', label: '关注股购入检查' },
     ]
+    // 渠道商持仓检查：关注股购入检查确认后展示时加入目录
+    if (purchaseCheckConfirmed.value) {
+      items.push({ key: 'channelHoldingCheck', label: '渠道商持仓检查' })
+    }
+    return items
   }
   const items = [
     { key: 'aiReview', label: 'AI 复盘总览' },
@@ -1149,6 +1190,47 @@ const trendClass = computed(() => {
 /** 打开添加条件弹窗（委托 StockAssessment 组件内部弹窗） */
 function showAddConditionDialog() {
   assessmentRef.value?.openAddConditionDialog?.()
+}
+
+/* ===== 渠道商新增股票弹窗（渠道商持仓检查面板内） ===== */
+
+const addStockDialogVisible = ref(false)
+const addStockChannelId = ref<number | null>(null)
+/** 当前正在操作的渠道商名称（弹窗标题展示，明确操作对象） */
+const addStockChannelName = ref('')
+const addStockSaving = ref(false)
+
+/** 打开渠道商新增股票弹窗（记录渠道商 id 与名称） */
+function handleAddChannelStock(channelId: number, channelName: string) {
+  addStockChannelId.value = channelId
+  addStockChannelName.value = channelName || ''
+  addStockDialogVisible.value = true
+}
+
+/**
+ * 提交渠道商新增股票：组件已完成妙想校验与回填，直接落库并刷新
+ */
+async function handleAddStockConfirm(data: ChannelStockFormData) {
+  if (!addStockChannelId.value) return
+  addStockSaving.value = true
+  try {
+    await addChannelStock(addStockChannelId.value, {
+      stockCode: data.stockCode.trim(),
+      stockName: data.stockName.trim(),
+      buyRange: data.buyRange.trim() || undefined,
+      stopLossRange: data.stopLossRange.trim() || undefined,
+      position: data.position.trim() || undefined,
+      note: data.note.trim() || undefined,
+    })
+    ElMessage.success('已添加，请对新增股票进行 AI 分析')
+    addStockDialogVisible.value = false
+    // 强制刷新合并：新股票立即出现在对应渠道商分组
+    await refreshChannelHoldingCheck()
+  } catch {
+    /* 错误已由 request 拦截器提示 */
+  } finally {
+    addStockSaving.value = false
+  }
 }
 </script>
 
@@ -1911,6 +1993,26 @@ function showAddConditionDialog() {
   margin-bottom: 12px;
 }
 
+/* AI 运行中的实时进度条（进度条 + 百分比数字并排展示） */
+.ai-progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ai-progress-bar :deep(.el-progress) {
+  flex: 1;
+}
+
+.ai-progress-num {
+  flex-shrink: 0;
+  min-width: 36px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  text-align: right;
+}
+
 .personal-review-locked {
   margin-top: 16px;
   padding: 24px 0;
@@ -1964,4 +2066,5 @@ function showAddConditionDialog() {
 .section-content.suggestion {
   color: var(--el-color-primary);
 }
+
 </style>

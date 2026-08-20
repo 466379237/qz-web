@@ -102,7 +102,10 @@ const routes: RouteRecordRaw[] = [
         redirect: '/investment/hotspots',
         children: [
           { path: 'hotspots', name: 'InvestmentHotspots', component: () => import('@/views/investment/Hotspots.vue'), meta: { title: '热点风向' } },
+          { path: 'month-sectors', name: 'InvestmentMonthSectors', component: () => import('@/views/investment/MonthSectors.vue'), meta: { title: '本月投资板块' } },
           { path: 'events', name: 'InvestmentEvents', component: () => import('@/views/investment/Events.vue'), meta: { title: '关注事件' } },
+          { path: 'channels', name: 'InvestmentChannels', component: () => import('@/views/investment/Channels.vue'), meta: { title: '渠道商管理' } },
+          { path: 'channels/detail', name: 'InvestmentChannelDetail', component: () => import('@/views/investment/ChannelDetail.vue'), meta: { title: '渠道商股票管理', noCache: true } },
           { path: 'stocks/evaluate', name: 'InvestmentStockEvaluate', component: () => import('@/views/investment/StockEvaluate.vue'), meta: { title: '股票测评' } },
           { path: 'stocks', name: 'InvestmentStocks', component: () => import('@/views/investment/Stocks.vue'), meta: { title: '关注股票' } },
         ],
@@ -126,6 +129,12 @@ const routes: RouteRecordRaw[] = [
             name: 'SettingsUsers',
             component: () => import('@/views/settings/UserManage.vue'),
             meta: { title: '用户管理', roles: ['SUPER_ADMIN'] },
+          },
+          {
+            path: 'sync',
+            name: 'SettingsSync',
+            component: () => import('@/views/settings/StockPoolSync.vue'),
+            meta: { title: '数据同步', roles: ['SUPER_ADMIN'] },
           },
         ],
       },

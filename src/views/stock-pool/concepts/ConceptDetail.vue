@@ -89,8 +89,8 @@ const board = ref<ConceptBoardItem | null>(null)
 const stocks = ref<ConceptBoardStockItem[]>([])
 
 const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '证券代码', width: 120 },
-  { prop: 'stockName', label: '证券名称', minWidth: 140 },
+  { prop: 'stockCode', label: '股票代码', width: 120 },
+  { prop: 'stockName', label: '股票名称', minWidth: 140 },
   { prop: 'note', label: '备注', minWidth: 200, formatter: (row) => row.note || '-' },
 ]
 
@@ -148,13 +148,13 @@ const stockForm = reactive({
   note: '',
 })
 const stockFields: FieldConfig[] = [
-  { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '证券代码' },
-  { prop: 'stockName', label: '证券名称', type: 'input', placeholder: '证券名称' },
+  { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '股票代码' },
+  { prop: 'stockName', label: '股票名称', type: 'input', placeholder: '股票名称' },
   { prop: 'note', label: '备注', type: 'textarea', placeholder: '可选备注' },
 ]
 const stockRules = {
-  stockCode: [{ required: true, message: '请输入证券代码', trigger: 'blur' }],
-  stockName: [{ required: true, message: '请输入证券名称', trigger: 'blur' }],
+  stockCode: [{ required: true, message: '请输入股票代码', trigger: 'blur' }],
+  stockName: [{ required: true, message: '请输入股票名称', trigger: 'blur' }],
 }
 
 function handleAddStock() {

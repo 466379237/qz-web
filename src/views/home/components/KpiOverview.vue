@@ -17,10 +17,6 @@
       <div class="kpi-item__value" :class="pnlClass">{{ formatMoney(holdings.totalPnl) }}</div>
       <div class="kpi-item__sub" :class="pnlClass">{{ formatPercent(holdings.totalPnlRatio) }}</div>
     </div>
-    <div class="kpi-item">
-      <div class="kpi-item__label">待办计划</div>
-      <div class="kpi-item__value">{{ pendingCount }}<span class="kpi-item__unit"> 项</span></div>
-    </div>
   </div>
 </template>
 
@@ -34,8 +30,6 @@ import type { HomeHoldings } from '@/types'
 const props = defineProps<{
   /** 持有中汇总 */
   holdings: HomeHoldings
-  /** 待办计划数 */
-  pendingCount: number
 }>()
 
 /** A股着色：盈利/上涨用红色，亏损/下跌用绿色 */
@@ -49,7 +43,7 @@ const pnlClass = computed(() => {
 <style scoped>
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 16px;
   margin-bottom: 20px;
 }

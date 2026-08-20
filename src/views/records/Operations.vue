@@ -76,8 +76,8 @@
         <el-descriptions v-if="detailRow" :column="2" border size="small">
           <el-descriptions-item label="成交日期">{{ detailRow.tradeDate }}</el-descriptions-item>
           <el-descriptions-item label="成交时间">{{ detailRow.tradeTime }}</el-descriptions-item>
-          <el-descriptions-item label="证券代码">{{ detailRow.stockCode }}</el-descriptions-item>
-          <el-descriptions-item label="证券名称">{{ detailRow.stockName }}</el-descriptions-item>
+          <el-descriptions-item label="股票代码">{{ detailRow.stockCode }}</el-descriptions-item>
+          <el-descriptions-item label="股票名称">{{ detailRow.stockName }}</el-descriptions-item>
           <el-descriptions-item label="委托方向">{{ detailRow.direction }}</el-descriptions-item>
           <el-descriptions-item label="成交数量">{{ detailRow.quantity }}</el-descriptions-item>
           <el-descriptions-item label="成交均价">{{ formatPrice(detailRow.avgPrice) }}</el-descriptions-item>
@@ -135,7 +135,7 @@ const filters = reactive({
 const searchFields: FieldConfig[] = [
   { prop: 'tradeDate', label: '成交日期', type: 'date', width: '160px' },
   { prop: 'dateRange', label: '日期范围', type: 'dateRange', width: '240px' },
-  { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '代码', width: '120px' },
+  { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '代码', width: '120px' },
   {
     prop: 'direction',
     label: '委托方向',

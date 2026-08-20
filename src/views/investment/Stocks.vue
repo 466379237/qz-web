@@ -68,8 +68,8 @@
   >
     <template v-if="viewTarget">
       <el-descriptions :column="1" border size="small" class="view-meta">
-        <el-descriptions-item label="证券代码">{{ viewTarget.stockCode }}</el-descriptions-item>
-        <el-descriptions-item label="证券名称">{{ viewTarget.stockName }}</el-descriptions-item>
+        <el-descriptions-item label="股票代码">{{ viewTarget.stockCode }}</el-descriptions-item>
+        <el-descriptions-item label="股票名称">{{ viewTarget.stockName }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ statusLabel(viewTarget.status) }}</el-descriptions-item>
         <el-descriptions-item label="DK状态">
           <el-tag v-if="viewTarget.dkStatus" size="small" :type="viewTarget.dkStatus === 'K' ? 'success' : 'info'">
@@ -147,8 +147,8 @@ const filters = reactive({
 })
 
 const searchFields: FieldConfig[] = [
-  { prop: 'stockCode', label: '证券代码', type: 'input', width: '150px', placeholder: '股票代码' },
-  { prop: 'stockName', label: '证券名称', type: 'input', width: '150px', placeholder: '股票名称' },
+  { prop: 'stockCode', label: '股票代码', type: 'input', width: '150px', placeholder: '股票代码' },
+  { prop: 'stockName', label: '股票名称', type: 'input', width: '150px', placeholder: '股票名称' },
   {
     prop: 'status',
     label: '状态',
@@ -165,8 +165,8 @@ const searchFields: FieldConfig[] = [
 ]
 
 const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '证券代码', width: 110 },
-  { prop: 'stockName', label: '证券名称', minWidth: 120 },
+  { prop: 'stockCode', label: '股票代码', width: 110 },
+  { prop: 'stockName', label: '股票名称', minWidth: 120 },
   { prop: 'dkStatus', label: 'DK', width: 80 },
   { prop: 'bollStatus', label: 'BOLL', width: 110 },
   { prop: 'aiSummary', label: 'AI摘要', minWidth: 200 },

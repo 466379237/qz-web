@@ -41,12 +41,26 @@ export const STOCK_INDICATOR_SIGNAL_MAP = {
     '趋势向下': STOCK_SIGNAL.BEAR,
   },
   macdStatus: {
-    '金叉': STOCK_SIGNAL.BULL,
-    '趋势向上': STOCK_SIGNAL.BULL,
-    '下跌企稳': STOCK_SIGNAL.BULL,
-    '上涨迟滞': STOCK_SIGNAL.NEUTRAL,
-    '死叉': STOCK_SIGNAL.BEAR,
-    '趋势向下': STOCK_SIGNAL.BEAR,
+    '零上金叉': STOCK_SIGNAL.BULL, // 零轴上方金叉：强势看多（最强）
+    '零下金叉': STOCK_SIGNAL.BULL, // 零轴下方金叉：反弹信号（弱于零上金叉）
+    '趋势向上': STOCK_SIGNAL.BULL, // DIF/DEA 趋势上行
+    '红柱放大': STOCK_SIGNAL.BULL, // 多头动能持续放大
+    '下跌企稳': STOCK_SIGNAL.BULL, // 下跌后企稳，底部信号
+    '上涨迟滞': STOCK_SIGNAL.NEUTRAL, // 上涨动能减弱（观望）
+    '绿柱缩短': STOCK_SIGNAL.NEUTRAL, // 空头动能减弱但尚未翻多，观望
+    '零上死叉': STOCK_SIGNAL.BEAR, // 零轴上方死叉：高位回落
+    '零下死叉': STOCK_SIGNAL.BEAR, // 零轴下方死叉：弱势延续（最弱）
+    '趋势向下': STOCK_SIGNAL.BEAR, // DIF/DEA 趋势下行
+  },
+  volumeStatus: {
+    '放量上涨': STOCK_SIGNAL.BULL, // 价涨量增，健康上涨
+    '缩量下跌': STOCK_SIGNAL.BULL, // 下跌无量，抛压衰竭
+    '地量': STOCK_SIGNAL.BULL,     // 极度缩量，底部信号
+    '平量': STOCK_SIGNAL.NEUTRAL,  // 量能平稳，方向不明
+    '缩量上涨': STOCK_SIGNAL.NEUTRAL, // 无量上涨，动能存疑
+    '放量下跌': STOCK_SIGNAL.BEAR, // 放量杀跌，恐慌出逃
+    '天量': STOCK_SIGNAL.BEAR,     // 历史天量，头部信号
+    '放量滞涨': STOCK_SIGNAL.BEAR, // 放量不涨，主力出货
   },
 }
 
@@ -56,6 +70,23 @@ export const STOCK_INDICATOR_LABELS = {
   bollStatus: 'BOLL',
   skdjStatus: 'SKDJ',
   macdStatus: 'MACD',
+  volumeStatus: '量能',
+}
+
+/**
+ * 指标权重预设（依据反应时间与准确率综合评定）
+ * - reactionTime 反应时间：快/中/慢 —— 反应越快的指标信号越领先，参考价值越高
+ * - accuracy 准确率：高/中/低 —— 历史越准的指标对综合分影响越大
+ * - weight 权重系数：由反应时间与准确率综合得出的加权系数，可在此处一键调整
+ * 作用：加权评分使"反应快/准确率高的指标"对综合分贡献更大，
+ * 避免所有指标等权导致评分无区分度（仅权重低的指标看多时，分数不会虚高）。
+ */
+export const STOCK_INDICATOR_WEIGHTS = {
+  dkStatus: { reactionTime: '快', accuracy: '高', weight: 3 },
+  skdjStatus: { reactionTime: '快', accuracy: '中', weight: 2.5 },
+  bollStatus: { reactionTime: '中', accuracy: '中', weight: 2 },
+  macdStatus: { reactionTime: '慢', accuracy: '高', weight: 3 },
+  volumeStatus: { reactionTime: '快', accuracy: '中', weight: 2.5 },
 }
 
 /**
@@ -72,31 +103,45 @@ export function getIndicatorSignal(key, value) {
 
 /**
  * 计算指标评分（0-10）与信号明细
- * 公式：5 + (Σ已设置指标信号 ÷ 已设置指标数) × 5
- * 全部看多=10、全部看空=0、全部中性/未设置=5；未设置的指标不计入分母
+ * 公式：5 + (Σ(指标信号 × 指标权重) ÷ Σ已设置指标权重) × 5
+ * 权重取自 STOCK_INDICATOR_WEIGHTS（反应时间/准确率综合预设），
+ * 反应快、准确率高的指标对综合分影响更大；明细按权重降序排列。
+ * 全部看多=10、全部看空=0、全部中性/未设置=5；未设置的指标不计入权重分母
  * @param {object} form 指标表单 { dkStatus, bollStatus, skdjStatus, macdStatus }
- * @returns {{ score: number, breakdown: Array<{key,label,signal,value}>, setCount: number }}
+ * @returns {{ score: number, breakdown: Array<{key,label,signal,value,weight,reactionTime,accuracy}>, setCount: number, totalWeight: number }}
  */
 export function calcIndicatorScore(form = {}) {
   const keys = Object.keys(STOCK_INDICATOR_SIGNAL_MAP)
   const breakdown = []
-  let signalSum = 0
-  let setCount = 0
+  let weightedSignalSum = 0
+  let totalWeight = 0
 
   for (const key of keys) {
     const value = form[key] || ''
     if (!value) continue
     const signal = getIndicatorSignal(key, value)
-    breakdown.push({ key, label: STOCK_INDICATOR_LABELS[key] || key, signal, value })
-    signalSum += signal
-    setCount += 1
+    const weight = STOCK_INDICATOR_WEIGHTS[key]?.weight ?? 1
+    breakdown.push({
+      key,
+      label: STOCK_INDICATOR_LABELS[key] || key,
+      signal,
+      value,
+      weight,
+      reactionTime: STOCK_INDICATOR_WEIGHTS[key]?.reactionTime || '',
+      accuracy: STOCK_INDICATOR_WEIGHTS[key]?.accuracy || '',
+    })
+    weightedSignalSum += signal * weight
+    totalWeight += weight
   }
 
+  // 明细按权重降序排列：反应时间/准确率越占优的指标越靠前
+  breakdown.sort((a, b) => b.weight - a.weight)
+
   // 无任何已设置指标时按中性 5 分处理
-  const avgSignal = setCount > 0 ? signalSum / setCount : 0
+  const avgSignal = totalWeight > 0 ? weightedSignalSum / totalWeight : 0
   const score = Math.round((5 + avgSignal * 5) * 10) / 10
 
-  return { score, breakdown, setCount }
+  return { score, breakdown, setCount: breakdown.length, totalWeight }
 }
 
 /**

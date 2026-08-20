@@ -156,7 +156,7 @@ function pushStockCode(stockCode: string, stockName?: string) {
 function handleAddAssoc() {
   const code = String(assocInput.stockCode || '').trim()
   if (!/^\d{6}$/.test(code)) {
-    ElMessage.warning('请输入 6 位证券代码')
+    ElMessage.warning('请输入 6 位股票代码')
     return
   }
   pushStockCode(code, assocInput.stockName)

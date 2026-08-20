@@ -90,6 +90,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { FormRules } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { EditDialog, StockPickerDialog } from '@/components/base'
@@ -128,14 +129,15 @@ const groupPlanCount = ref(0)
 const form = reactive({
   stockCode: '',
   stockName: '',
+  title: '',
   action: 'BUY' as 'BUY' | 'SELL' | 'WATCH',
-  targetPrice: 0,
   /** 优先级 1=高 2=中 3=低 */
   priority: 2 as 1 | 2 | 3,
   planDate: '',
   /** 多天计划结束日期（含），与 planDate 同时传表示日期范围 */
   planEndDate: '',
-  status: 'todo' as string,
+  /** 计划状态：PENDING/EXECUTED/REVIEWED/CANCELLED/SKIPPED */
+  status: 'PENDING' as string,
   color: '#409eff',
   content: '',
   planType: '',
@@ -143,6 +145,7 @@ const form = reactive({
 
 const fields: FieldConfig[] = [
   { prop: 'planType', label: '选择模板', type: 'input', placeholder: '选择模板快速填充' },
+  { prop: 'title', label: '计划标题', type: 'input', placeholder: '请输入计划标题' },
   { prop: 'stockCode', label: '股票', type: 'input', placeholder: '点击选择股票（可选）' },
   {
     prop: 'action', label: '操作方向', type: 'select',
@@ -152,7 +155,6 @@ const fields: FieldConfig[] = [
       { label: '关注', value: 'WATCH' },
     ],
   },
-  { prop: 'targetPrice', label: '目标价格', type: 'number', min: 0, precision: 3, step: 0.01 },
   {
     prop: 'priority', label: '优先级', type: 'select',
     options: [
@@ -165,9 +167,11 @@ const fields: FieldConfig[] = [
   {
     prop: 'status', label: '状态', type: 'select',
     options: [
-      { label: '待办', value: 'todo' },
-      { label: '已完成', value: 'done' },
-      { label: '已取消', value: 'cancelled' },
+      { label: '待执行', value: 'PENDING' },
+      { label: '已执行', value: 'EXECUTED' },
+      { label: '已复盘', value: 'REVIEWED' },
+      { label: '已取消', value: 'CANCELLED' },
+      { label: '已跳过', value: 'SKIPPED' },
     ],
   },
   { prop: 'color', label: '颜色', type: 'input', placeholder: '选择颜色' },
@@ -175,6 +179,7 @@ const fields: FieldConfig[] = [
 ]
 
 const rules: FormRules = {
+  title: [{ required: true, message: '请输入计划标题', trigger: 'blur' }],
   action: [{ required: true, message: '请选择操作方向', trigger: 'change' }],
   planDate: [{ required: true, message: '请选择计划日期', trigger: 'change' }],
   content: [{ required: true, message: '请输入计划内容', trigger: 'blur' }],
@@ -246,15 +251,23 @@ watch(() => props.modelValue, (v) => {
       // 编辑模式
       form.stockCode = props.plan.stockCode
       form.stockName = props.plan.stockName
+      form.title = props.plan.title || props.plan.stockName || ''
       form.action = props.plan.action
-      form.targetPrice = props.plan.targetPrice || 0
       form.priority = props.plan.priority || 2
       form.planDate = props.plan.planDate || ''
-      form.status = props.plan.status || 'todo'
+      form.status = props.plan.status || 'PENDING'
       form.color = props.plan.color || '#409eff'
       form.content = props.plan.content || ''
       form.planType = props.plan.planType || ''
       selectedTemplate.value = null
+
+      // 特殊处理：POS_CTRL 计划
+      if (props.plan.stockCode === 'POS_CTRL') {
+        // 将 stockName 作为 title，清空股票字段
+        form.title = props.plan.stockName || '仓位控制'
+        form.stockCode = ''
+        form.stockName = ''
+      }
 
       // 组计划编辑模式
       if (props.plan.groupId && props.planGroup && props.planGroup.length > 0) {
@@ -276,14 +289,14 @@ watch(() => props.modelValue, (v) => {
       // 新建模式
       form.stockCode = ''
       form.stockName = ''
+      form.title = ''
       form.action = 'BUY'
-      form.targetPrice = 0
       form.priority = 2
       // 默认日期区间：开始和结束均为当天
       const today = new Date().toISOString().slice(0, 10)
       form.planDate = today
       form.planEndDate = today
-      form.status = 'todo'
+      form.status = 'PENDING'
       form.color = '#409eff'
       form.content = ''
       form.planType = ''
@@ -300,15 +313,15 @@ function handleConfirm(data: Record<string, any>) {
   const payload: WeeklyPlanDto = {
     stockCode: data.stockCode ? String(data.stockCode).padStart(6, '0') : '',
     stockName: data.stockName || '',
+    title: data.title || data.stockName || '',
     action: data.action,
-    targetPrice: data.targetPrice > 0 ? data.targetPrice : undefined,
     priority: data.priority || 2,
     planDate: planDate,
     planEndDate: form.planEndDate || undefined,
     planYear: dateObj.getFullYear(),
     planMonth: dateObj.getMonth() + 1,
     content: data.content || undefined,
-    status: data.status || 'todo',
+    status: data.status || 'PENDING',
     color: data.color || '#409eff',
     planType: selectedTemplate.value?.type || data.planType || undefined,
   }

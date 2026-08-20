@@ -84,12 +84,15 @@ const props = withDefaults(defineProps<{
   stockName?: string
   /** 默认计划日期（如个人复盘传入下一个工作日） */
   defaultDate?: string
+  /** 默认计划内容（如个人复盘传入复盘笔记中的【明天计划】段落），打开弹窗时预填 */
+  defaultContent?: string
   /** 提交中状态（由父组件控制） */
   loading?: boolean
 }>(), {
   stockCode: '',
   stockName: '',
   defaultDate: '',
+  defaultContent: '',
   loading: false,
 })
 
@@ -159,7 +162,8 @@ function resetForm() {
   form.planDate = defaultDay
   form.planEndDate = defaultDay
   form.title = props.stockName || ''
-  form.content = ''
+  // 预填默认计划内容（如复盘笔记【明天计划】段落），用户可在此基础上修改
+  form.content = props.defaultContent || ''
   form.status = 'todo'
   form.color = '#409eff'
   dateRange.value = [defaultDay, defaultDay]

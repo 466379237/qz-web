@@ -5,6 +5,7 @@
 <template>
   <BaseCard title="待办计划" body-padding="0">
     <template #header>
+      <el-tag size="small" :type="plans.length ? 'danger' : 'info'" effect="plain">共 {{ plans.length }} 项</el-tag>
       <el-button link type="primary" class="action-link" @click="goCalendar">去计划日历</el-button>
     </template>
 
@@ -15,12 +16,18 @@
         </el-tag>
         <div class="plan-item__info">
           <div class="plan-item__name">
-            <span class="plan-item__stock">{{ plan.stockName || '-' }}</span>
-            <span v-if="plan.stockCode" class="plan-item__code">{{ plan.stockCode }}</span>
+            <!-- 优先显示 title -->
+            <span class="plan-item__stock">{{ plan.title || plan.stockName || '-' }}</span>
+            <!-- 只有当有股票代码且不是 POS_CTRL 时才显示 -->
+            <span v-if="plan.stockCode && plan.stockCode !== 'POS_CTRL'" class="plan-item__code">{{ plan.stockCode }}</span>
+          </div>
+          <!-- 计划内容：content 优先，无则回退 note，单行省略展示部分内容 -->
+          <div class="plan-item__content" v-if="plan.content || plan.note">
+            {{ plan.content || plan.note }}
           </div>
           <div class="plan-item__meta">
             <span v-if="plan.targetPrice != null">目标价 {{ plan.targetPrice }}</span>
-            <span v-if="plan.planDate">{{ plan.planDate }}</span>
+            <span v-if="plan.planDate">{{ formatDate(plan.planDate) }}</span>
           </div>
         </div>
         <span class="plan-item__priority" :class="priorityClass(plan.priority)">{{ priorityLabel(plan.priority) }}</span>
@@ -35,6 +42,7 @@ defineOptions({ name: 'PendingPlansCard' })
 
 import { useRouter } from 'vue-router'
 import { BaseCard } from '@/components/base'
+import { formatDate } from '@/utils/format'
 import type { WeeklyPlan } from '@/types'
 
 const props = defineProps<{
@@ -110,6 +118,15 @@ function goCalendar() {
 .plan-item__code {
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.plan-item__content {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plan-item__meta {

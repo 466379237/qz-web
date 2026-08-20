@@ -233,6 +233,8 @@ export interface WeeklyPlan {
   uuid: string
   stockCode: string
   stockName: string
+  /** 计划标题（可选，默认取股票名） */
+  title?: string
   action: WeeklyPlanAction
   targetPrice?: number
   planYear?: number
@@ -268,11 +270,31 @@ export interface WeeklyPlan {
   updatedAt: string
 }
 
+/** 交割日信息 */
+export interface DeliveryDateInfo {
+  /** 交割日期 YYYY-MM-DD */
+  date: string
+  /** 交割日名称（如 股指期货交割日） */
+  name: string
+}
+
+/** 日历总览接口返回 */
+export interface CalendarOverviewData {
+  /** 本月完整计划列表（status 过滤时仅为过滤结果） */
+  plans: WeeklyPlan[]
+  /** 本月交割日列表 */
+  deliveryDates: DeliveryDateInfo[]
+  /** 交割日前2天的控制仓位计划（POS_CTRL，不受状态过滤影响） */
+  positionControlPlans: WeeklyPlan[]
+}
+
 export interface WeeklyPlanDto {
   /** 股票代码（多天计划/无具体股票计划可空） */
   stockCode?: string
   /** 股票名称（多天计划/无具体股票计划可空） */
   stockName?: string
+  /** 计划标题（可选，默认取股票名） */
+  title?: string
   action: WeeklyPlanAction
   targetPrice?: number
   planYear?: number
@@ -336,6 +358,8 @@ export interface ScheduledPlan {
   recurType: ScheduledRecurType
   recurValue: string
   runTime?: string | null
+  /** 是否提前一个工作日提醒（仅 MONTHLY 生效） */
+  remindWorkdayBefore?: boolean
   action: WeeklyPlanAction
   stockCode: string
   stockName: string
@@ -358,6 +382,8 @@ export interface ScheduledPlanDto {
   recurType: ScheduledRecurType
   recurValue?: string
   runTime?: string | null
+  /** 是否提前一个工作日提醒（仅 MONTHLY 生效） */
+  remindWorkdayBefore?: boolean
   action?: WeeklyPlanAction
   stockCode?: string
   stockName?: string
@@ -490,6 +516,18 @@ export interface StockDto {
 }
 
 // ---------- 股池模块 ----------
+/** 股票代码/名称互查结果项 */
+export interface StockLookupItem {
+  code: string
+  name: string
+}
+
+/** 股票代码/名称互查返回 */
+export interface StockLookupResult {
+  keyword: string
+  matches: StockLookupItem[]
+}
+
 export interface StockPoolItem {
   id: number
   uuid: string
@@ -718,8 +756,12 @@ export interface ReviewRecord {
   aiReviewResult?: any
   /** 关注股购入检查（AI + 人工确认） */
   watchlistPurchaseCheck?: WatchlistPurchaseCheck | null
-  /** 创建时同步 AI 复盘的结果标记：success-成功 failed-失败（仅创建接口返回） */
-  aiStatus?: 'success' | 'failed'
+  /** 渠道商持仓检查（AI + 人工确认） */
+  channelHoldingCheck?: ChannelHoldingCheck | null
+  /** 创建接口返回：清零股票仍有启动中条件交易的清理提醒文案（仅创建接口返回） */
+  conditionOrderReminders?: string[]
+  /** 创建时 AI 复盘的结果标记：running-后台执行中 success-成功 failed-失败（仅创建接口返回） */
+  aiStatus?: 'running' | 'success' | 'failed'
   status: ReviewStatus
   note?: string
   /** 今天总体感受 */
@@ -763,6 +805,39 @@ export interface WatchlistPurchaseCheck {
   status: WatchlistPurchaseCheckStatus
   updatedAt: string
   items: WatchlistPurchaseCheckItem[]
+}
+
+/** 渠道商持仓检查建议枚举 */
+export type ChannelHoldingSuggest = '继续持有' | '减仓' | '卖出'
+
+/** 渠道商持仓检查状态 */
+export type ChannelHoldingCheckStatus = 'PENDING' | 'AI_RUNNING' | 'AI_DONE' | 'CONFIRMED'
+
+/** 渠道商持仓检查单条（渠道商推荐股票，AI 建议 + 人工决策） */
+export interface ChannelHoldingCheckItem {
+  channelId: number
+  channelName: string
+  stockId: number
+  stockCode: string
+  stockName: string
+  buyRange?: string | null
+  stopLossRange?: string | null
+  position?: string | null
+  price?: number | null
+  changePct?: number | null
+  dataDate?: string | null
+  aiSuggest?: ChannelHoldingSuggest | '' | null
+  aiReason?: string | null
+  aiAssessment?: Record<string, any> | null
+  manualDecision?: '继续持有' | '不再持有' | '' | null
+  manualNote?: string | null
+}
+
+/** 渠道商持仓检查整体 */
+export interface ChannelHoldingCheck {
+  status: ChannelHoldingCheckStatus
+  updatedAt: string
+  items: ChannelHoldingCheckItem[]
 }
 
 /** 创建复盘请求 */
@@ -1144,6 +1219,101 @@ export interface ConceptBoardStockDto {
   stockCode: string
   stockName: string
   note?: string
+}
+
+// --- 本月投资板块 ---
+
+/** 本月投资板块选择项（联查概念名称/板块码） */
+export interface MonthlySectorSelectionItem {
+  id: number
+  uuid: string
+  year: number
+  month: number
+  conceptId: number
+  conceptName: string
+  boardCode?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 保存本月投资板块（替换式：conceptIds 为该月完整选择，1~5 个） */
+export interface SaveMonthlySectorSelectionDto {
+  year: number
+  month: number
+  conceptIds: number[]
+}
+
+// --- 渠道商管理 ---
+
+/** 渠道商列表/详情项 */
+export interface ChannelItem {
+  id: number
+  uuid: string
+  name: string
+  enabled: boolean
+  remark?: string | null
+  /** 股票数量 */
+  stockCount: number
+  /** 当前持仓盈亏（未实现） */
+  currentPnl: number
+  /** 已实现盈亏（已结束交易轮次） */
+  realizedPnl: number
+  /** 累计盈亏 = currentPnl + realizedPnl */
+  totalPnl: number
+  /** 当前持仓只数 */
+  holdingCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** 渠道商股票 */
+export interface ChannelStockItem {
+  id: number
+  uuid: string
+  channelId: number
+  stockCode: string
+  stockName: string
+  buyRange?: string | null
+  stopLossRange?: string | null
+  position?: string | null
+  note?: string | null
+  /** 纳入关注时间；null=未纳入 */
+  syncedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 创建/更新渠道商 */
+export interface ChannelDto {
+  name: string
+  enabled?: boolean
+  remark?: string
+}
+
+/** 渠道商股票写入 */
+export interface ChannelStockDto {
+  stockCode: string
+  stockName: string
+  buyRange?: string
+  stopLossRange?: string
+  position?: string
+  note?: string
+}
+
+/** 单条纳入关注结果 */
+export interface ChannelPromoteResult {
+  stockId: number
+  stockCode: string
+  stockName: string
+  watchlistExisted: boolean
+}
+
+/** 批量纳入关注结果 */
+export interface ChannelPromoteBatchResult {
+  channelId: number
+  succeeded: number
+  skipped: number
+  total: number
 }
 
 // --- 投资关注事件 ---

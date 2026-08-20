@@ -8,7 +8,7 @@ export interface ScheduledPlanListResult {
 }
 
 /** 查询定时计划列表 */
-export function getScheduledPlans(params?: { enabled?: boolean; recurType?: string }) {
+export function getScheduledPlans(params?: { enabled?: boolean; recurType?: string; taskType?: string; name?: string }) {
   return get<ScheduledPlanListResult>('/scheduledPlans', params)
 }
 
@@ -30,6 +30,11 @@ export function setScheduledPlanEnabled(id: number, enabled: boolean) {
 /** 删除定时计划 */
 export function deleteScheduledPlan(id: number) {
   return del<{ id: number; deleted: boolean }>(`/scheduledPlans/${id}`)
+}
+
+/** 批量删除同配置规则（name + recurType + recurValue 精确匹配） */
+export function deleteScheduledPlansByConfig(data: { name: string; recurType: string; recurValue?: string }) {
+  return del<{ deleted: number; ids: number[] }>('/scheduledPlans/by-config', { data })
 }
 
 /** 手动立刻执行一次 */

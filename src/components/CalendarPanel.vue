@@ -39,7 +39,7 @@
               >
                 <template #content>
                   <div class="plan-tooltip">
-                    <div><strong>{{ plan.stockName }}</strong> ({{ plan.stockCode }})</div>
+                    <div><strong>{{ plan.title || plan.stockName }}</strong>{{ plan.stockCode && plan.stockCode !== 'POS_CTRL' ? ` (${plan.stockCode})` : '' }}</div>
                     <div>{{ actionLabel(plan.action) }}{{ plan.targetPrice ? ' @ ¥' + plan.targetPrice.toFixed(3) : '' }}</div>
                     <div>状态：{{ statusLabel(plan.status) }}</div>
                     <div v-if="plan.note">备注：{{ plan.note }}</div>
@@ -53,7 +53,7 @@
                   ]"
                 >
                   <span class="plan-action">{{ actionShort(plan.action) }}</span>
-                  <span class="plan-stock">{{ plan.stockName }}</span>
+                  <span class="plan-stock">{{ plan.title || plan.stockName }}</span>
                 </div>
               </el-tooltip>
               <div v-if="datePlans[data.day]?.length > MAX_VISIBLE_PLANS" class="plan-more">

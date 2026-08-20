@@ -97,6 +97,7 @@ import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
+import { getGridTradingDictKey } from '@/utils/gridTradingDict'
 
 const route = useRoute()
 const router = useRouter()
@@ -121,8 +122,8 @@ const createDialogTitle = computed(() => `新增${securityTypeLabel.value}`)
 
 /** 查询栏字段配置（类型由路由锁定，不再提供筛选） */
 const searchFields: FieldConfig[] = [
-  { prop: 'stockCode', label: '证券代码', type: 'input', width: '150px', placeholder: '证券代码' },
-  { prop: 'stockName', label: '证券名称', type: 'input', width: '150px', placeholder: '证券名称' },
+  { prop: 'stockCode', label: '股票代码', type: 'input', width: '150px', placeholder: '股票代码' },
+  { prop: 'stockName', label: '股票名称', type: 'input', width: '150px', placeholder: '股票名称' },
   { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, width: '220px', placeholder: '选择行业（可多选）' },
   { prop: 'stockSource', label: '股票来源', type: 'select', width: '140px', placeholder: '股票来源', dictKey: 'stock_source' },
 ]
@@ -162,10 +163,10 @@ function industryLabel(code: string): string {
 }
 
 /** 表格列配置（展示 stock_pool 主要字段；类型已由菜单锁定故不展示） */
-const columns: ColumnConfig[] = [
+const columns = computed<ColumnConfig[]>(() => [
   // --- 基本信息 ---
-  { prop: 'stockCode', label: '证券代码', width: 100, fixed: true, sortable: 'custom' },
-  { prop: 'stockName', label: '证券名称', minWidth: 120, fixed: true, sortable: 'custom' },
+  { prop: 'stockCode', label: '股票代码', width: 100, fixed: true, sortable: 'custom' },
+  { prop: 'stockName', label: '股票名称', minWidth: 120, fixed: true, sortable: 'custom' },
   { prop: 'version', label: '本轮次数', width: 90, align: 'center',
     formatter: (row) => (row.version ?? 0) + 1 },
 
@@ -237,9 +238,10 @@ const columns: ColumnConfig[] = [
   { prop: 'industry', label: '行业', width: 100, sortable: 'custom' },
   { prop: 'note', label: '备注', minWidth: 150, formatter: (row) => row.remark || row.note || '-' },
   // --- 交易策略 ---
-  { prop: 'gridTrading', label: '网格交易', width: 90, dictKey: 'grid_trading' },
+  // 网格交易字典键根据证券类型动态计算
+  { prop: 'gridTrading', label: '网格交易', width: 90, dictKey: getGridTradingDictKey(lockedSecurityType.value) },
   { prop: 'tradingStrategy', label: '交易策略', width: 90, dictKey: 'trading_strategy' },
-]
+])
 
 /** 组装列表查询参数（始终带上锁定类型） */
 function buildListParams() {
@@ -293,8 +295,8 @@ const createSaving = ref(false)
 
 /** 新增弹窗字段配置：一行一列展示；只保留基础字段 + 策略字段（到备注为止），备注之后的条件交易/渠道商字段已移除 */
 const createFields = reactive([
-  { prop: 'stockCode', label: '证券代码', type: 'input', placeholder: '证券代码' },
-  { prop: 'stockName', label: '证券名称', type: 'input', placeholder: '证券名称' },
+  { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '股票代码' },
+  { prop: 'stockName', label: '股票名称', type: 'input', placeholder: '股票名称' },
   { prop: 'pullbackLinePackage', label: '回跌线套餐', type: 'select', dictKey: 'pullback_line', placeholder: '选择套餐', clearable: false },
   { prop: 'warningLine', label: '警戒线(%)', type: 'display' },
   { prop: 'withdrawalLine', label: '撤离线(%)', type: 'display' },
@@ -306,8 +308,8 @@ const createFields = reactive([
 ])
 
 const createRules = {
-  stockCode: [{ required: true, message: '请输入证券代码', trigger: 'blur' }],
-  stockName: [{ required: true, message: '请输入证券名称', trigger: 'blur' }],
+  stockCode: [{ required: true, message: '请输入股票代码', trigger: 'blur' }],
+  stockName: [{ required: true, message: '请输入股票名称', trigger: 'blur' }],
 }
 
 /* 回跌线套餐联动：选择套餐时自动填充警戒线/撤离线 */

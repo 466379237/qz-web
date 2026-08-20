@@ -10,8 +10,8 @@
     </div>
 
     <el-descriptions :column="2" border size="small" class="ai-assess-panel__desc">
-      <el-descriptions-item label="证券代码">{{ stock.code || '-' }}</el-descriptions-item>
-      <el-descriptions-item label="证券名称">{{ stock.name || '-' }}</el-descriptions-item>
+      <el-descriptions-item label="股票代码">{{ stock.code || '-' }}</el-descriptions-item>
+      <el-descriptions-item label="股票名称">{{ stock.name || '-' }}</el-descriptions-item>
       <el-descriptions-item label="收盘价">{{ formatPrice(stock.price) }}</el-descriptions-item>
       <el-descriptions-item label="涨跌幅">
         <span :class="changeClass(stock.changePct)">{{ formatChange(stock.changePct) }}</span>

@@ -26,7 +26,7 @@
       </div>
 
       <!-- 顶部 KPI 统计条 -->
-      <KpiOverview :holdings="overview.holdings" :pending-count="overview.pendingPlans.length" />
+      <KpiOverview :holdings="overview.holdings" />
 
       <!-- 模块卡片栅格：左列待办/占比/关注，右列热点/周分析/本月/持有 -->
       <div class="home-grid">
@@ -38,8 +38,7 @@
         <div class="home-grid__right">
           <HotspotTodayCard :chart="snapshotChart" />
           <WeekAnalysisCard :chart="snapshotChart" />
-          <MonthHotspotsCard :chart="snapshotChart" />
-          <MonthSectorPlanCard />
+          <MonthSectorPlanCard :chart="snapshotChart" />
           <HoldingCard :holdings="overview.holdings" />
         </div>
       </div>
@@ -61,7 +60,6 @@ import SourceRatioCard from './components/SourceRatioCard.vue'
 import WatchStocksCard from './components/WatchStocksCard.vue'
 import HotspotTodayCard from './components/HotspotTodayCard.vue'
 import WeekAnalysisCard from './components/WeekAnalysisCard.vue'
-import MonthHotspotsCard from './components/MonthHotspotsCard.vue'
 import MonthSectorPlanCard from './components/MonthSectorPlanCard.vue'
 import HoldingCard from './components/HoldingCard.vue'
 
@@ -90,6 +88,9 @@ async function loadData() {
     ])
     if (overviewRes.code === 0 && overviewRes.data) {
       overview.value = overviewRes.data
+    } else {
+      // 后端返回业务错误（如 code=5000）时展示提示，避免页面静默显示空数据
+      error.value = overviewRes.message || '首页数据加载失败'
     }
     if (snapshotRes.code === 0 && snapshotRes.data?.chart) {
       snapshotChart.value = snapshotRes.data.chart
