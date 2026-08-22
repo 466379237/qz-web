@@ -243,13 +243,14 @@ export function usePersonalReview() {
   }
 
   // 监听当前持仓切换，按证券类型动态设置网格交易字典键（下拉框选项随类型切换：股票/ETF/转债）
+  // 盈利新高检测：仅在用户主动切换（点击页签 / 上一只 / 下一只）时触发，页面初始化不弹
   watch(currentHolding, (holding) => {
     if (holding?.stockCode) {
       setGridTradingDictKey(getSecurityType(holding.stockCode))
     }
-    // 切换到该股票时检测盈利新高（股池数据通常已加载完成；未就绪时由 loadStockPoolData 末尾兜底）
+    // 切换股票时检测盈利新高（用户主动切页签 / 上下一只触发；股池数据已在 loadReview 中提前加载完毕）
     checkNewHighReminder(holding)
-  }, { immediate: true })
+  })
 
   /**
    * 顶栏动态标题：完整标题 + 当前股票
@@ -1154,20 +1155,26 @@ export function usePersonalReview() {
 
   /**
    * 查询当前股票的关联计划
-   * - 默认强制刷新，避免「已复盘」后页面仍展示旧的待复盘状态
+   * - 默认 force=false（页面切股票、首次加载等「允许走缓存」场景）
+   * - 复盘保存/新建计划后必须**显式传 { force: true }**，否则无法消除陈旧缓存
+   * - ⭐ 服务器返回数据**全量替换**数组（而非 append），杜绝旧 PENDING 对象残留
+   * - 返回最终 plans 数组，方便调用方链式消费
    */
-  async function fetchStockPlans(stockCode, { force = true } = {}) {
-    if (!stockCode) return
-    if (!force && stockPlansMap.value[stockCode]) return
+  async function fetchStockPlans(stockCode, { force = false } = {}) {
+    if (!stockCode) return []
+    if (!force && stockPlansMap.value[stockCode]) return stockPlansMap.value[stockCode]
     try {
       stockPlansLoading.value = true
       const res = await getWeeklyPlans({ stockCode, pageSize: 100 })
       const plans = (res.data?.list || []).sort((a, b) => {
         return normalizePlanDate(b.planDate).localeCompare(normalizePlanDate(a.planDate))
       })
-      stockPlansMap.value = { ...stockPlansMap.value, [stockCode]: plans }
+      // ⭐ 全量替换：即使 res 为空也用空数组覆盖，不再使用旧 { ...obj, [code]: plans } 但不清除旧 PENDING
+      stockPlansMap.value[stockCode] = plans
+      return plans
     } catch {
-      stockPlansMap.value = { ...stockPlansMap.value, [stockCode]: [] }
+      stockPlansMap.value[stockCode] = []
+      return []
     } finally {
       stockPlansLoading.value = false
     }
@@ -1183,23 +1190,48 @@ export function usePersonalReview() {
     showReviewPlanDialog.value = true
   }
 
-  /** 计划复盘提交确认：调用 API 保存并强制刷新计划列表 */
+  /** 计划复盘提交确认：调用 API 保存并强制刷新计划列表
+   *  ⭐ 关键修复（保存成功→卡片立刻消失）：
+   *   1. 乐观更新内存：API 成功后先替换内存中的 plan 对象（即使后续 force fetch 还没返回，UI 也已经是 REVIEWED）
+   *   2. 明确 await fetchStockPlans(force=true)：用服务器权威值覆盖内存，避免竞态
+   *   3. 返回 true/false 给子组件 ReviewPlanDialog：true → 子关弹窗；false → 子不关门，用户知道保存失败
+   */
   async function handleReviewPlanConfirm(planId, data) {
     reviewPlanSubmitting.value = true
     try {
       const res = await reviewWeeklyPlan(planId, data)
       if (res?.code != null && res.code !== 0) {
         ElMessage.error(res.message || '计划复盘保存失败')
-        return
+        return false  // ⭐ 子组件弹窗保持打开
       }
-      showReviewPlanDialog.value = false
       ElMessage.success('计划复盘已保存')
+
+      // 1. ⭐ 乐观更新内存：立刻把这只股票对应的 planId 替换为服务器返回的 REVIEWED 对象
+      //    不依赖后续 fetchStockPlans 网络是否及时返回
       const code = currentHolding.value?.stockCode
       if (code) {
+        const list = stockPlansMap.value[code]
+        if (Array.isArray(list) && list.length) {
+          const reviewedObj = res?.data
+            ? { ...list[0], ...res.data, status: 'REVIEWED' }
+            : null
+          const idx = list.findIndex(p => p?.id === planId)
+          if (idx >= 0) {
+            if (reviewedObj) list.splice(idx, 1, reviewedObj)
+            else list[idx] = { ...list[idx], status: 'REVIEWED', reviewedAt: new Date().toISOString() }
+          }
+        }
+
+        // 2. ⭐ 强制刷新服务器权威值：全量替换，避免乐观更新时的信息不完整
+        //    必须 await，避免「跳到下一只股票」的 watch 触发非强制 fetch 塞回旧值
         await fetchStockPlans(code, { force: true })
       }
-    } catch {
+
+      showReviewPlanDialog.value = false
+      return true
+    } catch (err) {
       ElMessage.error('计划复盘保存失败')
+      return false
     } finally {
       reviewPlanSubmitting.value = false
     }
@@ -1260,14 +1292,14 @@ export function usePersonalReview() {
       }
     })
     stockPoolLoading.value = false
-    // 股池数据就绪后兜底检测当前股票盈利新高（覆盖 watch immediate 早于股池加载的场景）
-    checkNewHighReminder(currentHolding.value)
   }
 
   /* ========== 渠道商对比自动填充（股票来源为空时） ========== */
 
   /** 渠道商及其股票缓存（[{ name, source, stocks }]），切换复盘记录时清空 */
   let channelMatchCache = null
+  /** 已告警过的渠道商名称（防止字典不匹配时反复弹 warning 刷屏） */
+  const warnedChannelNames = new Set()
 
   /** 一次性拉取全部渠道商及其股票（失败返回空数组，不阻塞复盘流程） */
   async function loadChannelMatches() {
@@ -1279,10 +1311,17 @@ export function usePersonalReview() {
       await Promise.allSettled(channels.map(async (ch) => {
         try {
           const sRes = await getChannelStocks(ch.id)
+          const src = normalizeStockSource(ch.name)
+          // 渠道商名称映射到股票来源字典失败时：开发期告警一次，方便排查字典差异
+          // 这类渠道商（自定义名称、字典未注册）后续仍会入库 ch.source，但 isChannelStockSource() 会返回 false，不参与自动回填
+          if (src && src === ch.name && !isChannelStockSource(src) && !warnedChannelNames.has(ch.name)) {
+            warnedChannelNames.add(ch.name)
+            ElMessage.warning(`渠道商「${ch.name}」未在 stock_source 字典中注册，命中的股票将无法自动回填股票来源，请检查字典或渠道商命名是否一致`)
+          }
           list.push({
             name: ch.name,
             // 渠道商名 → 股票来源字典值（北向大师→NORTH_MASTER 等；自定义渠道商无法映射时返回原值，后续过滤）
-            source: normalizeStockSource(ch.name),
+            source: src,
             stocks: sRes.data || [],
           })
         } catch { /* 单个渠道商股票拉取失败，跳过该渠道商 */ }
@@ -1302,6 +1341,7 @@ export function usePersonalReview() {
       if (stock) {
         return {
           source: ch.source,
+          channelName: ch.name,
           channelBuyRange: stock.buyRange || '',
           channelStopLossRange: stock.stopLossRange || '',
           channelPosition: stock.position || '',
@@ -1323,7 +1363,9 @@ export function usePersonalReview() {
     const data = stockPoolDataMap.value[code]
     if (!data || data.stockSource) return false
     const match = await findChannelMatchByCode(code)
-    if (!match || !isChannelStockSource(match.source)) return false
+    // 命中但来源不是字典内合法渠道商来源 → 记一条轻量日志（前面已在列表加载时 warning 过），不再填充
+    if (!match) return false
+    if (!isChannelStockSource(match.source)) return false
     data.stockSource = match.source
     data.channelBuyRange = match.channelBuyRange
     data.channelStopLossRange = match.channelStopLossRange
@@ -1336,7 +1378,9 @@ export function usePersonalReview() {
     const codes = holdings.value.map((h) => h.stockCode).filter(Boolean)
     if (!codes.length) return
     await Promise.allSettled(codes.map((code) => autoFillChannelSource(code)))
-    // 当前股票若被填充，重新同步表单（股票来源 + 渠道商参考卡片显隐联动）
+    // 当前股票（无论是否被填充都重新 syncFromData 一次）：
+    //   - 后端 getReviewById 已通过 LEFT JOIN COALESCE 把 review_holdings / stock_pool 的 stockSource 带回 holdings；
+    //   - 这里为了和前端 stockPoolDataMap 合并后的最新值保持一致，无条件同步一次，避免首屏 strategyForm.stockSource 仍空。
     const code = currentHolding.value?.stockCode
     if (code && stockPoolDataMap.value[code]) {
       syncFromData(stockPoolDataMap.value[code])
@@ -1642,6 +1686,12 @@ export function usePersonalReview() {
       bollStatus: poolData.bollStatus || undefined,
       skdjStatus: poolData.skdjStatus || undefined,
       macdStatus: poolData.macdStatus || undefined,
+      // 股票来源 + 渠道商 3 字段固化到 review_holdings（保存后下次打开不再依赖 stock_pool / autoFill 兜底）
+      // 优先 strategyForm（当前用户在表单里选择/编辑过的），其次 poolData（autoFill 或股池原始值）
+      stockSource: strategyForm.stockSource || poolData.stockSource || undefined,
+      channelBuyRange: strategyForm.channelBuyRange || poolData.channelBuyRange || undefined,
+      channelStopLossRange: strategyForm.channelStopLossRange || poolData.channelStopLossRange || undefined,
+      channelPosition: strategyForm.channelPosition || poolData.channelPosition || undefined,
     }
 
     await saveHoldingReview(holding.id, { personalNote: note, ...metrics })
@@ -1652,6 +1702,11 @@ export function usePersonalReview() {
       bollStatus: metrics.bollStatus ?? null,
       skdjStatus: metrics.skdjStatus ?? null,
       macdStatus: metrics.macdStatus ?? null,
+      // 股票来源 + 渠道商三字段本次保存后立即覆盖本地 holding，避免切股后回退
+      stockSource: metrics.stockSource ?? holding.stockSource ?? null,
+      channelBuyRange: metrics.channelBuyRange ?? holding.channelBuyRange ?? null,
+      channelStopLossRange: metrics.channelStopLossRange ?? holding.channelStopLossRange ?? null,
+      channelPosition: metrics.channelPosition ?? holding.channelPosition ?? null,
     })
   }
 

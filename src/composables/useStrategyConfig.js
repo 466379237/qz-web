@@ -119,8 +119,18 @@ export function useStrategyConfig() {
     form.tradingStrategy = data.tradingStrategy || ''
     form.stockLock = data.stockLock
     form.amountLock = data.amountLock
+    // 网格交易扩展字段
+    form.gridBasePrice = data.gridBasePrice
+    form.gridSellQty = data.gridSellQty
+    form.gridBuyQty = data.gridBuyQty
     // 条件交易字段同步（止盈止损 + 回落卖出/反弹买入 参数）
     form.stopProfitLoss = data.stopProfitLoss || ''
+    // 止盈止损扩展字段
+    form.stopLossBasePrice = data.stopLossBasePrice
+    form.takeProfitPrice = data.takeProfitPrice
+    form.isPullbackSell = data.isPullbackSell || ''
+    form.stopLossPrice = data.stopLossPrice
+    form.orderQuantity = data.orderQuantity
     form.pullbackSellPeak = data.pullbackSellPeak
     form.pullbackSellCumulative = data.pullbackSellCumulative
     form.bounceBuyLow = data.bounceBuyLow
@@ -202,8 +212,18 @@ export function useStrategyConfig() {
       tradingStrategy: form.tradingStrategy || undefined,
       stockLock: form.stockLock,
       amountLock: form.amountLock,
+      // 网格交易扩展字段
+      gridBasePrice: form.gridBasePrice ?? undefined,
+      gridSellQty: form.gridSellQty ?? undefined,
+      gridBuyQty: form.gridBuyQty ?? undefined,
       // 条件交易字段（空串/空值不提交，避免覆盖已有数据）
       stopProfitLoss: form.stopProfitLoss || undefined,
+      // 止盈止损扩展字段
+      stopLossBasePrice: form.stopLossBasePrice ?? undefined,
+      takeProfitPrice: form.takeProfitPrice ?? undefined,
+      isPullbackSell: form.isPullbackSell || undefined,
+      stopLossPrice: form.stopLossPrice ?? undefined,
+      orderQuantity: form.orderQuantity ?? undefined,
       pullbackSellPeak: form.pullbackSellPeak ?? undefined,
       pullbackSellCumulative: form.pullbackSellCumulative ?? undefined,
       bounceBuyLow: form.bounceBuyLow ?? undefined,

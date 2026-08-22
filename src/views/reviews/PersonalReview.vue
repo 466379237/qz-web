@@ -469,7 +469,7 @@
                   <BaseForm
                     :fields="group.fields"
                     :model="strategyForm"
-                    :columns="group.fields.length"
+                    :columns="4"
                     label-width="100px"
                     size="small"
                   />

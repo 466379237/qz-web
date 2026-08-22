@@ -21,7 +21,7 @@
     </BaseCard>
 
     <BaseCard body-padding="0">
-      <el-table :data="reviewList" v-loading="loading" style="width: 100%;" @row-click="handleRowClick">
+      <el-table :data="reviewList" v-loading="loading" style="width: 100%;">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="title" label="复盘标题" min-width="200" show-overflow-tooltip />
         <el-table-column prop="reviewTime" label="复盘时间" width="170">

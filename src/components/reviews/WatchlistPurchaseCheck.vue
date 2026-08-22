@@ -30,6 +30,12 @@ const allDecided = computed(() =>
 )
 const confirmed = computed(() => status.value === 'CONFIRMED')
 
+/** 今日清零提醒列表（后端动态生成，仅当天显示；数组为空或 undefined 时不渲染横幅） */
+const todayClearedReminders = computed(() => {
+  const list = props.check?.todayClearedReminders
+  return Array.isArray(list) ? list.filter(Boolean) : []
+})
+
 function formatPrice(val: number | null | undefined) {
   if (val == null || !Number.isFinite(Number(val))) return '-'
   return Number(val).toFixed(2)
@@ -70,6 +76,22 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
       </div>
       <p class="wpc-desc">对关注列表中尚未持仓的股票，评估当前是否有购入必要（AI 建议 + 人工确认）</p>
     </div>
+
+    <!-- 今日清零提醒横幅：仅当天显示，后端从 cleared_holdings_history 动态生成；次日自动消失 -->
+    <el-alert
+      v-if="todayClearedReminders.length > 0"
+      class="wpc-reminders"
+      type="success"
+      :closable="true"
+      show-icon
+      title="今日清仓提醒"
+    >
+      <div class="wpc-reminders-list">
+        <div v-for="(text, idx) in todayClearedReminders" :key="idx" class="wpc-reminders-item">
+          • {{ text }}
+        </div>
+      </div>
+    </el-alert>
 
     <el-empty v-if="isEmpty" description="当前没有待检查的关注股票，可直接完成个人复盘" :image-size="64" />
 
@@ -247,5 +269,20 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+}
+/* 今日清零提醒横幅样式 */
+.wpc-reminders {
+  margin: 12px 0 4px;
+}
+.wpc-reminders-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wpc-reminders-item {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-regular);
 }
 </style>

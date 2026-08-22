@@ -303,6 +303,8 @@ async function handleSubmit() {
     submitting.value = true
     try {
       let finalBatchId = batchId.value
+      // 累计文本粘贴 / 操作记录导入 两种快照上传方式的渠道商匹配数量（用于最后统一提示）
+      let totalChannelMatched = 0
 
       if (!finalBatchId) {
         if (uploadType.value === 'text') {
@@ -324,6 +326,9 @@ async function handleSubmit() {
             throw new Error(snapshotRes.message || '上传快照失败，请重试')
           }
           finalBatchId = snapshotRes.data.batchId
+          if (snapshotRes.data.channelMatchedCount && snapshotRes.data.channelMatchedCount > 0) {
+            totalChannelMatched += snapshotRes.data.channelMatchedCount
+          }
         } else {
           // 操作记录导入（须通过连续交易日校验且已混合出持股）
           if (!opsTradeDate.value) {
@@ -356,6 +361,9 @@ async function handleSubmit() {
             throw new Error(snapshotRes.message || '操作记录上传快照失败，请重试')
           }
           finalBatchId = snapshotRes.data.batchId
+          if (snapshotRes.data.channelMatchedCount && snapshotRes.data.channelMatchedCount > 0) {
+            totalChannelMatched += snapshotRes.data.channelMatchedCount
+          }
         }
       }
 
@@ -371,6 +379,10 @@ async function handleSubmit() {
 
       // AI 分析在后端异步执行：立即跳转个人复盘页，进度在该页轮询展示
       ElMessage.success('复盘创建成功，AI 分析进行中，请在个人复盘页查看进度')
+      // 渠道商自动匹配提示：快照上传时若有股票来源为空且被渠道商匹配成功，则提示数量
+      if (totalChannelMatched > 0) {
+        ElMessage.info(`本次快照共 ${totalChannelMatched} 只股票从渠道商自动匹配了来源与参考价格`)
+      }
       // 清仓股票条件单清理提醒：常驻文案（不自动消失），ElMessage 挂 body 层跨路由跳转仍可见
       const reminders = reviewRes.data.conditionOrderReminders || []
       if (reminders.length) {

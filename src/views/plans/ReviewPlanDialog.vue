@@ -78,16 +78,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, watch, toRaw } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { WeeklyPlan, ReviewPlanDto } from '@/types'
 import { EditDialog } from '@/components/base'
+import { ElMessage } from 'element-plus'
 
 const props = defineProps<{
   modelValue: boolean
   plan?: WeeklyPlan | null
 }>()
 
+/**
+ * confirm 事件返回值语义：
+ *   - true / undefined：父组件业务保存成功，弹窗关闭
+ *   - false：父组件业务保存失败（或接口非 code=0），弹窗保持打开保留用户输入
+ *   - Promise<boolean>：父组件异步处理（推荐），子组件在此期间显示 submitting loading
+ */
 const emit = defineEmits<{
   'update:modelValue': [v: boolean]
   confirm: [planId: number, data: ReviewPlanDto]
@@ -150,24 +157,49 @@ function handleTargetReachedChange(val: boolean | null) {
   }
 }
 
-/** 确认提交 - 由 EditDialog 的 @confirm 触发 */
+/** 确认提交 - 由 EditDialog 的 @confirm 触发
+ *  关键修复：
+ *   1. 校验失败不关闭弹窗，明确 toast 提示缺什么字段
+ *   2. 先 emit confirm 给父组件，等父组件异步处理结果
+ *      - 成功（true/undefined）→ 关弹窗
+ *      - 失败（false）→ 不关门、保留输入、让用户知道保存未生效
+ *   3. 按钮加 submitting 防重复点击（透传给 EditDialog）
+ */
 async function handleConfirm() {
   if (!formRef.value || !props.plan) return
-  await formRef.value.validate(async (valid) => {
-    if (valid && props.plan) {
-      submitting.value = true
-      try {
-        emit('confirm', props.plan.id, {
-          targetReached: form.targetReached as boolean,
-          // 仅未达到时传完成度
-          completionRate: form.targetReached === false ? (form.completionRate ?? 0) : undefined,
-          reviewNote: form.reviewNote || undefined,
-        })
-        visible.value = false
-      } finally {
-        submitting.value = false
-      }
+  submitting.value = true
+  try {
+    // Element Plus Form：validate() 无参数 → 返回 Promise<void>，失败抛错（统一 try/catch）
+    try {
+      await formRef.value.validate()
+    } catch (err: any) {
+      const fields = Array.isArray(err)
+        ? err.map((e: any) => e?.message || '').filter(Boolean).join('；')
+        : (err?.message || '请检查表单')
+      ElMessage.warning('请完成复盘表单填写：' + fields)
+      return  // ⭐ 校验失败：不关闭、不 emit
     }
-  })
+
+    // 构造 payload
+    const payload: ReviewPlanDto = {
+      targetReached: form.targetReached as boolean,
+      completionRate: form.targetReached === false ? (form.completionRate ?? 0) : undefined,
+      reviewNote: form.reviewNote || undefined,
+    }
+
+    // ⭐ 关键：emit 后**等待父组件业务处理结果**
+    // Vue 3 defineEmits 返回值就是 emit(...) 本身的返回值；父组件如果处理函数是 async，
+    // 我们需要把 emit 结果包成 Promise<any> 解析最终布尔语义。
+    const result: any = emit('confirm', props.plan.id, toRaw(payload))
+    const resolved = await Promise.resolve(result)
+    if (resolved === false) {
+      // 父组件显式返回 false：业务失败，不关门
+      return
+    }
+    // 成功：关弹窗
+    visible.value = false
+  } finally {
+    submitting.value = false
+  }
 }
 </script>

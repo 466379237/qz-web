@@ -434,6 +434,10 @@ export interface UploadSnapshotResult {
   snapshotDate: string
   batchId: string
   count: number
+  /** 标题（上传快照时可选传入） */
+  title?: string
+  /** 从渠道商自动匹配并回填来源的股票数量，用于前端提示 */
+  channelMatchedCount?: number
 }
 
 /** 上传批次 */
@@ -566,6 +570,12 @@ export interface StockPoolItem {
   channelPosition?: string
   /** 网格交易策略值（数据字典：grid_trading） */
   gridTrading?: string
+  /** 网格交易-基准价 */
+  gridBasePrice?: number
+  /** 网格交易-卖出数量 */
+  gridSellQty?: number
+  /** 网格交易-买入数量 */
+  gridBuyQty?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
   /** 交易策略值（数据字典：trading_strategy） */
@@ -576,6 +586,16 @@ export interface StockPoolItem {
   amountLock?: number
   /** 止盈止损（数据字典：stop_profit_loss，ON=开启/OFF=关闭） */
   stopProfitLoss?: string
+  /** 止盈止损-基准价 */
+  stopLossBasePrice?: number
+  /** 止盈止损-止盈价 */
+  takeProfitPrice?: number
+  /** 止盈止损-是否回落卖出（数据字典：yes_no，YES/NO） */
+  isPullbackSell?: string
+  /** 止盈止损-止损价 */
+  stopLossPrice?: number
+  /** 止盈止损-委托数量 */
+  orderQuantity?: number
   /** 回落卖出-顶点价 */
   pullbackSellPeak?: number
   /** 回落卖出-累计回落百分比 */
@@ -627,6 +647,12 @@ export interface StockPoolDto {
   channelPosition?: string
   /** 网格交易策略值（数据字典：grid_trading） */
   gridTrading?: string
+  /** 网格交易-基准价 */
+  gridBasePrice?: number
+  /** 网格交易-卖出数量 */
+  gridSellQty?: number
+  /** 网格交易-买入数量 */
+  gridBuyQty?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
   /** 交易策略值（数据字典：trading_strategy） */
@@ -637,6 +663,16 @@ export interface StockPoolDto {
   amountLock?: number
   /** 止盈止损（数据字典：stop_profit_loss，ON=开启/OFF=关闭） */
   stopProfitLoss?: string
+  /** 止盈止损-基准价 */
+  stopLossBasePrice?: number
+  /** 止盈止损-止盈价 */
+  takeProfitPrice?: number
+  /** 止盈止损-是否回落卖出（数据字典：yes_no，YES/NO） */
+  isPullbackSell?: string
+  /** 止盈止损-止损价 */
+  stopLossPrice?: number
+  /** 止盈止损-委托数量 */
+  orderQuantity?: number
   /** 回落卖出-顶点价 */
   pullbackSellPeak?: number
   /** 回落卖出-累计回落百分比 */
@@ -805,6 +841,10 @@ export interface WatchlistPurchaseCheck {
   status: WatchlistPurchaseCheckStatus
   updatedAt: string
   items: WatchlistPurchaseCheckItem[]
+  /** 今日清零提醒（由后端 cleared_holdings_history 动态生成，仅当天有效；次日自动消失为空数组）
+   *  用于在「关注股票购入检查」面板顶部以绿色横幅告知用户：
+   *  今日清仓转入关注的股票中，条件交易（止盈止损/回落卖出等）已自动清空 */
+  todayClearedReminders?: string[]
 }
 
 /** 渠道商持仓检查建议枚举 */

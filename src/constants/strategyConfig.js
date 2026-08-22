@@ -21,10 +21,17 @@ export const STRATEGY_CONFIG_FIELDS = [
 /**
  * 条件交易字段配置（独立折叠卡片展示）
  * 止盈止损 + 回落卖出（顶点/累计回落）+ 反弹买入（低点/累计反弹）+ 移入的 网格交易/股票锁定/金额锁定
+ * 新增：止盈止损扩展字段（基准价/止盈/是否回落卖出/止损/委托数量），网格交易扩展（基准价/卖出数量/买入数量）
  */
 export const CONDITION_TRADING_FIELDS = [
   // 止盈止损（数据字典：stop_profit_loss，开启=ON / 关闭=OFF）
   { prop: 'stopProfitLoss', label: '止盈止损', type: 'select', dictKey: 'stop_profit_loss', placeholder: '请选择', clearable: false, width: '120px' },
+  // 止盈止损扩展字段
+  { prop: 'stopLossBasePrice', label: '基准价', type: 'number', min: 0, precision: 3, placeholder: '基准价', width: '120px' },
+  { prop: 'takeProfitPrice', label: '止盈', type: 'number', min: 0, precision: 3, placeholder: '止盈价格', width: '120px' },
+  { prop: 'isPullbackSell', label: '是否回落卖出', type: 'select', dictKey: 'yes_no', placeholder: '请选择', width: '120px' },
+  { prop: 'stopLossPrice', label: '止损', type: 'number', min: 0, precision: 3, placeholder: '止损价格', width: '120px' },
+  { prop: 'orderQuantity', label: '委托数量', type: 'number', min: 0, placeholder: '委托数量', width: '120px' },
   // 回落卖出：顶点价 + 累计回落百分比
   { prop: 'pullbackSellPeak', label: '回落顶点', type: 'number', min: 0, precision: 3, placeholder: '回落卖出顶点价', width: '120px' },
   { prop: 'pullbackSellCumulative', label: '累计回落', type: 'number', min: 0, precision: 2, placeholder: '从顶点累计回落%', width: '120px' },
@@ -34,22 +41,28 @@ export const CONDITION_TRADING_FIELDS = [
   // 移入字段：网格交易 / 股票锁定 / 金额锁定（原策略配置）
   // 网格交易字典键由运行时根据证券类型动态设置（见 useStrategyConfig.setGridTradingDictKey）
   { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: '', placeholder: '选择网格交易策略', width: '120px' },
+  // 网格交易扩展字段
+  { prop: 'gridBasePrice', label: '基准价', type: 'number', min: 0, precision: 3, placeholder: '基准价', width: '120px' },
+  { prop: 'gridSellQty', label: '卖出数量', type: 'number', min: 0, placeholder: '卖出数量', width: '120px' },
+  { prop: 'gridBuyQty', label: '买入数量', type: 'number', min: 0, placeholder: '买入数量', width: '120px' },
+  // 锁定
   { prop: 'stockLock', label: '股票锁定', type: 'number', min: 0, placeholder: '锁定持仓数量', width: '120px' },
   { prop: 'amountLock', label: '金额锁定', type: 'number', min: 0, precision: 2, placeholder: '锁定金额', width: '120px' },
 ]
 
 /**
  * 条件交易类型分组定义（个人复盘页「条件交易」卡片的多选栏 + 页签展示用）
- * 将 CONDITION_TRADING_FIELDS 的 8 个字段按条件交易类型分为 5 组：
- * - 止盈止损 / 网格交易：单字段 select 类型
+ * 将 CONDITION_TRADING_FIELDS 的字段按条件交易类型分为 5 组：
+ * - 止盈止损（6字段：开关 + 基准价/止盈/是否回落卖出/止损/委托数量）
+ * - 网格交易（4字段：策略 + 基准价/卖出数量/买入数量）
  * - 回落卖出（顶点+累计回落）、反弹买入（低点+累计反弹）、锁定（股票+金额）：两字段组
  * 多选栏勾选 = 启动（页签展示）；未启动的类型在保存时清空其字段（见 useStrategyConfig.applyConditionTypeClearing）
  */
 export const CONDITION_TRADING_GROUPS = [
-  { key: 'stopProfitLoss', label: '止盈止损', props: ['stopProfitLoss'] },
+  { key: 'stopProfitLoss', label: '止盈止损', props: ['stopProfitLoss', 'stopLossBasePrice', 'takeProfitPrice', 'isPullbackSell', 'stopLossPrice', 'orderQuantity'] },
   { key: 'pullbackSell', label: '回落卖出', props: ['pullbackSellPeak', 'pullbackSellCumulative'] },
   { key: 'bounceBuy', label: '反弹买入', props: ['bounceBuyLow', 'bounceBuyCumulative'] },
-  { key: 'gridTrading', label: '网格交易', props: ['gridTrading'] },
+  { key: 'gridTrading', label: '网格交易', props: ['gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty'] },
   { key: 'lock', label: '锁定', props: ['stockLock', 'amountLock'] },
 ]
 
@@ -84,11 +97,21 @@ export const STRATEGY_CONFIG_DEFAULTS = {
 /** 条件交易表单默认值（与 CONDITION_TRADING_FIELDS 对应） */
 export const CONDITION_TRADING_DEFAULTS = {
   stopProfitLoss: '',              // 止盈止损（数据字典：stop_profit_loss，ON/OFF）
+  // 止盈止损扩展字段
+  stopLossBasePrice: undefined,    // 止盈止损-基准价
+  takeProfitPrice: undefined,      // 止盈止损-止盈价
+  isPullbackSell: '',              // 止盈止损-是否回落卖出（数据字典：yes_no，YES/NO）
+  stopLossPrice: undefined,        // 止盈止损-止损价
+  orderQuantity: undefined,        // 止盈止损-委托数量
   pullbackSellPeak: undefined,     // 回落卖出-顶点价
   pullbackSellCumulative: undefined, // 回落卖出-累计回落(%)
   bounceBuyLow: undefined,         // 反弹买入-低点价
   bounceBuyCumulative: undefined,  // 反弹买入-累计反弹(%)
   gridTrading: '',                 // 网格交易（数据字典：grid_trading）
+  // 网格交易扩展字段
+  gridBasePrice: undefined,        // 网格交易-基准价
+  gridSellQty: undefined,          // 网格交易-卖出数量
+  gridBuyQty: undefined,           // 网格交易-买入数量
   stockLock: undefined,            // 股票锁定（与金额锁定二选一）
   amountLock: undefined,           // 金额锁定（与股票锁定二选一）
 }
