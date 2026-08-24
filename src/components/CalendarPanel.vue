@@ -14,7 +14,10 @@
         <slot name="date-cell" :data="data">
           <div
             class="calendar-cell"
-            :class="{ 'calendar-cell--has-plans': datePlans[data.day]?.length }"
+            :class="{
+              'calendar-cell--has-plans': datePlans[data.day]?.length,
+              'is-today': isToday(data.day),
+            }"
             @click.stop="handleClick(data.day)"
             @dblclick.stop="handleDblclick(data.day)"
           >
@@ -134,6 +137,13 @@ function visiblePlans(dateStr: string): WeeklyPlan[] {
   return list.slice(0, MAX_VISIBLE_PLANS)
 }
 
+/** 判断日期是否今天（本地 YYYY-MM-DD），用于橙底高亮，与计划浅蓝背景区分 */
+function isToday(dateStr: string): boolean {
+  const d = new Date()
+  const s = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return dateStr === s
+}
+
 function actionLabel(action: string) {
   const map: Record<string, string> = { BUY: '买入', SELL: '卖出', WATCH: '关注' }
   return map[action] || action
@@ -192,6 +202,14 @@ function handleDblclick(dateStr: string) {
 }
 .calendar-cell--has-plans {
   background: var(--info-light);
+}
+/* 当天橙底高亮：优先级高于 has-plans，保证与“有计划”的浅蓝背景可区分 */
+.calendar-cell.is-today {
+  background: var(--warning-light);
+}
+.calendar-cell.is-today .date-num {
+  color: var(--warning);
+  font-weight: 700;
 }
 .date-num {
   font-size: 14px;

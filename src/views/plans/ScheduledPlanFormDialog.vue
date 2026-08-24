@@ -79,7 +79,7 @@
           </el-form-item>
           <el-form-item v-if="form.recurType === 'DELIVERY'" label="说明">
             <span style="font-size: 13px; color: var(--text-secondary);">
-              每月 1 日自动生成当月交割日仓位控制提醒
+              {{ deliveryDesc }}
             </span>
           </el-form-item>
           <el-form-item label="执行时刻">
@@ -263,6 +263,20 @@ const weekdayOptions = [
   { label: '周六', value: 6 },
   { label: '周日', value: 7 },
 ]
+
+/** 交割日类型 → 名称 映射（与后端 deliveryCalendars 保持一致） */
+const DELIVERY_TYPES: Record<string, string> = {
+  INDEX_FUTURES: '股指期货交割日',
+  ETF_OPTIONS: 'ETF期权交割日',
+  A50: '富时A50交割日',
+}
+
+/** DELIVERY 说明文案：内置规则按 deliveryType 显示对应交割日，自建显示默认文案 */
+const deliveryDesc = computed(() => {
+  const typeName = props.plan?.deliveryType ? DELIVERY_TYPES[props.plan.deliveryType] : undefined
+  if (typeName) return `自动生成当月「${typeName}」的仓位控制提醒；可在定时计划页独立启停/删除`
+  return '每月自动生成当月全部交割日（股指/ETF期权/A50）的仓位控制提醒'
+})
 
 function onTaskTypeChange() {
   if (form.taskType === 'HOTSPOT_REFRESH') {

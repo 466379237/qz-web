@@ -177,6 +177,7 @@ const filteredPlans = computed(() => {
 /* ==================== 表格列配置 ==================== */
 
 const columns: ColumnConfig[] = [
+  { prop: 'id', label: 'ID', width: 80, align: 'center' },
   { prop: 'title', label: '标题', minWidth: 100 },
   { prop: 'stockName', label: '股票', minWidth: 100 },
   { prop: 'priority', label: '优先', width: 60 },

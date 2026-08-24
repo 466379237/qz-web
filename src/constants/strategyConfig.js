@@ -62,7 +62,7 @@ export const CONDITION_TRADING_GROUPS = [
   { key: 'stopProfitLoss', label: '止盈止损', props: ['stopProfitLoss', 'stopLossBasePrice', 'takeProfitPrice', 'isPullbackSell', 'stopLossPrice', 'orderQuantity'] },
   { key: 'pullbackSell', label: '回落卖出', props: ['pullbackSellPeak', 'pullbackSellCumulative'] },
   { key: 'bounceBuy', label: '反弹买入', props: ['bounceBuyLow', 'bounceBuyCumulative'] },
-  { key: 'gridTrading', label: '网格交易', props: ['gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty'] },
+  { key: 'gridTrading', label: '网格交易', props: ['gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty', 'gridFreezePoints'] },
   { key: 'lock', label: '锁定', props: ['stockLock', 'amountLock'] },
 ]
 
@@ -112,6 +112,7 @@ export const CONDITION_TRADING_DEFAULTS = {
   gridBasePrice: undefined,        // 网格交易-基准价
   gridSellQty: undefined,          // 网格交易-卖出数量
   gridBuyQty: undefined,           // 网格交易-买入数量
+  gridFreezePoints: [],            // 网格交易-冻结点列表
   stockLock: undefined,            // 股票锁定（与金额锁定二选一）
   amountLock: undefined,           // 金额锁定（与股票锁定二选一）
 }

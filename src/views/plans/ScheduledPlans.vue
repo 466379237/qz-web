@@ -231,6 +231,13 @@ function actionLabel(a: string) {
   return '关注'
 }
 
+/** 交割日类型 → 名称 映射（与后端 deliveryCalendars 保持一致） */
+const DELIVERY_TYPES: Record<string, string> = {
+  INDEX_FUTURES: '股指期货交割日',
+  ETF_OPTIONS: 'ETF期权交割日',
+  A50: '富时A50交割日',
+}
+
 function formatRecurValue(row: ScheduledPlan) {
   if ((row.taskType || 'PLAN') === 'HOTSPOT_REFRESH') {
     const map: Record<string, string> = {
@@ -241,7 +248,11 @@ function formatRecurValue(row: ScheduledPlan) {
     }
     return map[row.recurValue] || row.recurValue || '今天'
   }
-  if (row.recurType === 'DELIVERY') return '每月1日'
+  if (row.recurType === 'DELIVERY') {
+    // 内置交割日规则按 deliveryType 显示具体交割日；用户自建全量交割日提醒显示默认
+    const typeName = row.deliveryType ? DELIVERY_TYPES[row.deliveryType] : undefined
+    return typeName || '每月1日'
+  }
   if (row.recurType === 'WORKDAY') return '周一至周五'
   if (row.recurType === 'MONTHLY') {
     const days = (row.recurValue || '')

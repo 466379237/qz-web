@@ -25,9 +25,17 @@ export function getReviewDetail(id: number | string) {
   return get<ReviewRecord>(url, params)
 }
 
-/** 查询某只股票的上一条复盘记录 */
+/** 获取某只股票的上一条复盘记录 */
 export function getPreviousHoldingReview(stockCode: string, excludeReviewId: number | string) {
   return get('/reviews/previous-holding-review', { stockCode, excludeReviewId })
+}
+
+/** 获取某股票 38战法 MA3/MA8 相差值历史（升序，供曲线图） */
+export function getMaDiffHistory(stockCode: string, limit = 60) {
+  return get<Array<{ tradeDate: string; ma3: number | null; ma8: number | null; diffPct: number | null }>>(
+    '/reviews/ma-diff-history',
+    { code: stockCode, limit },
+  )
 }
 
 /** 查询某只股票的历史复盘记录列表（排除当前复盘，按时间倒序），供「上一条记录」时间下拉切换使用 */

@@ -473,6 +473,61 @@
                     label-width="100px"
                     size="small"
                   />
+                  <!-- 网格交易-冻结点列表：换挡时记录当前价/数量/档位，价格回到该价位可一键恢复 -->
+                  <div v-if="group.key === 'gridTrading'" class="freeze-points">
+                    <div class="freeze-points__header">
+                      <span class="freeze-points__title">冻结点</span>
+                      <el-button
+                        type="primary"
+                        size="small"
+                        plain
+                        @click="recordGridFreezePoint"
+                      >
+                        记录当前为冻结点
+                      </el-button>
+                    </div>
+                    <div class="freeze-points__tip">
+                      换挡时记录当前基准价/买卖数量/档位，价格回到该价位可点击「恢复」整组回填；随本股「保存」动作一起落库。
+                    </div>
+                    <el-empty
+                      v-if="!Array.isArray(strategyForm.gridFreezePoints) || !strategyForm.gridFreezePoints.length"
+                      description="暂无冻结点"
+                      :image-size="50"
+                    />
+                    <el-table
+                      v-else
+                      :data="strategyForm.gridFreezePoints"
+                      size="small"
+                      border
+                    >
+                      <el-table-column label="档位" width="90" align="center">
+                        <template #default="{ row }">{{ row.tier || '-' }}</template>
+                      </el-table-column>
+                      <el-table-column prop="price" label="基准价" min-width="90" align="center" />
+                      <el-table-column prop="sellQty" label="卖出量" min-width="90" align="center">
+                        <template #default="{ row }">{{ row.sellQty ?? '-' }}</template>
+                      </el-table-column>
+                      <el-table-column prop="buyQty" label="买入量" min-width="90" align="center">
+                        <template #default="{ row }">{{ row.buyQty ?? '-' }}</template>
+                      </el-table-column>
+                      <el-table-column label="操作" width="130" align="center">
+                        <template #default="{ row, $index }">
+                          <el-button
+                            size="small"
+                            type="primary"
+                            text
+                            @click="restoreGridFreezePoint(row)"
+                          >恢复</el-button>
+                          <el-button
+                            size="small"
+                            type="danger"
+                            text
+                            @click="removeGridFreezePoint($index)"
+                          >删除</el-button>
+                        </template>
+                      </el-table-column>
+                    </el-table>
+                  </div>
                 </el-tab-pane>
               </el-tabs>
               <!-- 空态：全部类型取消勾选时提示 -->
@@ -768,45 +823,128 @@
           </div>
           <el-collapse-transition>
             <div v-show="sectionCollapseMap.eventTracking" class="collapse-card__body">
-              <div v-if="eventsLoading" class="event-loading">
+              <!-- 关联事件加载骨架 -->
+              <div v-if="eventsLoading && currentStockEvents.length === 0" class="event-loading">
                 <el-skeleton :rows="2" animated />
               </div>
-              <el-empty
-                v-else-if="currentStockEvents.length === 0"
-                description="该股票暂无关联事件"
-                :image-size="60"
-              />
-              <div v-else class="event-list">
-                <div
-                  v-for="evt in currentStockEvents"
-                  :key="evt.id"
-                  class="event-item"
-                >
-                  <div class="event-item__header">
-                    <span class="event-item__title">{{ evt.title }}</span>
-                    <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
-                    <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
-                    <el-tag size="small" :type="evtAiEvalTagType(evt.aiEvalStatus)" effect="plain">
-                      {{ evtAiEvalLabel(evt.aiEvalStatus) }}
-                    </el-tag>
-                    <span v-if="evt.impact" class="event-item__impact" :class="evtImpactClass(evt.impact)">
-                      {{ evt.impact }}
-                    </span>
-                    <span class="event-item__time">
-                      关注 {{ formatDateOnly(evt.followedAt) }}
-                      <template v-if="evt.evaluatedAt"> · 评估 {{ formatDateOnly(evt.evaluatedAt) }}</template>
-                    </span>
-                  </div>
-                  <el-tooltip
-                    v-if="evt.aiSuggest"
-                    :content="evt.aiSuggest"
-                    placement="top"
-                    :show-after="400"
+              <!-- 用户创建的关联事件列表（有则展示） -->
+              <div v-else-if="currentStockEvents.length > 0" class="event-section">
+                <div class="event-section__title">
+                  <span>关联事件</span>
+                  <el-badge
+                    :value="currentStockEvents.length"
+                    type="warning"
+                    class="event-badge"
+                  />
+                </div>
+                <div class="event-list">
+                  <div
+                    v-for="evt in currentStockEvents"
+                    :key="evt.id"
+                    class="event-item"
                   >
-                    <div class="event-item__suggest">{{ evt.aiSuggest }}</div>
-                  </el-tooltip>
+                    <div class="event-item__header">
+                      <span class="event-item__title">{{ evt.title }}</span>
+                      <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
+                      <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
+                      <el-tag size="small" :type="evtAiEvalTagType(evt.aiEvalStatus)" effect="plain">
+                        {{ evtAiEvalLabel(evt.aiEvalStatus) }}
+                      </el-tag>
+                      <span v-if="evt.impact" class="event-item__impact" :class="evtImpactClass(evt.impact)">
+                        {{ evt.impact }}
+                      </span>
+                      <span class="event-item__time">
+                        关注 {{ formatDateOnly(evt.followedAt) }}
+                        <template v-if="evt.evaluatedAt"> · 评估 {{ formatDateOnly(evt.evaluatedAt) }}</template>
+                      </span>
+                    </div>
+                    <el-tooltip
+                      v-if="evt.aiSuggest"
+                      :content="evt.aiSuggest"
+                      placement="top"
+                      :show-after="400"
+                    >
+                      <div class="event-item__suggest">{{ evt.aiSuggest }}</div>
+                    </el-tooltip>
+                  </div>
                 </div>
               </div>
+
+              <!-- 近3天公告 / 重要资讯（妙想搜索，始终显示区块标题，内容按状态渲染） -->
+              <div class="event-section news-section" :class="{ 'is-divider': currentStockEvents.length > 0 }">
+                <div class="event-section__title">
+                  <span>近3天公告 / 重要资讯</span>
+                  <el-badge
+                    v-if="currentStockRecentNews.length > 0"
+                    :value="currentStockRecentNews.length"
+                    type="primary"
+                    class="event-badge"
+                  />
+                  <el-tag v-if="newsLoading" size="small" type="info" effect="plain" class="news-loading-tag">
+                    <el-icon class="is-loading"><Loading /></el-icon>
+                    &nbsp;妙想搜索中…
+                  </el-tag>
+                </div>
+                <!-- 公告加载骨架 -->
+                <div v-if="newsLoading && currentStockRecentNews.length === 0" class="event-loading">
+                  <el-skeleton :rows="2" animated />
+                </div>
+                <!-- 公告空态：仅当完全无内容且非 loading 时给出文字提示 -->
+                <div v-else-if="currentStockRecentNews.length === 0" class="news-empty">
+                  近3天暂无公告或重要资讯
+                </div>
+                <!-- 公告列表 -->
+                <div v-else class="news-list">
+                  <div
+                    v-for="(item, idx) in currentStockRecentNews"
+                    :key="`${item.date}-${item.title}-${idx}`"
+                    class="news-item"
+                  >
+                    <div class="news-item__header">
+                      <el-tag size="small" :type="newsTypeTagType(item.type)" effect="light">
+                        {{ newsTypeLabel(item.type) }}
+                      </el-tag>
+                      <el-tag v-if="item.rating" size="small" type="warning" effect="plain">
+                        {{ item.rating }}
+                      </el-tag>
+                      <el-tag v-if="item.institution" size="small" type="info" effect="plain">
+                        {{ item.institution }}
+                      </el-tag>
+                      <span class="news-item__date">{{ item.date }}</span>
+                    </div>
+                    <div class="news-item__title" :title="item.title">{{ item.title }}</div>
+                    <el-tooltip
+                      v-if="item.summary"
+                      :content="item.summary"
+                      placement="top"
+                      :show-after="500"
+                    >
+                      <div class="news-item__summary">{{ item.summary }}</div>
+                    </el-tooltip>
+                    <a
+                      v-if="item.sourceUrl"
+                      :href="item.sourceUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="news-item__link"
+                    >
+                      查看原文 <el-icon><Link /></el-icon>
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 完全空态：用户关联事件为空 && 公告资讯也为空（且加载完成）→ 替代之前的 el-empty -->
+              <el-empty
+                v-if="
+                  !eventsLoading &&
+                  !newsLoading &&
+                  currentStockEvents.length === 0 &&
+                  currentStockRecentNews.length === 0
+                "
+                description="该股票暂无关联事件，且近3天暂无公告或重要资讯"
+                :image-size="60"
+              />
             </div>
           </el-collapse-transition>
         </div>
@@ -875,7 +1013,7 @@ defineOptions({ name: 'ReviewPersonal' })
 
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled, Bell } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled, Bell, Loading, Link } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
 import { HoldingTrendCharts, StockScorePanel } from '@/components/stock'
 import { BaseForm, DictSelect } from '@/components/base'
@@ -938,6 +1076,8 @@ const {
   currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
   // 关联事件（每股卡片 + 总览区）
   currentStockEvents, reviewRelatedEvents, eventsLoading,
+  // 近3天公告/重要资讯（每股卡片，妙想搜索）
+  currentStockRecentNews, newsLoading,
   pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
   currentWarningPrice, currentWithdrawalPrice,
   currentWarningLine, currentWithdrawalLine, currentGridTier,
@@ -981,6 +1121,68 @@ watch(activeConditionGroups, (groups) => {
     activeConditionTab.value = groups[0].key
   }
 }, { immediate: true })
+
+/** 是否已启动网格交易（决定是否展示冻结点区块） */
+const gridTradingActive = computed(() => conditionActiveTypes.value.includes('gridTrading'))
+
+/** 「记录当前为冻结点」：以当前表单网格参数生成一条冻结点记录 */
+function recordGridFreezePoint() {
+  const price = strategyForm.gridBasePrice
+  if (price === undefined || price === null || price === '') {
+    ElMessage.warning('请先填写网格基准价，再记录冻结点')
+    return
+  }
+  const fpList = Array.isArray(strategyForm.gridFreezePoints) ? strategyForm.gridFreezePoints : []
+  fpList.push({
+    price,
+    sellQty: strategyForm.gridSellQty,
+    buyQty: strategyForm.gridBuyQty,
+    tier: currentGridTier.value || '',
+    createdAt: new Date().toISOString(),
+  })
+  strategyForm.gridFreezePoints = fpList
+  ElMessage.success('已记录冻结点，保存后生效')
+}
+
+/** 「恢复」某冻结点：整组回填 基准价/卖出数量/买入数量（档位仅展示不写回） */
+function restoreGridFreezePoint(fp: any) {
+  strategyForm.gridBasePrice = fp.price
+  strategyForm.gridSellQty = fp.sellQty
+  strategyForm.gridBuyQty = fp.buyQty
+  ElMessage.success('已恢复该冻结点的网格参数')
+}
+
+/** 「删除」某冻结点 */
+function removeGridFreezePoint(index: number) {
+  const fpList = Array.isArray(strategyForm.gridFreezePoints)
+    ? strategyForm.gridFreezePoints.slice()
+    : []
+  fpList.splice(index, 1)
+  strategyForm.gridFreezePoints = fpList
+}
+
+/** 近3天公告/资讯类型中文标签 */
+function newsTypeLabel(type: string) {
+  switch (type) {
+    case 'NOTICE': return '公告'
+    case 'RESEARCH': return '研报'
+    case 'INV_NEWS': return '财经资讯'
+    case 'NEWS': return '新闻'
+    case 'OTHER': return '其他'
+    default: return String(type || '资讯')
+  }
+}
+
+/** 近3天公告/资讯类型 el-tag 颜色映射 */
+function newsTypeTagType(type: string): '' | 'success' | 'warning' | 'danger' | 'info' | 'primary' {
+  switch (type) {
+    case 'NOTICE': return 'danger'   // 公告：红色（重要、权威、必看）
+    case 'RESEARCH': return 'success' // 研报：绿色
+    case 'INV_NEWS': return 'primary' // 财经资讯：蓝色
+    case 'NEWS': return 'info'        // 一般新闻：灰色
+    default: return 'info'
+  }
+}
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
 const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
@@ -1497,6 +1699,36 @@ async function handleAddStockConfirm(data: ChannelStockFormData) {
   margin-top: 4px;
 }
 
+/* ===== 网格交易-冻结点 ===== */
+.freeze-points {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.freeze-points__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.freeze-points__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.freeze-points__tip {
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-lighter);
+  border-radius: 4px;
+  padding: 6px 10px;
+}
+
 /* ===== 关联计划卡片 ===== */
 .plan-review-card {
   margin-bottom: 12px;
@@ -1668,6 +1900,112 @@ async function handleAddStockConfirm(data: ChannelStockFormData) {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+/* ===== 子区块：用于拆分关联事件和公告资讯 ===== */
+.event-section + .event-section {
+  margin-top: 16px;
+}
+
+.event-section.is-divider {
+  padding-top: 16px;
+  border-top: 1px dashed var(--border-lighter, #ebeef5);
+}
+
+.event-section__title {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  margin-bottom: 10px;
+}
+
+.news-loading-tag {
+  margin-left: 12px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ===== 近3天公告 / 重要资讯 ===== */
+.news-empty {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+  text-align: center;
+  padding: 12px 0;
+  background: var(--fill-color-lighter, #fafcff);
+  border-radius: 4px;
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.news-item {
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--border-lighter, #ebeef5);
+  border-left: 3px solid var(--el-color-primary, #409eff);
+  border-radius: 4px;
+  transition: box-shadow .15s ease, transform .15s ease;
+}
+
+.news-item:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .06);
+}
+
+.news-item__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.news-item__date {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary, #909399);
+}
+
+.news-item__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin-bottom: 4px;
+}
+
+.news-item__summary {
+  font-size: 12px;
+  color: var(--text-regular, #606266);
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  margin-bottom: 4px;
+}
+
+.news-item__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--el-color-primary, #409eff);
+  text-decoration: none;
+}
+
+.news-item__link:hover {
+  text-decoration: underline;
 }
 
 /* ===== AI 复盘总览：关联事件区块 ===== */

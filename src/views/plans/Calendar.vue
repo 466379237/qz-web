@@ -22,9 +22,6 @@
             <el-option label="已跳过" value="SKIPPED" />
           </el-select>
         </div>
-        <el-button size="small" type="primary" plain @click="openScheduledDialog">
-          新增定期任务
-        </el-button>
         <el-button size="small" @click="handleGenerateReminders" :disabled="generatingReminders">
           {{ generatingReminders ? '生成中...' : '生成提醒计划' }}
         </el-button>
@@ -178,13 +175,6 @@
         <el-button type="primary" @click="exportDialogVisible = false">关闭</el-button>
       </template>
     </el-dialog>
-
-    <!-- 新增定期任务弹窗（新建模式：默认每月周期，日期由用户自行选择） -->
-    <ScheduledPlanFormDialog
-      v-model="scheduledDialogVisible"
-      :defaults="{ recurType: 'MONTHLY' }"
-      @saved="handleScheduledSaved"
-    />
   </div>
 </template>
 
@@ -202,7 +192,6 @@ import EventDialog from '@/components/EventDialog.vue'
 import WeeklyPlanDialog from './WeeklyPlanDialog.vue'
 import PlanListDialog from './PlanListDialog.vue'
 import ReviewPlanDialog from './ReviewPlanDialog.vue'
-import ScheduledPlanFormDialog from './ScheduledPlanFormDialog.vue'
 // @ts-ignore - holidays.js 无类型声明
 import { getHolidayMap } from '@/utils/holidays'
 
@@ -228,19 +217,6 @@ const generatingReminders = ref(false)
 const exportDialogVisible = ref(false)
 const exportPlanDate = ref('')
 const exportPlanText = ref('')
-
-/** 新增定期任务弹窗 */
-const scheduledDialogVisible = ref(false)
-
-/** 打开新增定期任务弹窗（默认每月周期，日期由用户自行选择） */
-function openScheduledDialog() {
-  scheduledDialogVisible.value = true
-}
-
-/** 定期任务创建成功后刷新日历数据 */
-function handleScheduledSaved() {
-  loadCalendarData()
-}
 
 const calendarDate = ref(new Date())
 

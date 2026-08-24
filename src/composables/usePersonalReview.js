@@ -23,6 +23,7 @@ import {
 import { getStockKline } from '@/api/stockKline'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { getEventsByStock } from '@/api/investmentEvent'
+import { getStockRecentNews } from '@/api/stockNews'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { getChannelList, getChannelStocks, addChannelStock } from '@/api/channel'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
@@ -188,6 +189,11 @@ export function usePersonalReview() {
   /** 关联事件加载状态 */
   const eventsLoading = ref(false)
 
+  /** 近3天公告/重要资讯缓存：stockCode -> StockRecentNewsResult（含 items） */
+  const newsByStockMap = ref({})
+  /** 近3天公告/重要资讯加载状态 */
+  const newsLoading = ref(false)
+
   /** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
   const { form: strategyForm, fields: strategyFields, channelFields, conditionActiveTypes, conditionTypeGroups, applyConditionTypeClearing, inferActiveTypesFromData, syncFromData, resetForm, getSaveData, setupWatchers, setGridTradingDictKey } = useStrategyConfig()
   setupWatchers()
@@ -216,27 +222,76 @@ export function usePersonalReview() {
     return holdings.value[currentIndex.value] || null
   })
 
-  /** 盈利新高已提醒过的股票（会话级去重：切回同一股票不重复弹框） */
-  const newHighRemindedCodes = new Set()
+  /** 已提醒过的股票（会话级去重：按「股票代码:触发类型」区分，切回同一股票不重复弹框） */
+  const remindedKeys = new Set()
+
+  /** 接近警戒线容忍度：当前价距警戒价在 3% 以内视为「接近」（尚未跌破） */
+  const LOSS_WARNING_TOLERANCE = 0.03
 
   /**
-   * 盈利新高检测：当前盈亏 >= 股池最高盈利 且为正 → 处于历史峰值，
-   * 原警戒线基于旧 highestProfit 计算已过时，弹框提醒更新
+   * 多模式提醒检测：
+   * - 盈利模式：创新高（当前盈亏 >= 股池最高盈利 且为正），原警戒线基于旧 highestProfit 已过时，提醒更新
+   * - 亏损模式：创新低（当前盈亏 <= 股池历史最大亏损 且为负），已达更深的低点，提醒注意风险
+   * - 亏损模式：接近警戒线（当前价距警戒价在容忍度内但未跌破），提醒控制风险
    */
-  function checkNewHighReminder(holding) {
+  function checkMultiModeReminder(holding) {
     if (!holding?.stockCode) return
     const code = holding.stockCode
-    if (newHighRemindedCodes.has(code)) return
     const pool = stockPoolDataMap.value[code]
     if (!pool) return
+
     const pnl = Number(holding.unrealizedPnl) || 0
-    const highest = Number(pool.highestProfit) || 0
-    if (pnl > 0 && highest > 0 && pnl >= highest) {
-      newHighRemindedCodes.add(code)
-      const ratio = Number(holding.pnlRatio) || 0
+    const ratio = Number(holding.pnlRatio) || 0
+
+    if (pool.isProfit === true) {
+      // 1. 盈利模式：创新高提醒
+      const key = `${code}:high`
+      if (remindedKeys.has(key)) return
+      const highest = Number(pool.highestProfit) || 0
+      if (pnl > 0 && highest > 0 && pnl >= highest) {
+        remindedKeys.add(key)
+        ElMessageBox.alert(
+          `「${holding.stockName}（${code}）」盈利创新高：当前盈亏 ${pnl} 元（${ratio}%），最高盈利 ${highest} 元。原警戒线按历史高点计算已过时，建议在「策略配置」中更新警戒线（当前 ${pool.warningLine}%）。`,
+          '盈利创新高提醒',
+          { type: 'warning', confirmButtonText: '知道了' }
+        ).catch(() => {})
+      }
+      return
+    }
+
+    // 以下均属亏损模式
+    // 2. 亏损模式：创新低提醒
+    const lowKey = `${code}:low`
+    if (!remindedKeys.has(lowKey)) {
+      const lowest = Number(pool.lowestProfit) || 0
+      if (pnl < 0 && lowest <= 0 && pnl <= lowest) {
+        remindedKeys.add(lowKey)
+        ElMessageBox.alert(
+          `「${holding.stockName}（${code}）」亏损创新低：当前盈亏 ${pnl} 元（${ratio}%），历史最大亏损 ${lowest} 元，已达最新低点，请注意风险。`,
+          '亏损创新低提醒',
+          { type: 'error', confirmButtonText: '知道了' }
+        ).catch(() => {})
+      }
+    }
+
+    // 3. 亏损模式：接近警戒线提醒（价格口径）
+    const costPrice = Number(holding.costPrice) || 0
+    const quantity = Number(holding.quantity) || 0
+    if (costPrice <= 0 || quantity <= 0) return
+    const warnKey = `${code}:warn`
+    if (remindedKeys.has(warnKey)) return
+
+    // 警戒价 = 成本价 - 成本总额 × 警戒线% / 数量（警戒线为亏损比例，此处换算为达标价）
+    const totalCost = costPrice * quantity
+    const warningLine = Number(pool.warningLine) || 0
+    const warningPrice = costPrice + (-totalCost * warningLine / 100) / quantity
+    const currentPrice = costPrice + pnl / quantity
+    // 未破警戒线且距警戒价在容忍度内 → 视为「接近」
+    if (warningPrice > 0 && currentPrice >= warningPrice && currentPrice <= warningPrice * (1 + LOSS_WARNING_TOLERANCE)) {
+      remindedKeys.add(warnKey)
       ElMessageBox.alert(
-        `「${holding.stockName}（${code}）」盈利创新高：当前盈亏 ${pnl} 元（${ratio}%），最高盈利 ${highest} 元。原警戒线按历史高点计算已过时，建议在「策略配置」中更新警戒线（当前 ${pool.warningLine}%）。`,
-        '盈利创新高提醒',
+        `「${holding.stockName}（${code}）」接近警戒线：当前价 ${currentPrice.toFixed(3)} 元，距警戒价 ${warningPrice.toFixed(3)} 元仅 ${((currentPrice / warningPrice - 1) * 100).toFixed(2)}% 以内，请注意控制风险。`,
+        '接近警戒线提醒',
         { type: 'warning', confirmButtonText: '知道了' }
       ).catch(() => {})
     }
@@ -248,8 +303,9 @@ export function usePersonalReview() {
     if (holding?.stockCode) {
       setGridTradingDictKey(getSecurityType(holding.stockCode))
     }
-    // 切换股票时检测盈利新高（用户主动切页签 / 上下一只触发；股池数据已在 loadReview 中提前加载完毕）
-    checkNewHighReminder(holding)
+    // 切换股票时触发多模式提醒（盈利创新高 / 亏损创新低 / 接近警戒线）
+    // 仅在用户主动切换（点击页签 / 上一只 / 下一只）时触发，页面初始化不弹
+    checkMultiModeReminder(holding)
   })
 
   /**
@@ -692,6 +748,37 @@ export function usePersonalReview() {
     eventsLoading.value = false
   }
 
+  /** 当前股票近3天公告/重要资讯列表 */
+  const currentStockRecentNews = computed(() => {
+    const code = currentHolding.value?.stockCode
+    if (!code) return []
+    return newsByStockMap.value[code]?.items || []
+  })
+
+  /**
+   * 加载某只股票近3天公告/重要资讯（妙想搜索），缓存命中则直接返回
+   * @param {string} stockCode 股票代码
+   * @param {object} opts.force 是否强制刷新
+   */
+  async function loadRecentNewsByStock(stockCode, { force = false } = {}) {
+    const code = String(stockCode || '').trim()
+    if (!code) return []
+    if (!force && newsByStockMap.value[code]) return newsByStockMap.value[code]
+    try {
+      newsLoading.value = true
+      const res = await getStockRecentNews(code, 3)
+      const result = res.data || { items: [] }
+      newsByStockMap.value = { ...newsByStockMap.value, [code]: result }
+      return result
+    } catch (e) {
+      // 异常时设置为空，避免重复请求
+      newsByStockMap.value = { ...newsByStockMap.value, [code]: { items: [] } }
+      return { items: [] }
+    } finally {
+      newsLoading.value = false
+    }
+  }
+
   const pnlInfo = computed(() => {
     const h = currentHolding.value
     if (!h) return null
@@ -1069,6 +1156,8 @@ export function usePersonalReview() {
       fetchStockPlans(code)
       // 关联事件（已全量预载，此处缓存命中不重复请求）
       loadEventsByStock(code)
+      // 近3天公告/重要资讯（妙想搜索，缓存命中不重复请求）
+      loadRecentNewsByStock(code)
     } else {
       officialQuote.value = null
     }
@@ -1284,6 +1373,8 @@ export function usePersonalReview() {
           isProfit: data.isProfit ?? false,
           // 最高盈利（供套餐变化时前端重算 warningPrice/withdrawalPrice，与后端公式保持一致）
           highestProfit: data.highestProfit != null ? Number(data.highestProfit) : 0,
+          // 历史最大亏损（最负盈亏，用于亏损模式「创新低」提醒锚点）
+          lowestProfit: data.lowestProfit != null ? Number(data.lowestProfit) : 0,
         }
         // 首次加载时同步到当前 strategyForm（股票指标已改为从 review_holdings 同步）
         if (i === currentIndex.value) {
@@ -2135,6 +2226,8 @@ export function usePersonalReview() {
     // 关联事件（每股卡片 + 总览区）
     eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
     loadEventsByStock, loadAllEvents,
+    // 近3天公告/重要资讯（每股卡片展示，妙想搜索）
+    newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
     // 策略配置
     strategyForm, strategyFields, strategyRules,
     // 条件交易（多选栏 + 页签展示：启动类型状态 / 类型分组）

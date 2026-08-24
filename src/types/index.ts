@@ -358,6 +358,8 @@ export interface ScheduledPlan {
   recurType: ScheduledRecurType
   recurValue: string
   runTime?: string | null
+  /** 交割日类型：INDEX_FUTURES / ETF_OPTIONS / A50，空=用户自建全量交割日提醒 */
+  deliveryType?: string | null
   /** 是否提前一个工作日提醒（仅 MONTHLY 生效） */
   remindWorkdayBefore?: boolean
   action: WeeklyPlanAction
@@ -382,6 +384,8 @@ export interface ScheduledPlanDto {
   recurType: ScheduledRecurType
   recurValue?: string
   runTime?: string | null
+  /** 交割日类型：INDEX_FUTURES / ETF_OPTIONS / A50，空=用户自建全量交割日提醒 */
+  deliveryType?: string
   /** 是否提前一个工作日提醒（仅 MONTHLY 生效） */
   remindWorkdayBefore?: boolean
   action?: WeeklyPlanAction
@@ -546,6 +550,8 @@ export interface StockPoolItem {
   unrealizedPnl?: number
   pnlRatio?: number
   highestProfit?: number
+  /** 历史最大亏损（最负盈亏，用于亏损模式创新低提醒） */
+  lowestProfit?: number
   currentDrawdown?: number
   highestPrice?: number
   warningLine?: number
@@ -578,6 +584,8 @@ export interface StockPoolItem {
   gridBuyQty?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
+  /** 网格交易-冻结点列表（JSON 字符串数组，每项含 price/sellQty/buyQty/tier/createdAt） */
+  gridFreezePoints?: string
   /** 交易策略值（数据字典：trading_strategy） */
   tradingStrategy?: string
   /** 股票锁定数量（与金额锁定二选一） */
@@ -655,6 +663,8 @@ export interface StockPoolDto {
   gridBuyQty?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
+  /** 网格交易-冻结点列表（JSON 字符串数组，每项含 price/sellQty/buyQty/tier/createdAt） */
+  gridFreezePoints?: string
   /** 交易策略值（数据字典：trading_strategy） */
   tradingStrategy?: string
   /** 股票锁定数量（与金额锁定二选一） */
@@ -871,6 +881,8 @@ export interface ChannelHoldingCheckItem {
   aiAssessment?: Record<string, any> | null
   manualDecision?: '继续持有' | '不再持有' | '' | null
   manualNote?: string | null
+  /** 是否已加入关注（前端瞬时状态，仅用于 UI 展示，不落库） */
+  watchRequested?: boolean
 }
 
 /** 渠道商持仓检查整体 */

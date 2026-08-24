@@ -67,11 +67,75 @@
       <div class="ai-assess-panel__text">{{ stock.trendAnalysis }}</div>
     </div>
     <div v-if="indicatorItems.length" class="ai-assess-panel__block">
-      <div class="ai-assess-panel__label">股票指标分析</div>
-      <div v-for="item in indicatorItems" :key="item.label" class="ai-assess-panel__indicator">
-        <el-tag size="small" type="primary" effect="plain">{{ item.label }}</el-tag>
-        <span class="ai-assess-panel__text">{{ item.text }}</span>
-      </div>
+      <div class="ai-assess-panel__label">股票指标分析（按功能维度）</div>
+      <el-table :data="indicatorItems" size="small" border class="ai-assess-panel__indicator-table">
+        <el-table-column prop="dimension" label="功能维度" min-width="110" />
+        <el-table-column label="对应指标" min-width="160">
+          <template #default="{ row }">
+            <el-tag
+              v-for="tag in row.indicatorList"
+              :key="tag"
+              size="small"
+              type="info"
+              effect="plain"
+              class="ai-assess-panel__indicator-tag"
+            >
+              {{ tag }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="analysis" label="分析" min-width="220" show-overflow-tooltip />
+      </el-table>
+    </div>
+    <div v-if="strategyItems.length" class="ai-assess-panel__block">
+      <div class="ai-assess-panel__label">股票指标分析（按战法维度）</div>
+      <el-table :data="strategyItems" size="small" border class="ai-assess-panel__indicator-table">
+        <el-table-column prop="dimension" label="战法维度" min-width="130" />
+        <el-table-column label="对应指标" min-width="150">
+          <template #default="{ row }">
+            <el-tag
+              v-for="tag in row.indicatorList"
+              :key="tag"
+              size="small"
+              type="info"
+              effect="plain"
+              class="ai-assess-panel__indicator-tag"
+            >
+              {{ tag }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="关键数值" min-width="200">
+          <template #default="{ row }">
+            <el-tag
+              v-for="cap in row.capsules"
+              :key="cap.label"
+              size="small"
+              :type="cap.type"
+              effect="plain"
+              class="ai-assess-panel__indicator-tag"
+              :class="{ 'ai-assess-panel__diff-capsule': cap.clickable }"
+              @click="cap.clickable && openDiffDialog(row)"
+            >
+              {{ cap.label }} {{ cap.value }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="信号" min-width="140">
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.signal && row.signal !== '数据不足'"
+              size="small"
+              effect="plain"
+              :type="signalTagType(row.signal)"
+            >
+              {{ row.signal }}
+            </el-tag>
+            <span v-else>{{ row.signal || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="analysis" label="分析" min-width="200" show-overflow-tooltip />
+      </el-table>
     </div>
     <div v-if="stock.mainForceAnalysis" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">主力分析</div>
@@ -87,13 +151,35 @@
         <pre class="ai-assess-panel__pre">{{ rawJson }}</pre>
       </el-collapse-item>
     </el-collapse>
+
+    <el-dialog
+      v-model="diffDialogVisible"
+      :title="diffDialogTitle"
+      width="560px"
+      append-to-body
+    >
+      <div class="ai-assess-panel__diff-chart-wrap">
+        <VChart v-if="diffChartOption" :option="diffChartOption" autoresize style="height: 320px" />
+        <el-empty v-else description="暂无历史相差值数据" />
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent, MarkLineComponent } from 'echarts/components'
+import VChart from 'vue-echarts'
+import type { EChartsOption } from 'echarts'
+import { ElMessage } from 'element-plus'
 import { DataAnalysis } from '@element-plus/icons-vue'
 import type { StockAiAssessmentStock } from '@/types/stockAi'
+import { getMaDiffHistory } from '@/api/review'
+
+use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, MarkLineComponent])
 
 const props = withDefaults(defineProps<{
   stock: StockAiAssessmentStock
@@ -111,21 +197,196 @@ const ROLE_VIEW_META = [
   { key: 'volume' as const, label: '成交量', tagType: 'info' as const },
 ]
 
-/** BOLL/MACD/KDJ/SKDJ 指标分析项（仅展示有值的项） */
-const INDICATOR_META = [
-  { key: 'boll' as const, label: 'BOLL' },
-  { key: 'macd' as const, label: 'MACD' },
-  { key: 'kdj' as const, label: 'KDJ' },
-  { key: 'skdj' as const, label: 'SKDJ' },
+/** 指标分析 6 个功能维度（固定键 + 中文标签 + 对应指标，与用户需求表一致） */
+const DIMENSION_META = [
+  { key: 'trend' as const, label: '趋势方向', indicators: ['Supertrend', 'MACD', 'SMC（市场结构）'] },
+  { key: 'support' as const, label: '支撑 / 阻力位', indicators: ['Fibonacci', 'Boll Bands', 'SMC（供需区）'] },
+  { key: 'reversal' as const, label: '超买 / 超卖（反转）', indicators: ['RSI', 'KDJ', 'Boll Bands'] },
+  { key: 'volatility' as const, label: '波动率 / 止损', indicators: ['ATR', 'Boll Bands', 'Supertrend'] },
+  { key: 'volume' as const, label: '资金 / 量能验证', indicators: ['Volume'] },
+  { key: 'divergence' as const, label: '背离判断', indicators: ['RSI', 'MACD', 'Volume', 'KDJ'] },
 ]
 
+/** 战法维度 2 个固定项（固定键 + 中文标签 + 对应指标） */
+const STRATEGY_META = [
+  { key: 'pullbackLine' as const, label: '回跌线套餐（默认）', indicators: ['警戒线', '撤离线'] },
+  { key: 'ma3ma8' as const, label: '38战法', indicators: ['3日平均价', '8日平均价'] },
+]
+
+/** 战法维度关键数值胶囊（彩色区分；相差胶囊可点击弹出曲线图） */
+export interface StrategyCapsule {
+  label: string
+  value: string
+  type: 'primary' | 'success' | 'warning' | 'info' | 'danger'
+  /** 是否可点击（38战法「相差」胶囊为 true，弹出历史曲线） */
+  clickable?: boolean
+  /** 供曲线弹窗使用的相差百分比 */
+  diffPct?: number | null
+}
+
+/** 旧对象格式 { boll, macd, kdj, skdj } 回退展示项 */
+const LEGACY_INDICATOR_META = [
+  { key: 'boll', label: 'BOLL' },
+  { key: 'macd', label: 'MACD' },
+  { key: 'kdj', label: 'KDJ' },
+  { key: 'skdj', label: 'SKDJ' },
+]
+
+/**
+ * 股票指标分析列表行
+ * 新格式（6 维数组）：按 DIMENSION_META 固定输出 6 行，analysis 缺失显示 '-'；
+ * 旧格式（对象）：回退 BOLL/MACD/KDJ/SKDJ 四行（仅保留有值的项）
+ */
 const indicatorItems = computed(() => {
   const analysis = props.stock?.indicatorAnalysis
   if (!analysis || typeof analysis !== 'object') return []
-  return INDICATOR_META
-    .map((m) => ({ ...m, text: (analysis as any)[m.key] }))
-    .filter((item) => !!item.text && String(item.text).trim())
+
+  if (Array.isArray(analysis)) {
+    const map = new Map<string, unknown>(
+      analysis
+        .map((item) => [String(item?.dimension || ''), item?.analysis] as const)
+        .filter((entry) => !!entry[0]),
+    )
+    return DIMENSION_META.map((m) => ({
+      key: m.key,
+      dimension: m.label,
+      indicatorList: m.indicators,
+      analysis: map.has(m.key) && String(map.get(m.key)).trim() ? String(map.get(m.key)) : '-',
+    }))
+  }
+
+  return LEGACY_INDICATOR_META
+    .map((m) => ({
+      key: m.key,
+      dimension: m.label,
+      indicatorList: [m.label],
+      analysis: (analysis as Record<string, any>)[m.key] != null
+        ? String((analysis as Record<string, any>)[m.key])
+        : '-',
+    }))
+    .filter((item) => item.analysis !== '-')
 })
+
+/**
+ * 战法维度列表行（固定输出 2 行：回跌线套餐 + 38战法）
+ * 数值由服务端权威回写，前端仅格式化展示并推导「关键数值（彩色胶囊）」「信号」
+ */
+const strategyItems = computed(() => {
+  const analysis = props.stock?.strategyAnalysis
+  if (!analysis || !Array.isArray(analysis)) return []
+  const map = new Map<string, any>(
+    analysis.map((it) => [String(it?.dimension || ''), it]),
+  )
+  return STRATEGY_META.map((m) => {
+    const item = map.get(m.key)
+    const text = (v: any) => (v === null || v === undefined || v === '' ? null : String(v))
+    const num = (v: any) => {
+      const s = text(v)
+      if (!s || Number.isNaN(Number(s))) return null
+      return Number(s).toFixed(2)
+    }
+    const capsules: StrategyCapsule[] = []
+    let signal = ''
+    if (item) {
+      if (m.key === 'pullbackLine') {
+        // 回跌线套餐：警戒价 / 撤离价 / 现价 + 触发状态（彩色胶囊）
+        const close = num(item.close)
+        const warning = num(item.warningPrice)
+        const withdrawal = num(item.withdrawalPrice)
+        if (warning) capsules.push({ label: '警戒', value: warning, type: 'warning' })
+        if (withdrawal) capsules.push({ label: '撤离', value: withdrawal, type: 'danger' })
+        if (close) capsules.push({ label: '现价', value: close, type: 'info' })
+        signal = '数据不足'
+        if (close && warning) {
+          if (withdrawal && Number(item.close) <= Number(item.withdrawalPrice)) signal = '触发撤离'
+          else if (Number(item.close) <= Number(item.warningPrice)) signal = '触发警戒'
+          else signal = '高于警戒线'
+        }
+      } else if (m.key === 'ma3ma8') {
+        // 38战法：MA3 / MA8 / 现价 / 相差（相差可点击弹出历史曲线）
+        const ma3 = num(item.ma3)
+        const ma8 = num(item.ma8)
+        const close = num(item.close)
+        if (ma3) capsules.push({ label: 'MA3', value: ma3, type: 'primary' })
+        if (ma8) capsules.push({ label: 'MA8', value: ma8, type: 'warning' })
+        if (close) capsules.push({ label: '现价', value: close, type: 'info' })
+        // 相差：带符号百分比 + 较昨日放大/缩小；A股配色（正=红/多头，负=绿/空头）
+        const rawDiff = item.diffPct != null && !Number.isNaN(Number(item.diffPct)) ? Number(item.diffPct) : null
+        if (rawDiff != null) {
+          const diffText = `${rawDiff.toFixed(2)}%`
+          const diffChange = text(item.diffChange)
+          const suffix = diffChange === '放大' ? ' ↑放大' : diffChange === '缩小' ? ' ↓缩小' : diffChange === '持平' ? ' 持平' : ''
+          capsules.push({
+            label: '相差',
+            value: `${diffText}${suffix}`,
+            type: rawDiff > 0 ? 'danger' : rawDiff < 0 ? 'success' : 'info',
+            clickable: true,
+            diffPct: rawDiff,
+          })
+        }
+        signal = [text(item.state), text(item.cross)].filter(Boolean).join('；') || '数据不足'
+      }
+    }
+    return {
+      key: m.key,
+      dimension: m.label,
+      indicatorList: m.indicators,
+      capsules,
+      signal,
+      analysis: item && text(item.analysis) ? String(item.analysis) : '-',
+    }
+  })
+})
+
+/** 相差值曲线弹窗状态 */
+const diffDialogVisible = ref(false)
+const diffDialogTitle = ref('')
+const diffChartOption = ref<EChartsOption | null>(null)
+
+/** 点击「相差」胶囊：拉取历史相差值并绘制曲线 */
+async function openDiffDialog(row: any) {
+  const code = props.stock.code
+  if (!code) return
+  diffDialogTitle.value = `${props.stock.name || code} · 38战法 MA3/MA8 相差值走势`
+  diffDialogVisible.value = true
+  diffChartOption.value = null
+  try {
+    const res = await getMaDiffHistory(code, 60)
+    diffChartOption.value = buildDiffChartOption(res?.data || [])
+  } catch (e: any) {
+    ElMessage.error(e?.message || '获取相差值历史失败')
+  }
+}
+
+/** 构建相差值曲线配置：A股红涨绿跌（正红 #e85d4c、负绿 #10b981，0 轴虚线分界） */
+function buildDiffChartOption(list: Array<{ tradeDate: string; diffPct: number | null }>): EChartsOption {
+  const dates = list.map((x) => x.tradeDate)
+  const values = list.map((x) => (x.diffPct == null ? null : Number(x.diffPct)))
+  return {
+    tooltip: { trigger: 'axis' },
+    grid: { left: 48, right: 16, top: 24, bottom: 28 },
+    xAxis: { type: 'category', data: dates, boundaryGap: false, axisLabel: { fontSize: 10 } },
+    yAxis: { type: 'value', name: '相差%', axisLabel: { fontSize: 10 } },
+    series: [{
+      type: 'line',
+      data: values.map((v) => ({
+        value: v,
+        itemStyle: {
+          color: v == null ? '#909399' : v > 0 ? '#e85d4c' : v < 0 ? '#10b981' : '#909399',
+        },
+      })),
+      smooth: true,
+      connectNulls: true,
+      lineStyle: { width: 2, color: '#e85d4c' },
+      markLine: {
+        symbol: 'none',
+        data: [{ yAxis: 0 }],
+        lineStyle: { type: 'dashed', color: '#909399' },
+        label: { show: false },
+      },
+    }],
+  }
+}
 
 const roleViewItems = computed(() => {
   const views = props.stock?.roleViews
@@ -150,7 +411,7 @@ const hasContent = computed(() => {
   const s = props.stock
   return !!(
     s.code || s.name || s.suggest || displayAssessment.value || displayAdvice.value
-    || roleViewItems.value.length || indicatorItems.value.length
+    || roleViewItems.value.length || indicatorItems.value.length || strategyItems.value.length
     || s.sectorAnalysis || s.trendAnalysis || s.mainForceAnalysis
     || props.rawJson
   )
@@ -198,6 +459,15 @@ function stabilizedTagType(v: string): 'success' | 'warning' | 'info' | 'danger'
   if (v === '是') return 'success'
   if (v === '否') return 'danger'
   return 'info'
+}
+
+/** 战法维度信号标签配色：卖出/撤离/死叉/空头等负面信号用红，买入/金叉/持有/多头等正面用绿，其余警示 */
+function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger' {
+  const dangerKw = ['撤离', '卖出', '死叉', '空头', '减仓', '触发警戒', '触发']
+  if (dangerKw.some((kw) => signal.includes(kw))) return 'danger'
+  const successKw = ['买入', '金叉', '持有', '多头', '高于警戒线']
+  if (successKw.some((kw) => signal.includes(kw))) return 'success'
+  return 'warning'
 }
 </script>
 
@@ -250,16 +520,14 @@ function stabilizedTagType(v: string): 'success' | 'warning' | 'info' | 'danger'
   word-break: break-word;
 }
 
-/* 股票指标分析：标签 + 文本 单行布局 */
-.ai-assess-panel__indicator {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 6px;
+/* 股票指标分析：按功能维度列表（表格 + 指标 tag） */
+.ai-assess-panel__indicator-table {
+  width: 100%;
+  margin-top: 4px;
 }
 
-.ai-assess-panel__indicator:last-child {
-  margin-bottom: 0;
+.ai-assess-panel__indicator-tag {
+  margin: 2px 4px 2px 0;
 }
 
 .ai-assess-panel__text.suggestion {

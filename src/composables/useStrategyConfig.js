@@ -91,7 +91,10 @@ export function useStrategyConfig() {
     CONDITION_TRADING_GROUPS.forEach(group => {
       if (activeTypes.includes(group.key)) return
       group.props.forEach(prop => {
-        result[prop] = CONDITION_FIELD_TYPE_MAP[prop] === 'number' ? null : ''
+        // 数组字段（如冻结点列表）用空数组清空，其余按类型置清空值
+        result[prop] = Array.isArray(result[prop])
+          ? []
+          : (CONDITION_FIELD_TYPE_MAP[prop] === 'number' ? null : '')
       })
     })
     return result
@@ -123,6 +126,10 @@ export function useStrategyConfig() {
     form.gridBasePrice = data.gridBasePrice
     form.gridSellQty = data.gridSellQty
     form.gridBuyQty = data.gridBuyQty
+    // 冻结点列表：后端存 JSON 字符串，解析为数组回显，容错兜底为空数组
+    let freezePoints = []
+    try { freezePoints = data.gridFreezePoints ? JSON.parse(data.gridFreezePoints) : [] } catch { freezePoints = [] }
+    form.gridFreezePoints = freezePoints
     // 条件交易字段同步（止盈止损 + 回落卖出/反弹买入 参数）
     form.stopProfitLoss = data.stopProfitLoss || ''
     // 止盈止损扩展字段
@@ -216,6 +223,10 @@ export function useStrategyConfig() {
       gridBasePrice: form.gridBasePrice ?? undefined,
       gridSellQty: form.gridSellQty ?? undefined,
       gridBuyQty: form.gridBuyQty ?? undefined,
+      // 冻结点列表序列化为 JSON 字符串提交（空数组不提交，避免覆盖）
+      gridFreezePoints: Array.isArray(form.gridFreezePoints) && form.gridFreezePoints.length
+        ? JSON.stringify(form.gridFreezePoints)
+        : undefined,
       // 条件交易字段（空串/空值不提交，避免覆盖已有数据）
       stopProfitLoss: form.stopProfitLoss || undefined,
       // 止盈止损扩展字段

@@ -5,6 +5,8 @@
  * 「不再持有」的股票在确认时从渠道商清单移除（软删）
  */
 import { computed } from 'vue'
+import { ElMessage } from 'element-plus'
+import { createWatchlist } from '@/api/watchlist'
 import type { ChannelHoldingCheck, ChannelHoldingSuggest, ChannelHoldingCheckItem } from '@/types'
 
 const props = defineProps<{
@@ -71,6 +73,33 @@ function onDecisionChange(item: { stockId: number; manualDecision?: string | nul
     manualDecision: String(item.manualDecision || ''),
     manualNote: String(item.manualNote || ''),
   })
+}
+
+/** 选择「不再持有」后点击「是」加入关注股票列表 */
+async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
+  if (!item?.stockCode) return
+  try {
+    const res = await createWatchlist({
+      stockCode: item.stockCode,
+      stockName: item.stockName,
+      source: 'MANUAL',
+      sourceChannel: item.channelName,
+    })
+    if (res.code === 0) {
+      item.watchRequested = true
+      ElMessage.success(`已加入关注：${item.stockName || item.stockCode}`)
+    } else {
+      // 已在关注列表时按「已加入」处理，避免把幂等场景提示为错误
+      if (String(res.message || '').includes('已在关注列表')) {
+        item.watchRequested = true
+        ElMessage.info('该股票已在关注列表中')
+      } else {
+        ElMessage.error(res.message || '加入关注失败')
+      }
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '加入关注失败')
+  }
 }
 </script>
 
@@ -174,6 +203,21 @@ function onDecisionChange(item: { stockId: number; manualDecision?: string | nul
               <span v-if="item.manualDecision === '不再持有'" class="chc-remove-tip">
                 确认后将从此渠道商移除
               </span>
+              <template v-if="item.manualDecision === '不再持有'">
+                <el-tag v-if="item.watchRequested" type="success" size="small">已加入关注</el-tag>
+                <el-popconfirm
+                  v-else
+                  title="是否加入关注股票？"
+                  confirm-button-text="是"
+                  cancel-button-text="否"
+                  width="180"
+                  @confirm="handleAddToWatchlist(item)"
+                >
+                  <template #reference>
+                    <el-button size="small" type="primary" plain class="chc-watch-btn">加入关注</el-button>
+                  </template>
+                </el-popconfirm>
+              </template>
             </div>
 
             <div class="chc-note">
@@ -324,5 +368,8 @@ function onDecisionChange(item: { stockId: number; manualDecision?: string | nul
 .chc-remove-tip {
   font-size: 12px;
   color: var(--el-color-danger);
+}
+.chc-watch-btn {
+  margin-left: 4px;
 }
 </style>
