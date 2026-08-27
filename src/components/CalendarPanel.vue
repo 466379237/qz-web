@@ -8,7 +8,7 @@
  * 双击日期触发 dblclick-date 事件，单击触发 click-date 事件
 -->
 <template>
-  <el-card shadow="never" style="margin-bottom: 16px;">
+  <el-card shadow="never" class="calendar-panel">
     <el-calendar v-model="currentDate">
       <template #date-cell="{ data }">
         <slot name="date-cell" :data="data">
@@ -55,7 +55,6 @@
                     `plan-item--${plan.status.toLowerCase()}`
                   ]"
                 >
-                  <span class="plan-action">{{ actionShort(plan.action) }}</span>
                   <span class="plan-stock">{{ plan.title || plan.stockName }}</span>
                 </div>
               </el-tooltip>
@@ -149,11 +148,6 @@ function actionLabel(action: string) {
   return map[action] || action
 }
 
-function actionShort(action: string) {
-  const map: Record<string, string> = { BUY: '买', SELL: '卖', WATCH: '看' }
-  return map[action] || action
-}
-
 function statusLabel(status: string) {
   const map: Record<string, string> = {
     PENDING: '待执行',
@@ -185,16 +179,36 @@ function handleDblclick(dateStr: string) {
 </script>
 
 <style scoped>
+/* ========== 日历面板容器 ========== */
+.calendar-panel {
+  margin-bottom: 16px;
+  border-radius: var(--radius-lg);
+}
+/* 隐藏 el-calendar 默认头部（月份标题+翻页按钮），Calendar.vue 已有自定义工具栏 */
+.calendar-panel :deep(.el-calendar__header) {
+  display: none;
+}
+/* 星期表头样式 */
+.calendar-panel :deep(.el-calendar-day) {
+  height: auto;
+  padding: 4px 0;
+}
+.calendar-panel :deep(.el-calendar__body) {
+  padding: 8px 12px 12px;
+}
+
+/* ========== 单元格 ========== */
 .calendar-cell {
   position: relative;
   height: 100%;
+  min-height: 72px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
   padding-top: 4px;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: 6px;
   transition: background 0.2s;
 }
 .calendar-cell:hover {
@@ -203,17 +217,21 @@ function handleDblclick(dateStr: string) {
 .calendar-cell--has-plans {
   background: var(--info-light);
 }
-/* 当天橙底高亮：优先级高于 has-plans，保证与“有计划”的浅蓝背景可区分 */
+/* 当天高亮：白底 + 橙色内描边（box-shadow 替代 outline，渲染更一致），橙字数字加粗 */
 .calendar-cell.is-today {
-  background: var(--warning-light);
+  background: #ffffff;
+  box-shadow: inset 0 0 0 2px var(--warning);
 }
 .calendar-cell.is-today .date-num {
   color: var(--warning);
   font-weight: 700;
 }
+
+/* ========== 日期数字与标签 ========== */
 .date-num {
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.4;
 }
 .date-num--delivery {
   color: var(--danger);
@@ -223,6 +241,7 @@ function handleDblclick(dateStr: string) {
   color: var(--warning);
   font-weight: 700;
 }
+/* 交割日/节假日标签：浅色背景胶囊，提升可读性 */
 .date-label {
   font-size: 10px;
   line-height: 1.3;
@@ -230,18 +249,26 @@ function handleDblclick(dateStr: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  padding: 1px 4px;
+  border-radius: 3px;
+  margin-top: 1px;
 }
 .date-label--delivery {
   color: var(--danger);
   font-weight: 600;
+  background: var(--danger-light);
 }
 .date-label--holiday {
   color: var(--warning);
   font-weight: 600;
+  background: var(--warning-light);
 }
+
+/* ========== 计划数量角标 ========== */
 .plan-badge {
   position: absolute;
-  bottom: 4px;
+  top: 4px;
+  right: 4px;
   background: var(--info);
   color: white;
   font-size: 10px;
@@ -249,7 +276,10 @@ function handleDblclick(dateStr: string) {
   border-radius: 10px;
   min-width: 16px;
   text-align: center;
+  box-shadow: 0 1px 3px rgba(56, 123, 255, 0.3);
 }
+
+/* ========== 计划列表 ========== */
 .plan-list {
   width: 100%;
   padding: 2px 2px;
@@ -258,34 +288,34 @@ function handleDblclick(dateStr: string) {
 .plan-item {
   display: flex;
   align-items: center;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: 4px;
   margin-bottom: 1px;
   overflow: hidden;
-}
-.plan-action {
-  font-weight: 600;
-  margin-right: 3px;
-  flex-shrink: 0;
+  border-left: 2px solid transparent;
 }
 .plan-stock {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 左侧色条替代纯背景，提升辨识度 */
 .plan-item--buy {
-  background: rgba(245, 108, 108, 0.1);
+  background: rgba(245, 108, 108, 0.08);
   color: var(--danger);
+  border-left-color: var(--danger);
 }
 .plan-item--sell {
-  background: rgba(103, 194, 58, 0.1);
+  background: rgba(103, 194, 58, 0.08);
   color: var(--success);
+  border-left-color: var(--success);
 }
 .plan-item--watch {
-  background: rgba(64, 158, 255, 0.1);
+  background: rgba(64, 158, 255, 0.08);
   color: var(--info);
+  border-left-color: var(--info);
 }
 .plan-item--executed {
   opacity: 0.7;
@@ -298,12 +328,23 @@ function handleDblclick(dateStr: string) {
 .plan-item--reviewed {
   opacity: 0.8;
 }
+/* +N 更多指示器：居中胶囊 */
 .plan-more {
   font-size: 10px;
   color: var(--text-tertiary);
   line-height: 1.4;
   text-align: center;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.04);
+  align-self: center;
+  transition: background 0.2s;
 }
+.plan-more:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+/* ========== 事件列表 ========== */
 .event-list {
   width: 100%;
   padding: 0 4px;
@@ -317,6 +358,8 @@ function handleDblclick(dateStr: string) {
   white-space: nowrap;
   max-width: 100%;
 }
+
+/* ========== 悬浮提示 ========== */
 .plan-tooltip {
   font-size: 12px;
   line-height: 1.6;

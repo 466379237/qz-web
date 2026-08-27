@@ -5,16 +5,22 @@
 -->
 <template>
   <div>
-    <BaseCard body-padding="20px" style="margin-bottom: 16px;">
-      <div style="display: flex; align-items: center; justify-content: space-between;">
-        <div style="display: flex; align-items: center; gap: 16px;">
-          <el-button @click="prevMonth" text><</el-button>
-          <span style="font-size: 14px; font-weight: 500;">
-            {{ store.currentMonth.planYear }}年{{ store.currentMonth.planMonth }}月
-          </span>
-          <el-button @click="nextMonth" text>></el-button>
-          <el-button @click="goToday" text size="small">今天</el-button>
-          <el-select v-model="store.statusFilter" placeholder="全部状态" clearable size="small" style="width: 110px;" @change="store.fetchOverview()">
+    <BaseCard body-padding="16px 20px" class="calendar-toolbar">
+      <div class="calendar-toolbar__inner">
+        <div class="calendar-toolbar__left">
+          <div class="calendar-toolbar__nav">
+            <el-button class="calendar-toolbar__nav-btn" @click="prevMonth" circle size="small">
+              <el-icon><ArrowLeft /></el-icon>
+            </el-button>
+            <span class="calendar-toolbar__title">
+              {{ store.currentMonth.planYear }}年{{ store.currentMonth.planMonth }}月
+            </span>
+            <el-button class="calendar-toolbar__nav-btn" @click="nextMonth" circle size="small">
+              <el-icon><ArrowRight /></el-icon>
+            </el-button>
+          </div>
+          <el-button class="calendar-toolbar__today" size="small" @click="goToday">今天</el-button>
+          <el-select v-model="store.statusFilter" placeholder="全部状态" clearable size="small" class="calendar-toolbar__filter" @change="store.fetchOverview()">
             <el-option label="待执行" value="PENDING" />
             <el-option label="已执行" value="EXECUTED" />
             <el-option label="已复盘" value="REVIEWED" />
@@ -22,17 +28,19 @@
             <el-option label="已跳过" value="SKIPPED" />
           </el-select>
         </div>
-        <el-button size="small" @click="handleGenerateReminders" :disabled="generatingReminders">
-          {{ generatingReminders ? '生成中...' : '生成提醒计划' }}
-        </el-button>
-        <el-button size="small" @click="handleExportNextWorkday">
-          导出下个工作日计划
-        </el-button>
+        <div class="calendar-toolbar__right">
+          <el-button size="small" @click="handleGenerateReminders" :disabled="generatingReminders">
+            {{ generatingReminders ? '生成中...' : '生成提醒计划' }}
+          </el-button>
+          <el-button size="small" @click="handleExportNextWorkday">
+            导出下个工作日计划
+          </el-button>
+        </div>
       </div>
     </BaseCard>
 
     <!-- 日历区域：v-loading 展示加载态（store.loading 由 fetchOverview 控制） -->
-    <div v-loading="store.loading" style="min-height: 400px;">
+    <div v-loading="store.loading" class="calendar-body">
       <CalendarPanel
         v-model="calendarDate"
         :date-badges="badgeMap"
@@ -45,27 +53,29 @@
       />
     </div>
 
-    <div style="display: flex; gap: 16px; margin-bottom: 12px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap;">
-      <span>本月计划: <strong>{{ store.stats.total }}</strong></span>
-      <span>待执行: <strong style="color: var(--warning);">{{ store.stats.pending }}</strong></span>
-      <span>已执行: <strong style="color: var(--success);">{{ store.stats.executed }}</strong></span>
-      <span>已复盘: <strong style="color: var(--info);">{{ store.stats.reviewed }}</strong></span>
-      <span>已取消: <strong style="color: var(--text-tertiary);">{{ store.stats.cancelled }}</strong></span>
-      <span>已跳过: <strong style="color: var(--text-tertiary);">{{ store.stats.skipped }}</strong></span>
+    <div class="calendar-stats">
+      <span class="calendar-stats__item calendar-stats__item--total">本月计划 <strong>{{ store.stats.total }}</strong></span>
+      <span class="calendar-stats__item calendar-stats__item--pending">待执行 <strong>{{ store.stats.pending }}</strong></span>
+      <span class="calendar-stats__item calendar-stats__item--executed">已执行 <strong>{{ store.stats.executed }}</strong></span>
+      <span class="calendar-stats__item calendar-stats__item--reviewed">已复盘 <strong>{{ store.stats.reviewed }}</strong></span>
+      <span class="calendar-stats__item calendar-stats__item--muted">已取消 <strong>{{ store.stats.cancelled }}</strong></span>
+      <span class="calendar-stats__item calendar-stats__item--muted">已跳过 <strong>{{ store.stats.skipped }}</strong></span>
     </div>
 
     <div v-if="deliveryWarnings.warnings.length" class="delivery-warn">
-      <span class="dt">&#9200; 本月交割日预警</span>
-      <span v-for="(w, i) in deliveryWarnings.warnings" :key="i" style="margin-left: 12px;">
-        {{ w.date }} {{ w.name }}
-      </span>
-      <div style="margin-top: 6px; font-size: 12px;">
-        <span v-if="deliveryWarnings.reminderDays.length" style="color: var(--warning);">仓位控制提醒：</span>
+      <div class="delivery-warn__row">
+        <span class="delivery-warn__title">&#9200; 本月交割日预警</span>
+        <span v-for="(w, i) in deliveryWarnings.warnings" :key="i" class="delivery-warn__item">
+          {{ w.date }} {{ w.name }}
+        </span>
+      </div>
+      <div v-if="deliveryWarnings.reminderDays.length" class="delivery-warn__reminders">
+        <span class="delivery-warn__reminders-label">仓位控制提醒：</span>
         <template v-for="(rd, i) in deliveryWarnings.reminderDays" :key="i">
           <el-tag
             :type="rd.dayOffset === -1 ? 'danger' : 'warning'"
             size="small"
-            style="margin-left: 6px;"
+            class="delivery-warn__tag"
           >
             {{ rd.date }} {{ rd.dayOffset === -1 ? '减仓至70%以下' : '减仓至80%以下' }}
           </el-tag>
@@ -183,6 +193,7 @@ defineOptions({ name: 'PlanCalendar' })
 
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 import { BaseCard, CalendarPanel } from '@/components/base'
 import { useWeeklyPlanStore } from '@/stores/weeklyPlan'
 import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, CalendarEvent } from '@/types'
@@ -398,6 +409,8 @@ async function handlePlanConfirm(data: WeeklyPlanDto) {
     if (editingPlan.value) {
       // 编辑单条计划
       await store.updatePlan(editingPlan.value.id, data)
+      // 保存后刷新 store.plans，界面（日历格/计划列表）立即更新
+      await store.fetchPlans()
       ElMessage.success('计划更新成功')
     } else if (data.planEndDate) {
       // 新建多天计划（日期范围）
@@ -581,18 +594,151 @@ function goToday() {
 </script>
 
 <style scoped>
+/* ========== 顶部工具栏 ========== */
+.calendar-toolbar {
+  margin-bottom: 16px;
+}
+.calendar-toolbar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.calendar-toolbar__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.calendar-toolbar__nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.calendar-toolbar__nav-btn {
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.calendar-toolbar__nav-btn:hover {
+  color: var(--info);
+  border-color: var(--info);
+}
+.calendar-toolbar__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 90px;
+  text-align: center;
+}
+.calendar-toolbar__today {
+  border: 1px solid var(--border);
+}
+.calendar-toolbar__filter {
+  width: 110px;
+}
+.calendar-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ========== 日历区域 ========== */
+.calendar-body {
+  min-height: 400px;
+}
+
+/* ========== 统计行 ========== */
+.calendar-stats {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+.calendar-stats__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.calendar-stats__item::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.calendar-stats__item strong {
+  font-weight: 600;
+}
+.calendar-stats__item--total::before {
+  background: var(--info);
+}
+.calendar-stats__item--pending::before {
+  background: var(--warning);
+}
+.calendar-stats__item--pending strong {
+  color: var(--warning);
+}
+.calendar-stats__item--executed::before {
+  background: var(--success);
+}
+.calendar-stats__item--executed strong {
+  color: var(--success);
+}
+.calendar-stats__item--reviewed::before {
+  background: var(--info);
+}
+.calendar-stats__item--reviewed strong {
+  color: var(--info);
+}
+.calendar-stats__item--muted::before {
+  background: var(--border);
+}
+.calendar-stats__item--muted strong {
+  color: var(--text-tertiary);
+}
+
+/* ========== 交割日预警 ========== */
 .delivery-warn {
   border-left: 3px solid var(--warning);
-  padding: 8px 12px;
+  padding: 10px 14px;
   background: var(--warning-light);
-  border-radius: 4px;
+  border-radius: var(--radius);
   margin-bottom: 12px;
   font-size: 12px;
 }
-.delivery-warn .dt {
-  font-weight: 500;
-  color: var(--warning);
+.delivery-warn__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
 }
+.delivery-warn__title {
+  font-weight: 600;
+  color: var(--warning);
+  margin-right: 8px;
+}
+.delivery-warn__item {
+  margin-left: 8px;
+  color: var(--text-secondary);
+}
+.delivery-warn__reminders {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.delivery-warn__reminders-label {
+  color: var(--warning);
+  font-weight: 500;
+}
+.delivery-warn__tag {
+  margin-left: 0;
+}
+
+/* ========== 复盘详情弹窗 ========== */
 .review-detail {
   font-size: 13px;
 }

@@ -77,6 +77,14 @@ export interface StockAiAssessmentStock {
   indicatorAnalysis?: StockAiIndicatorAnalysis | null
   /** 按战法维度的指标分析（pullbackLine 回跌线套餐 / ma3ma8 38战法） */
   strategyAnalysis?: StockAiStrategyAnalysis | null
+  /** 股东户数（本次，服务端权威回写） */
+  holderNum?: number | null
+  /** 股东户数较上期增减（绝对数） */
+  holderNumChange?: number | null
+  /** 股东户数增减百分比（%，负=减少/筹码集中） */
+  holderNumRatio?: number | null
+  /** 股东户数统计截止日 */
+  holderDataDate?: string
 }
 
 /** 从复盘 aiReviewResult.stocks[] 项 + holding 字段合并为展示结构 */
@@ -114,5 +122,10 @@ export function mapToStockAiAssessment(
       s.indicatorAnalysis && typeof s.indicatorAnalysis === 'object' ? s.indicatorAnalysis : null,
     // 战法维度数组直接透传（服务端已权威回写数值），null 保持 null
     strategyAnalysis: Array.isArray(s.strategyAnalysis) ? s.strategyAnalysis : null,
+    // 股东户数（服务端权威回写），无数据为 null
+    holderNum: s.holderNum != null && !Number.isNaN(Number(s.holderNum)) ? Number(s.holderNum) : null,
+    holderNumChange: s.holderNumChange != null && !Number.isNaN(Number(s.holderNumChange)) ? Number(s.holderNumChange) : null,
+    holderNumRatio: s.holderNumRatio != null && !Number.isNaN(Number(s.holderNumRatio)) ? Number(s.holderNumRatio) : null,
+    holderDataDate: s.holderDataDate != null ? String(s.holderDataDate) : '',
   }
 }

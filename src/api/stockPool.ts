@@ -41,6 +41,14 @@ export function deleteStockPool(id: number) {
   return del<{ id: number }>(`/stockPool/${id}`)
 }
 
+/**
+ * 手动调整最高盈利，并重新计算警戒价格、撤离价格、当前跌落、模式、持股状态等衍生指标
+ * 适用于：错过警戒线未及时卖出、上午卖完下午又买入进入新一轮持仓等场景
+ */
+export function adjustHighestProfit(stockCode: string, newHighestProfit: number) {
+  return post<StockPoolItem>(`/stockPool/${stockCode}/adjust-highest-profit`, { newHighestProfit })
+}
+
 // ========== 轮次记录 ==========
 
 /** 获取该股票当前轮次的所有记录 */

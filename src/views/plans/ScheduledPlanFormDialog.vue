@@ -25,10 +25,42 @@
           <el-select v-model="form.taskType" style="width: 100%;" @change="onTaskTypeChange">
             <el-option label="计划待办" value="PLAN" />
             <el-option label="刷新热点风向" value="HOTSPOT_REFRESH" />
+            <el-option label="盘中AI分析" value="AI_ANALYSIS" />
           </el-select>
         </el-form-item>
 
-        <template v-if="form.taskType === 'HOTSPOT_REFRESH'">
+        <template v-if="form.taskType === 'AI_ANALYSIS'">
+          <el-form-item label="周期类型">
+            <el-input model-value="交易日（周一至周五）" disabled />
+          </el-form-item>
+          <el-form-item label="执行时刻" prop="runTime">
+            <el-time-select
+              v-model="form.runTime"
+              start="09:30"
+              step="00:05"
+              end="15:00"
+              placeholder="选择时刻"
+              style="width: 100%;"
+            />
+          </el-form-item>
+          <el-form-item label="提示词模板" prop="aiTemplate">
+            <el-input
+              v-model="form.aiTemplate"
+              type="textarea"
+              :rows="8"
+              maxlength="5000"
+              show-word-limit
+              placeholder="自定义 AI 提示词模板（systemPrompt），需约束 AI 按固定 JSON 信封返回"
+            />
+          </el-form-item>
+          <el-form-item label="说明">
+            <span style="font-size: 13px; color: var(--text-secondary);">
+              交易日到点调用该提示词做盯盘方向分析，仅 A 股开盘执行；结果展示在热点风向「今天」页签。
+            </span>
+          </el-form-item>
+        </template>
+
+        <template v-else-if="form.taskType === 'HOTSPOT_REFRESH'">
           <el-form-item label="周期类型">
             <el-input model-value="交易日（周一至周五）" disabled />
           </el-form-item>
@@ -183,6 +215,8 @@ interface FormModel {
   recurType: ScheduledRecurType
   runTime: string
   hotspotPeriod: 'today' | 'week' | 'month' | 'all'
+  /** 盘中AI分析：自定义提示词模板 */
+  aiTemplate: string
   weekdays: number[]
   monthDays: number[]
   remindWorkdayBefore: boolean
@@ -203,6 +237,7 @@ function emptyForm(): FormModel {
     recurType: 'WEEKLY',
     runTime: '',
     hotspotPeriod: 'today',
+    aiTemplate: '',
     weekdays: [1],
     monthDays: [],
     remindWorkdayBefore: false,
@@ -225,11 +260,21 @@ const formRules: FormRules = {
   runTime: [
     {
       validator: (_r, _v, cb) => {
-        if (form.taskType === 'HOTSPOT_REFRESH' && !form.runTime) {
+        if ((form.taskType === 'HOTSPOT_REFRESH' || form.taskType === 'AI_ANALYSIS') && !form.runTime) {
           cb(new Error('请选择执行时刻'))
         } else cb()
       },
       trigger: 'change',
+    },
+  ],
+  aiTemplate: [
+    {
+      validator: (_r, _v, cb) => {
+        if (form.taskType === 'AI_ANALYSIS' && !form.aiTemplate.trim()) {
+          cb(new Error('请填写AI提示词模板'))
+        } else cb()
+      },
+      trigger: 'blur',
     },
   ],
   weekdays: [
@@ -284,6 +329,10 @@ function onTaskTypeChange() {
     if (!form.runTime) form.runTime = '10:00'
     form.hotspotPeriod = form.hotspotPeriod || 'today'
   }
+  if (form.taskType === 'AI_ANALYSIS') {
+    form.recurType = 'WORKDAY'
+    if (!form.runTime) form.runTime = '09:35'
+  }
   formRef.value?.clearValidate()
 }
 
@@ -312,6 +361,7 @@ watch(
       form.content = props.plan.content || ''
       form.note = props.plan.note || ''
       form.remindWorkdayBefore = !!props.plan.remindWorkdayBefore
+      form.aiTemplate = props.plan.aiTemplate || ''
       if (form.taskType === 'HOTSPOT_REFRESH') {
         form.hotspotPeriod = (['today', 'week', 'month', 'all'].includes(props.plan.recurValue)
           ? props.plan.recurValue
@@ -350,6 +400,22 @@ function buildPayload() {
       recurType: 'WORKDAY' as const,
       recurValue: form.hotspotPeriod,
       runTime: form.runTime,
+      action: 'WATCH' as const,
+      stockCode: '',
+      stockName: '',
+      remindWorkdayBefore: false,
+    }
+  }
+
+  if (form.taskType === 'AI_ANALYSIS') {
+    return {
+      name: form.name.trim(),
+      enabled: form.enabled,
+      taskType: 'AI_ANALYSIS' as const,
+      recurType: 'WORKDAY' as const,
+      recurValue: '',
+      runTime: form.runTime,
+      aiTemplate: form.aiTemplate.trim(),
       action: 'WATCH' as const,
       stockCode: '',
       stockName: '',

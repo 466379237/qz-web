@@ -104,6 +104,9 @@
       </el-main>
     </el-container>
 
+    <!-- 全局提示系统：定时任务执行提醒 + 待办计划定时弹框 -->
+    <PlanReminderHost />
+
     <!-- 修改自己的密码 -->
     <el-dialog v-model="passwordDialogVisible" title="修改密码" width="420px" destroy-on-close @closed="resetPasswordForm">
       <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-width="90px">
@@ -133,6 +136,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useLayoutStore } from '@/stores/layout'
 import { useTabsStore } from '@/stores/tabs'
 import TagsView from '@/components/TagsView.vue'
+import PlanReminderHost from '@/components/PlanReminder/PlanReminderHost.vue'
 import {
   HomeFilled, Grid, Document,
   Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts,

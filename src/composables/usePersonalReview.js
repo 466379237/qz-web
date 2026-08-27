@@ -21,7 +21,7 @@ import {
   saveChannelHoldingCheck,
 } from '@/api/review'
 import { getStockKline } from '@/api/stockKline'
-import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
+import { getStockPoolByCode, updateStockPool, adjustHighestProfit as adjustHighestProfitApi } from '@/api/stockPool'
 import { getEventsByStock } from '@/api/investmentEvent'
 import { getStockRecentNews } from '@/api/stockNews'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
@@ -1343,6 +1343,12 @@ export function usePersonalReview() {
           tradingStrategy: data.tradingStrategy || '',
           gridTrading: data.gridTrading || '',
           gridTier: data.gridTier || '',
+          // 网格交易扩展字段（回显依赖，与 saveCurrentStrategy/getSaveData 口径对齐）
+          gridBasePrice: data.gridBasePrice,
+          gridSellQty: data.gridSellQty,
+          gridBuyQty: data.gridBuyQty,
+          // 冻结点列表（后端返回 JSON 字符串，syncFromData 内部会 JSON.parse）
+          gridFreezePoints: data.gridFreezePoints || '[]',
           stockLock: data.stockLock,
           amountLock: data.amountLock,
           // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数，切换股票回填依赖此映射）
@@ -1369,6 +1375,12 @@ export function usePersonalReview() {
           dkStatus: data.dkStatus || '',
           // BOLL指标（用户在股票指标中设置，固化到 review_holdings 作为每日历史记录）
           bollStatus: data.bollStatus || '',
+          // 止盈止损扩展字段（回显依赖，与 syncFromData 口径对齐）
+          stopLossBasePrice: data.stopLossBasePrice,
+          takeProfitPrice: data.takeProfitPrice,
+          isPullbackSell: data.isPullbackSell || '',
+          stopLossPrice: data.stopLossPrice,
+          orderQuantity: data.orderQuantity,
           // 是否盈利（后端根据 highestProfit >= profit_buffer_threshold 判定，清零时重置为 false）
           isProfit: data.isProfit ?? false,
           // 最高盈利（供套餐变化时前端重算 warningPrice/withdrawalPrice，与后端公式保持一致）
@@ -1513,6 +1525,204 @@ export function usePersonalReview() {
     // 保留 3 位小数，与后端 decimal(10,3) 对齐
     data.warningPrice = Math.round((costPrice + warningPnl / quantity) * 1000) / 1000
     data.withdrawalPrice = Math.round((costPrice + withdrawalPnl / quantity) * 1000) / 1000
+  }
+
+  // ========== 调整最高盈利相关（手动干预锚点，重算警戒/撤离线） ==========
+
+  /** profit_buffer_threshold 缓存（盈利/亏损模式切换阈值，默认 100 元） */
+  const adjustProfitBufferRef = ref(100)
+  /** 盈利模式 pullback_line 字典默认值 { warningLine, withdrawalLine } */
+  const adjustPullbackDefaultsRef = reactive({ warningLine: 40, withdrawalLine: 70 })
+  /** 亏损模式 pullback_line_loss 字典默认值 */
+  const adjustLossDefaultsRef = reactive({ warningLine: 6, withdrawalLine: 10 })
+  /** adjust 操作 loading，用于弹窗按钮 loading 态 */
+  const adjustSubmittingRef = ref(false)
+
+  /**
+   * 加载「调整最高盈利」相关的配置和字典（与后端 adjustHighestProfit 对齐）
+   * - profit_buffer_threshold：区分盈利/亏损模式
+   * - pullback_line：盈利模式默认 40_70
+   * - pullback_line_loss：亏损模式默认 6_10
+   */
+  async function loadAdjustPreludeConfigs() {
+    try {
+      const bufferRes = await getSysConfigByKey('profit_buffer_threshold')
+      const parsed = Number(bufferRes.data?.configValue)
+      if (!Number.isNaN(parsed) && parsed >= 0) adjustProfitBufferRef.value = parsed
+    } catch (_) { /* 加载失败保留默认值 100 */ }
+    try {
+      const dictRes = await getDataDicts('pullback_line')
+      const items = (dictRes.data || []).filter(i => i.dictRowType === 'ITEM' && i.enabled)
+      items.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
+      const parts = String(items[0]?.dictValue || '40_70').split('_')
+      adjustPullbackDefaultsRef.warningLine = Number(parts[0]) || 40
+      adjustPullbackDefaultsRef.withdrawalLine = Number(parts[1]) || 70
+    } catch (_) { /* 失败兜底 */ }
+    try {
+      const dictRes = await getDataDicts('pullback_line_loss')
+      const items = (dictRes.data || []).filter(i => i.dictRowType === 'ITEM' && i.enabled)
+      items.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
+      const parts = String(items[0]?.dictValue || '6_10').split('_')
+      adjustLossDefaultsRef.warningLine = Number(parts[0]) || 6
+      adjustLossDefaultsRef.withdrawalLine = Number(parts[1]) || 10
+    } catch (_) { /* 失败兜底 */ }
+  }
+
+  /**
+   * 当前股票的最高盈利（计算属性，供指标网格卡片展示和调整弹窗读取）
+   */
+  const currentHighestProfit = computed(() => {
+    const code = currentHolding.value?.stockCode
+    if (!code) return null
+    const d = stockPoolDataMap.value[code]
+    if (!d) return null
+    return d.highestProfit != null ? Number(d.highestProfit) : null
+  })
+
+  /**
+   * 本地预览：给定假设的 highestProfit 值，返回新的模式、线%、价格、回撤等
+   * 不发请求，公式与 recalcWarningPrices / 后端 calculateProfitMetrics 严格对齐
+   *
+   * @param {string} code 股票代码
+   * @param {number} inputHighestProfit 用户输入的新最高盈利（任意数字，含负数）
+   * @returns {Object|null} 预览对象 { mode, warningLine, withdrawalLine, warningPrice, withdrawalPrice,
+   *          currentDrawdown, isProfit, lineChangedWarning, ... }
+   */
+  function previewAdjustHighestProfit(code, inputHighestProfit) {
+    const data = stockPoolDataMap.value[code]
+    const holding = holdings.value.find(h => h.stockCode === code)
+    if (!data || !holding) return null
+
+    const costPrice = Number(holding.costPrice)
+    const quantity = Number(holding.quantity)
+    const totalCost = Math.round(costPrice * quantity * 100) / 100
+    const unrealizedPnl = Number(holding.unrealizedPnl) || 0
+    const pnlRatio = Number(holding.pnlRatio) || 0
+    const input = Number(inputHighestProfit)
+    if (Number.isNaN(input) || !costPrice || !quantity) return null
+
+    // 1. 新模式判定
+    const profitBuffer = adjustProfitBufferRef.value
+    const useProfitAnchor = input >= profitBuffer
+    const isProfit = input > 0 && useProfitAnchor
+    const newMode = useProfitAnchor ? 'profit' : 'loss'
+
+    // 旧模式（基于现存 highestProfit）
+    const oldHighestProfit = Number(data.highestProfit) || 0
+    const oldUseProfitAnchor = oldHighestProfit >= profitBuffer
+    const oldMode = oldUseProfitAnchor ? 'profit' : 'loss'
+
+    // 2. 保护用户自定义线%：旧值 vs 旧模式字典默认不一致 → 视为用户改过，保留
+    const oldDefaults = oldUseProfitAnchor ? adjustPullbackDefaultsRef : adjustLossDefaultsRef
+    const curW = Number(data.warningLine)
+    const curWD = Number(data.withdrawalLine)
+    const userChangedWarning = !Number.isNaN(curW) && Math.abs(curW - Number(oldDefaults.warningLine)) > 0.001
+    const userChangedWD = !Number.isNaN(curWD) && Math.abs(curWD - Number(oldDefaults.withdrawalLine)) > 0.001
+
+    // 新模式的字典默认值
+    const newDefaults = useProfitAnchor ? adjustPullbackDefaultsRef : adjustLossDefaultsRef
+    const warningLine = userChangedWarning ? curW : Number(newDefaults.warningLine)
+    const withdrawalLine = userChangedWD ? curWD : Number(newDefaults.withdrawalLine)
+
+    // 模式是否切换
+    const modeSwitched = oldMode !== newMode
+
+    // 线%变化提示（哪些会被切换成字典默认、哪些保留用户自定义）
+    const lineChangedWarning = {
+      switched: modeSwitched,
+      oldWarning: Number.isNaN(curW) ? Number(oldDefaults.warningLine) : curW,
+      newWarning: warningLine,
+      oldWithdrawal: Number.isNaN(curWD) ? Number(oldDefaults.withdrawalLine) : curWD,
+      newWithdrawal: withdrawalLine,
+      userPreservedWarning: userChangedWarning,
+      userPreservedWithdrawal: userChangedWD,
+    }
+
+    // 3. 重算 currentDrawdown（回撤比例%）
+    let currentDrawdown
+    if (input > 0) {
+      currentDrawdown = Math.round(((input - unrealizedPnl) / input) * 100 * 100) / 100
+    } else {
+      currentDrawdown = pnlRatio
+    }
+
+    // 4. 重算警戒/撤离价格
+    let warningPnl, withdrawalPnl
+    if (useProfitAnchor) {
+      warningPnl = input * (100 - warningLine) / 100
+      withdrawalPnl = input * (100 - withdrawalLine) / 100
+    } else {
+      warningPnl = -totalCost * warningLine / 100
+      withdrawalPnl = -totalCost * withdrawalLine / 100
+    }
+    const warningPrice = Math.round((costPrice + warningPnl / quantity) * 1000) / 1000
+    const withdrawalPrice = Math.round((costPrice + withdrawalPnl / quantity) * 1000) / 1000
+
+    // 5. 旧值对比（用于预览卡片前后变化）
+    const oldWarningPrice = Number(data.warningPrice) || 0
+    const oldWithdrawalPrice = Number(data.withdrawalPrice) || 0
+    const oldDrawdown = Number(data.currentDrawdown) || 0
+
+    return {
+      mode: newMode,
+      isProfit,
+      warningLine,
+      withdrawalLine,
+      warningPrice,
+      withdrawalPrice,
+      currentDrawdown,
+      oldMode,
+      oldWarningPrice,
+      oldWithdrawalPrice,
+      oldDrawdown,
+      lineChangedWarning,
+      unrealizedPnl,
+      /** 是否低于当前实际盈亏（用于新一轮持仓的预警提示） */
+      belowCurrentUnrealized: input < unrealizedPnl,
+    }
+  }
+
+  /**
+   * 调用后端接口手动调整最高盈利
+   * 成功后：用后端返回的完整股池对象替换本地 stockPoolDataMap[code]，
+   * 再同步策略表单 warningLine/withdrawalLine 并重算 warningPrice 做幂等保证
+   *
+   * @param {string} code 股票代码
+   * @param {number} newHighestProfit 新的最高盈利值
+   * @returns {Promise<StockPoolItem|null>} 落库后的股池记录，失败返回 null
+   */
+  async function handleAdjustHighestProfit(code, newHighestProfit) {
+    if (!code) return null
+    adjustSubmittingRef.value = true
+    try {
+      const res = await adjustHighestProfitApi(code, Number(newHighestProfit))
+      if (res.code !== 0 || !res.data) {
+        throw new Error(res.message || '调整最高盈利失败')
+      }
+      const fresh = res.data
+      // 用后端返回值全量替换本地缓存，避免预览与落库值不一致的风险
+      if (stockPoolDataMap.value && stockPoolDataMap.value[code]) {
+        stockPoolDataMap.value = {
+          ...stockPoolDataMap.value,
+          [code]: fresh,
+        }
+      }
+      // 同步策略表单 warningLine / withdrawalLine（模式切换时会变化）
+      if (fresh.warningLine != null) strategyForm.warningLine = Number(fresh.warningLine)
+      if (fresh.withdrawalLine != null) strategyForm.withdrawalLine = Number(fresh.withdrawalLine)
+      // 重算 warningPrice / withdrawalPrice 做幂等同步（多余一次不影响，保险）
+      recalcWarningPrices(code)
+      // 调用 syncFromData 刷新 BaseForm 表单展示（与策略配置卡片等全量字段保持一致）
+      syncFromData(fresh)
+      ElMessage.success(res.message || '最高盈利已调整')
+      return fresh
+    } catch (e) {
+      const msg = e?.message || '调整最高盈利失败'
+      ElMessage.error(msg)
+      return null
+    } finally {
+      adjustSubmittingRef.value = false
+    }
   }
 
   /** 将服务端持股 AI 字段合并到本地列表（保留笔记与排序） */
@@ -2123,10 +2333,26 @@ export function usePersonalReview() {
             note: data.note || undefined,
             tradingStrategy: data.tradingStrategy || undefined,
             gridTrading: data.gridTrading || undefined,
+            // 网格交易扩展字段（与 getSaveData 一致）
+            gridBasePrice: data.gridBasePrice ?? undefined,
+            gridSellQty: data.gridSellQty ?? undefined,
+            gridBuyQty: data.gridBuyQty ?? undefined,
+            // 冻结点列表：map 存的是后端返回的 JSON 字符串，统一序列化提交
+            gridFreezePoints: typeof data.gridFreezePoints === 'string'
+              ? (data.gridFreezePoints || undefined)
+              : (Array.isArray(data.gridFreezePoints) && data.gridFreezePoints.length
+                  ? JSON.stringify(data.gridFreezePoints)
+                  : undefined),
             stockLock: data.stockLock,
             amountLock: data.amountLock,
             // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数）
             stopProfitLoss: data.stopProfitLoss || undefined,
+            // 止盈止损扩展字段（与 getSaveData 一致）
+            stopLossBasePrice: data.stopLossBasePrice ?? undefined,
+            takeProfitPrice: data.takeProfitPrice ?? undefined,
+            isPullbackSell: data.isPullbackSell || undefined,
+            stopLossPrice: data.stopLossPrice ?? undefined,
+            orderQuantity: data.orderQuantity ?? undefined,
             pullbackSellPeak: data.pullbackSellPeak ?? undefined,
             pullbackSellCumulative: data.pullbackSellCumulative ?? undefined,
             bounceBuyLow: data.bounceBuyLow ?? undefined,
@@ -2186,6 +2412,8 @@ export function usePersonalReview() {
     loadDictOptions('grid_trading')
     // 加载图表显示天数配置（常用配置统一控制）
     loadChartDisplayDays()
+    // 加载「调整最高盈利」预览所需的系统配置和字典默认值
+    loadAdjustPreludeConfigs()
   })
 
   // 路由 uuid/id 变化时重新加载（列表点「继续个人复盘」等同路由换参场景）
@@ -2253,6 +2481,7 @@ export function usePersonalReview() {
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
     currentWarningPrice, currentWithdrawalPrice,
     currentWarningLine, currentWithdrawalLine, currentGridTier,
+    currentHighestProfit, adjustSubmittingRef,
     currentGridTradingLabel,
     costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
     // 图表配置
@@ -2270,5 +2499,6 @@ export function usePersonalReview() {
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
     toggleSection,
+    previewAdjustHighestProfit, handleAdjustHighestProfit, loadAdjustPreludeConfigs,
   }
 }

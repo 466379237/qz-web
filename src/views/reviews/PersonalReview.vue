@@ -315,6 +315,26 @@
               {{ currentDrawdownFormatted }}
             </span>
           </div>
+          <!-- 本轮最高盈利：系统单调累积值，用户可手动调整锚点（错过警戒线/新一轮买入场景） -->
+          <div class="metric-item highest-profit-metric">
+            <span class="metric-label">本轮最高盈利</span>
+            <div class="metric-value-with-action">
+              <span class="metric-value" :class="formatPnlClass(currentHighestProfit)">
+                {{ formatHighestProfit(currentHighestProfit) }}
+              </span>
+              <el-button
+                link
+                type="primary"
+                size="small"
+                class="adjust-btn"
+                @click="openAdjustHighestProfitDialog"
+                :disabled="!currentHolding?.stockCode"
+              >
+                <el-icon><Edit /></el-icon>
+                调整
+              </el-button>
+            </div>
+          </div>
           <!-- 档位卡片：推荐档位 + 实际档位合并双行显示 -->
           <div class="metric-item grid-tier-metric">
             <span class="metric-label">档位</span>
@@ -1006,14 +1026,169 @@
     :loading="addStockSaving"
     @confirm="handleAddStockConfirm"
   />
+
+  <!-- 调整最高盈利弹窗：手动修改最高盈利锚点，重新计算警戒/撤离价格 -->
+  <el-dialog
+    v-model="adjustDialogVisible"
+    title="调整本轮最高盈利"
+    width="560px"
+    :close-on-click-modal="false"
+    destroy-on-close
+  >
+    <el-form
+      ref="adjustFormRef"
+      :model="adjustForm"
+      :rules="adjustFormRules"
+      label-width="110px"
+      class="adjust-highest-profit-form"
+    >
+      <!-- 当前最高盈利（只读） -->
+      <el-form-item label="当前最高盈利">
+        <span class="read-only-value" :class="formatPnlClass(currentHighestProfit)">
+          {{ formatHighestProfit(currentHighestProfit) }}
+        </span>
+      </el-form-item>
+      <!-- 当前盈亏（只读，参考） -->
+      <el-form-item label="当前盈亏">
+        <span class="read-only-value" :class="pnlInfo?.isProfit ? 'profit' : 'loss'">
+          {{ pnlInfo?.text ?? '-' }}
+        </span>
+      </el-form-item>
+      <!-- 输入新最高盈利 -->
+      <el-form-item label="新最高盈利" prop="newHighestProfit">
+        <el-input-number
+          v-model="adjustForm.newHighestProfit"
+          :precision="2"
+          :step="100"
+          :min="-10000000"
+          :max="100000000"
+          controls-position="right"
+          style="width: 220px"
+          placeholder="输入新的最高盈利（元）"
+        />
+        <div class="form-tip">
+          支持任意数字（含负数/低于当前盈亏）。常用于：错过警戒线、新一轮买入重置。
+        </div>
+      </el-form-item>
+    </el-form>
+
+    <!-- 实时预览区块 -->
+    <div v-if="adjustPreview" class="adjust-preview-block">
+      <div class="preview-title">调整预览</div>
+
+      <!-- 输入值低于当前盈亏：场景提示 -->
+      <el-alert
+        v-if="adjustPreview.belowCurrentUnrealized"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="输入值低于当前实际盈亏"
+        description="此操作通常用于「上午卖完下午又买入」新一轮持仓场景。后续若当日上传快照，实际盈亏超过该值时系统会自动覆盖回更高值。"
+      />
+
+      <!-- 模式切换或线%变化：醒目提示 -->
+      <el-alert
+        v-if="adjustPreview.lineChangedWarning.switched"
+        :type="adjustPreview.mode === 'profit' ? 'success' : 'warning'"
+        :closable="false"
+        show-icon
+      >
+        <template #title>
+          模式切换：{{ adjustPreview.oldMode === 'profit' ? '盈利模式' : '亏损模式' }}
+          → {{ adjustPreview.mode === 'profit' ? '盈利模式' : '亏损模式' }}
+        </template>
+        <div class="line-change-details">
+          <div>
+            警戒线：{{ adjustPreview.lineChangedWarning.oldWarning.toFixed(2) }}%
+            <el-icon><ArrowRight /></el-icon>
+            <b>{{ adjustPreview.lineChangedWarning.newWarning.toFixed(2) }}%</b>
+            <el-tag
+              v-if="adjustPreview.lineChangedWarning.userPreservedWarning"
+              size="small"
+              type="info"
+              class="preserve-tag"
+            >保留用户自定义</el-tag>
+            <el-tag v-else size="small" type="success" class="preserve-tag">同步字典默认</el-tag>
+          </div>
+          <div>
+            撤离线：{{ adjustPreview.lineChangedWarning.oldWithdrawal.toFixed(2) }}%
+            <el-icon><ArrowRight /></el-icon>
+            <b>{{ adjustPreview.lineChangedWarning.newWithdrawal.toFixed(2) }}%</b>
+            <el-tag
+              v-if="adjustPreview.lineChangedWarning.userPreservedWithdrawal"
+              size="small"
+              type="info"
+              class="preserve-tag"
+            >保留用户自定义</el-tag>
+            <el-tag v-else size="small" type="success" class="preserve-tag">同步字典默认</el-tag>
+          </div>
+        </div>
+      </el-alert>
+
+      <!-- 指标对比表：警戒/撤离价格、回撤比例 -->
+      <div class="preview-grid">
+        <div class="preview-row preview-row--header">
+          <span>指标</span>
+          <span>调整前</span>
+          <span>调整后</span>
+          <span>变化</span>
+        </div>
+        <div class="preview-row">
+          <span class="row-label">警戒价格</span>
+          <span>{{ adjustPreview.oldWarningPrice.toFixed(3) }}</span>
+          <span class="new-val warning-price">{{ adjustPreview.warningPrice.toFixed(3) }}</span>
+          <span :class="priceChangeClass(adjustPreview.warningPrice, adjustPreview.oldWarningPrice)">
+            {{ formatDeltaPercent(adjustPreview.warningPrice, adjustPreview.oldWarningPrice) }}
+          </span>
+        </div>
+        <div class="preview-row">
+          <span class="row-label">撤离价格</span>
+          <span>{{ adjustPreview.oldWithdrawalPrice.toFixed(3) }}</span>
+          <span class="new-val withdrawal-price">{{ adjustPreview.withdrawalPrice.toFixed(3) }}</span>
+          <span :class="priceChangeClass(adjustPreview.withdrawalPrice, adjustPreview.oldWithdrawalPrice)">
+            {{ formatDeltaPercent(adjustPreview.withdrawalPrice, adjustPreview.oldWithdrawalPrice) }}
+          </span>
+        </div>
+        <div class="preview-row">
+          <span class="row-label">当前跌落</span>
+          <span>{{ Number(adjustPreview.oldDrawdown || 0).toFixed(2) }}%</span>
+          <span class="new-val">{{ adjustPreview.currentDrawdown.toFixed(2) }}%</span>
+          <span :class="Number(adjustPreview.currentDrawdown) > Number(adjustPreview.oldDrawdown) ? 'down' : 'up'">
+            {{ formatDeltaPercent(adjustPreview.currentDrawdown, adjustPreview.oldDrawdown, true) }}
+          </span>
+        </div>
+      </div>
+
+      <!-- 操作说明：明确告知用户后续快照覆盖行为 -->
+      <div class="adjust-operation-tip">
+        <el-icon><WarningFilled /></el-icon>
+        <span>
+          注意：后续上传快照时，若实际盈亏（unrealizedPnl）超过手动设置值，
+          系统会自动保留更高值（符合「最高盈利」语义）。如需重置，请在快照后再次调整。
+        </span>
+      </div>
+    </div>
+
+    <template #footer>
+      <el-button @click="adjustDialogVisible = false">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="adjustSubmittingRef"
+        :disabled="!adjustPreview"
+        @click="confirmAdjustHighestProfit"
+      >
+        确认调整
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 defineOptions({ name: 'ReviewPersonal' })
 
-import { ref, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled, Bell, Loading, Link } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, ArrowDown, Check, Plus, WarningFilled, DataAnalysis, ChatDotRound, QuestionFilled, Bell, Loading, Link, Edit } from '@element-plus/icons-vue'
 import StockAssessment from '@/components/stock/StockAssessment.vue'
 import { HoldingTrendCharts, StockScorePanel } from '@/components/stock'
 import { BaseForm, DictSelect } from '@/components/base'
@@ -1083,6 +1258,8 @@ const {
   currentWarningLine, currentWithdrawalLine, currentGridTier,
   currentGridTradingLabel,
   costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
+  currentHighestProfit, adjustSubmittingRef,
+  previewAdjustHighestProfit, handleAdjustHighestProfit,
   // 图表配置
   chartDisplayDays,
   // 方法
@@ -1132,12 +1309,15 @@ function recordGridFreezePoint() {
     ElMessage.warning('请先填写网格基准价，再记录冻结点')
     return
   }
+  // tier 优先取表单当前选中的网格档位（用户刚修改的值），
+  // 而非 currentGridTier（读后端已保存数据，修改后未保存时仍是旧值）
+  const tier = strategyForm.gridTrading || currentGridTier.value || ''
   const fpList = Array.isArray(strategyForm.gridFreezePoints) ? strategyForm.gridFreezePoints : []
   fpList.push({
     price,
     sellQty: strategyForm.gridSellQty,
     buyQty: strategyForm.gridBuyQty,
-    tier: currentGridTier.value || '',
+    tier,
     createdAt: new Date().toISOString(),
   })
   strategyForm.gridFreezePoints = fpList
@@ -1433,6 +1613,118 @@ async function handleAddStockConfirm(data: ChannelStockFormData) {
   } finally {
     addStockSaving.value = false
   }
+}
+
+// ==================== 调整最高盈利弹窗相关 ====================
+
+/** 调整弹窗显示控制 */
+const adjustDialogVisible = ref(false)
+/** 调整弹窗表单 ref（ElementPlus 校验用） */
+const adjustFormRef = ref()
+/** 调整弹窗表单值 */
+const adjustForm = reactive({
+  newHighestProfit: 0,
+})
+/** 调整弹窗表单校验规则 */
+const adjustFormRules = {
+  newHighestProfit: [
+    {
+      required: true,
+      validator: (_rule: any, value: any, cb: any) => {
+        if (value === null || value === undefined || value === '') {
+          cb(new Error('请输入新最高盈利值'))
+          return
+        }
+        if (Number.isNaN(Number(value))) {
+          cb(new Error('必须是有效数字'))
+          return
+        }
+        cb()
+      },
+      trigger: ['change', 'blur'],
+    },
+  ],
+}
+
+/** 弹窗本地预览结果（watch adjustForm.newHighestProfit 计算） */
+const adjustPreview = ref<any>(null)
+
+/** 打开调整最高盈利弹窗：默认值 = 当前最高盈利；若为空用当前盈亏兜底 */
+function openAdjustHighestProfitDialog() {
+  const code = currentHolding.value?.stockCode
+  if (!code) {
+    ElMessage.warning('请先选择一只股票')
+    return
+  }
+  const hp = Number(currentHighestProfit.value)
+  const fallback = Number(currentHolding.value?.unrealizedPnl) || 0
+  adjustForm.newHighestProfit = Number.isFinite(hp) ? hp : fallback
+  adjustPreview.value = previewAdjustHighestProfit(code, adjustForm.newHighestProfit)
+  adjustDialogVisible.value = true
+  nextTick(() => adjustFormRef.value?.clearValidate?.())
+}
+
+/** 输入变化时实时刷新预览 */
+watch(
+  () => adjustForm.newHighestProfit,
+  (val) => {
+    const code = currentHolding.value?.stockCode
+    if (!code) { adjustPreview.value = null; return }
+    adjustPreview.value = previewAdjustHighestProfit(code, val)
+  },
+  { immediate: false }
+)
+
+/** 提交确认：调用 composable 的 handleAdjustHighestProfit 并关闭弹窗 */
+async function confirmAdjustHighestProfit() {
+  if (!adjustFormRef.value) return
+  try {
+    const valid = await adjustFormRef.value.validate()
+    if (!valid) return
+  } catch {
+    return
+  }
+  const code = currentHolding.value?.stockCode
+  if (!code) return
+  const result = await handleAdjustHighestProfit(code, adjustForm.newHighestProfit)
+  if (result) {
+    adjustDialogVisible.value = false
+  }
+}
+
+/** 辅助：盈亏值格式化金额（与盈利格式对齐） */
+function formatHighestProfit(val: any) {
+  const n = Number(val)
+  if (!Number.isFinite(n)) return '-'
+  const sign = n > 0 ? '+' : ''
+  return `${sign}${n.toFixed(2)} 元`
+}
+
+/** 辅助：盈亏颜色 class（红涨绿跌，0 时黑） */
+function formatPnlClass(val: any) {
+  const n = Number(val)
+  if (!Number.isFinite(n)) return ''
+  if (n > 0) return 'profit'
+  if (n < 0) return 'loss'
+  return ''
+}
+
+/** 辅助：价格变化 class（涨红色、跌绿色） */
+function priceChangeClass(newVal: any, oldVal: any) {
+  const n = Number(newVal); const o = Number(oldVal)
+  if (!Number.isFinite(n) || !Number.isFinite(o)) return ''
+  if (Math.abs(n - o) < 0.0001) return ''
+  return n > o ? 'profit' : 'loss'
+}
+
+/** 辅助：格式化变化幅度百分比，或百分比值的增量（isPctVal=true 时） */
+function formatDeltaPercent(newVal: any, oldVal: any, isPctVal = false) {
+  const n = Number(newVal); const o = Number(oldVal)
+  if (!Number.isFinite(n) || !Number.isFinite(o)) return '-'
+  const diff = isPctVal ? (n - o) : (o === 0 ? 0 : ((n - o) / o) * 100)
+  if (Math.abs(diff) < 0.01) return '持平'
+  const sign = diff > 0 ? '+' : ''
+  return `${sign}${diff.toFixed(2)}${isPctVal ? 'pct' : '%'}`
 }
 </script>
 
@@ -2404,5 +2696,135 @@ async function handleAddStockConfirm(data: ChannelStockFormData) {
 .section-content.suggestion {
   color: var(--el-color-primary);
 }
+
+/* ==================== 调整最高盈利弹窗 / 指标卡片样式 ==================== */
+
+.holding-metrics .metric-value-with-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.holding-metrics .adjust-btn {
+  padding: 0 4px !important;
+  font-size: 12px;
+}
+
+.holding-metrics .read-only-value {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.adjust-highest-profit-form .form-tip {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+  line-height: 1.6;
+  margin-top: 6px;
+}
+
+.adjust-preview-block {
+  margin-top: 8px;
+  padding: 14px 16px;
+  background: var(--el-bg-color-page, #f5f7fa);
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+}
+
+.adjust-preview-block .preview-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-primary, #303133);
+  margin-bottom: 10px;
+  padding-left: 6px;
+  border-left: 3px solid var(--el-color-primary, #409eff);
+}
+
+.adjust-preview-block .line-change-details {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.adjust-preview-block .line-change-details > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.adjust-preview-block .preserve-tag {
+  margin-left: 6px;
+}
+
+.preview-grid {
+  margin-top: 12px;
+  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+}
+.preview-row {
+  display: grid;
+  grid-template-columns: 0.8fr 1fr 1fr 1fr;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  align-items: center;
+}
+.preview-row + .preview-row {
+  border-top: 1px dashed var(--el-border-color-extra-light, #f2f6fc);
+}
+.preview-row--header {
+  background: var(--el-bg-color-page, #f5f7fa);
+  color: var(--text-secondary, #909399);
+  font-weight: 600;
+  font-size: 12px;
+}
+.preview-row .row-label {
+  color: var(--text-secondary, #606266);
+  font-weight: 500;
+}
+.preview-row .new-val.warning-price {
+  color: var(--el-color-warning, #e6a23c);
+  font-weight: 600;
+}
+.preview-row .new-val.withdrawal-price {
+  color: var(--el-color-danger, #f56c6c);
+  font-weight: 600;
+}
+.preview-row .profit {
+  color: var(--el-color-danger, #f56c6c);
+}
+.preview-row .loss {
+  color: var(--el-color-success, #67c23a);
+}
+.preview-row .up {
+  color: var(--el-color-danger, #f56c6c);
+}
+.preview-row .down {
+  color: var(--el-color-success, #67c23a);
+}
+
+.adjust-operation-tip {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: #fff8e6;
+  color: #b88230;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.adjust-operation-tip .el-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+/* 盈亏颜色：红涨绿跌 */
+.profit { color: var(--el-color-danger, #f56c6c); }
+.loss   { color: var(--el-color-success, #67c23a); }
 
 </style>

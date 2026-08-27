@@ -36,6 +36,54 @@
       </div>
     </BaseCard>
 
+    <!-- 今日盯盘 AI 分析（仅今天页签展示，由定时计划 4 条盘中AI分析规则生成） -->
+    <BaseCard
+      v-if="activePeriod === 'today'"
+      title="今日盯盘 AI 分析"
+      body-padding="16px 24px 24px"
+      class="ai-monitor-card"
+    >
+      <div class="ai-monitor__toolbar">
+        <p class="hotspots__meta ai-monitor__desc">
+          交易日 09:35 / 10:00 / 13:05 / 14:35 自动生成的四个方向（情绪/方向/变化/信号）AI 分析。
+        </p>
+        <el-button size="small" :loading="aiRunsLoading" @click="loadAiRuns">刷新</el-button>
+      </div>
+
+      <div v-if="aiRuns.length" class="ai-monitor__grid">
+        <div v-for="run in aiRuns" :key="run.id" class="ai-monitor__item">
+          <div class="ai-monitor__header">
+            <span class="ai-monitor__time">{{ run.runTime || '-' }} · {{ AI_SLOT_LABELS[run.runTime!] || run.direction || run.name }}</span>
+            <el-tag v-if="run.status === 'DONE' && run.parseResult" size="small" :type="viewpointTagType(run.parseResult.viewpoint)">
+              {{ run.parseResult.viewpoint }} {{ run.parseResult.level }}
+            </el-tag>
+            <el-tag v-else size="small" type="info">
+              {{ run.status === 'ERROR' ? '失败' : '未完成' }}
+            </el-tag>
+          </div>
+
+          <!-- 结构化渲染：summary + points + risk + suggestion -->
+          <template v-if="run.parseResult">
+            <p class="ai-monitor__summary">{{ run.parseResult.summary }}</p>
+            <ul v-if="run.parseResult.points?.length" class="ai-monitor__points">
+              <li v-for="(point, idx) in run.parseResult.points" :key="idx">{{ point }}</li>
+            </ul>
+            <div class="ai-monitor__footer">
+              <p><span class="ai-monitor__label">风险</span>{{ run.parseResult.risk }}</p>
+              <p><span class="ai-monitor__label">建议</span>{{ run.parseResult.suggestion }}</p>
+            </div>
+          </template>
+
+          <!-- 降级：解析失败时展示原文，便于排查 -->
+          <pre v-else-if="run.result" class="ai-monitor__raw">{{ run.result }}</pre>
+
+          <!-- 失败：展示错误信息 -->
+          <p v-else class="ai-monitor__error">{{ run.errorMessage || '暂无分析内容' }}</p>
+        </div>
+      </div>
+      <el-empty v-else-if="!aiRunsLoading" description="今日暂无盘中 AI 分析结果" :image-size="60" />
+    </BaseCard>
+
     <!-- 周分析报告（仅周分析页签展示，由「周分析」skill 按交易团队模式生成） -->
     <BaseCard
       v-if="activePeriod === 'week'"
@@ -288,6 +336,8 @@ import {
   type HotspotsRecommendBundle,
 } from './hotspotsRecommendData'
 import { aiQueryHotspots, getHotspotSnapshot, weeklyAnalysisHotspots, type HotspotAiQueryResult, type WeeklyAnalysisReportData } from '@/api/hotspot'
+import { getScheduledAiRuns } from '@/api/scheduledPlan'
+import type { ScheduledAiRun } from '@/types'
 import type { RecommendStock } from './hotspotsRecommendData'
 import { getMonthSectorPlan } from './monthSectorPlan'
 import WeeklyAnalysisReport from './WeeklyAnalysisReport.vue'
@@ -312,6 +362,19 @@ const SERIES_COLORS = [
 
 const UP_COLOR = '#e85d4c'
 const DOWN_COLOR = '#10b981'
+
+/**
+ * 四时段盯盘槽位 → 稳定方向标签：
+ * 直接用 runTime 槽位去重与展示，避免受 LLM 返回的 direction 文本波动影响
+ * （LLM 对 09:35 可能返回「盘中看情绪」/「盘中看情绪（开盘30分钟）」，
+ * 10 点方向页返回行情主线如「科技成长」，导致同时段去重失效、展示混乱）
+ */
+const AI_SLOT_LABELS: Record<string, string> = {
+  '09:35': '情绪',
+  '10:00': '方向',
+  '13:05': '变化',
+  '14:35': '信号',
+}
 
 const activePeriod = ref<HotspotPeriod>('today')
 const chartRef = ref<InstanceType<typeof VChart> | null>(null)
@@ -362,6 +425,49 @@ const periodData = computed(() => {
 
 /** 当前月份板块策略（仅本月页签展示） */
 const monthPlan = computed(() => getMonthSectorPlan(new Date().getMonth() + 1))
+
+/** 今日盯盘 AI 分析结果（定时计划 4 条盘中AI分析规则落库 scheduled_ai_runs） */
+const aiRuns = ref<ScheduledAiRun[]>([])
+const aiRunsLoading = ref(false)
+
+async function loadAiRuns() {
+  aiRunsLoading.value = true
+  try {
+    const res = await getScheduledAiRuns()
+    const list = (res.code === 0 ? res.data : []) || []
+    // 兼容修复前规则被反复软删重建造成的同方向重复记录：每个方向仅保留最新一条
+    aiRuns.value = dedupeAiRuns(list)
+  } catch {
+    /* 查询失败保留已有结果，静默回退 */
+  } finally {
+    aiRunsLoading.value = false
+  }
+}
+
+/**
+ * 按运行槽位（runTime）去重：同一 slot 保留 createdAt 最新的一条。
+ * 以稳定的槽位为键即可保证每天固定展示 09:35/10:00/13:05/14:35 四个方向，
+ * 即使历史脏数据/LLM 方向文本不一致也不会再出现「同时段多张卡片」。
+ */
+function dedupeAiRuns(list: ScheduledAiRun[]): ScheduledAiRun[] {
+  const latestBySlot = new Map<string, ScheduledAiRun>()
+  for (const item of list) {
+    const slot = item.runTime || ''
+    const prev = latestBySlot.get(slot)
+    if (!prev || (item.createdAt || '') >= (prev.createdAt || '')) {
+      latestBySlot.set(slot, item)
+    }
+  }
+  return [...latestBySlot.values()]
+}
+
+/** 观点标签颜色：看多红 / 看空绿 / 震荡橙 / 其他灰（沿用 A 股红涨绿跌习惯） */
+function viewpointTagType(viewpoint?: string): 'danger' | 'success' | 'warning' | 'info' {
+  if (viewpoint === '看多') return 'danger'
+  if (viewpoint === '看空') return 'success'
+  if (viewpoint === '震荡') return 'warning'
+  return 'info'
+}
 
 /** AI 查询 / 快照刷新后覆盖静态推荐（含 analysis） */
 const liveRecommendsByPeriod = ref<Partial<Record<HotspotPeriod, ReturnType<typeof getPeriodRecommends>>>>({})
@@ -486,8 +592,9 @@ async function handleAiQuery() {
         })),
       }
     }
-    // AI 查询会写盘，再拉快照刷新图表
+    // AI 查询会写盘，再拉快照刷新图表；同时刷新今日盯盘 AI 分析
     await loadSnapshot()
+    await loadAiRuns()
     aiQueryMeta.value = {
       period: data.period,
       dataFetchedAt: data.dataFetchedAt,
@@ -801,6 +908,7 @@ watch(activePeriod, async () => {
 
 onMounted(() => {
   void loadSnapshot()
+  void loadAiRuns()
 })
 </script>
 
@@ -986,6 +1094,126 @@ onMounted(() => {
 
 .weekly-analysis-card {
   margin-top: 0;
+}
+
+/* ---------- 今日盯盘 AI 分析 ---------- */
+.ai-monitor__toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ai-monitor__desc {
+  margin: 2px 0 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-monitor__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.ai-monitor__item {
+  padding: 12px 14px;
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-monitor__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-monitor__time {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+.ai-monitor__summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+}
+
+.ai-monitor__points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-monitor__points li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-regular);
+}
+
+/* 依据项左侧圆点标记 */
+.ai-monitor__points li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+}
+
+.ai-monitor__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.ai-monitor__footer p {
+  margin: 0;
+}
+
+.ai-monitor__label {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: var(--el-fill-color);
+  color: var(--el-text-color-secondary);
+}
+
+.ai-monitor__raw {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+}
+
+.ai-monitor__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .weekly-analysis__toolbar {

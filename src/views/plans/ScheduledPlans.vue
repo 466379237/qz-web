@@ -47,7 +47,8 @@
           {{ row.runTime || '-' }}
         </template>
         <template #col-action="{ row }">
-          <span v-if="(row.taskType || 'PLAN') === 'HOTSPOT_REFRESH'">-</span>
+          <!-- AI 盯盘分析/刷新热点非交易意图类任务，无买卖动作 -->
+          <span v-if="(row.taskType || 'PLAN') !== 'PLAN'">-</span>
           <span v-else>{{ actionLabel(row.action) }}</span>
         </template>
         <template #col-enabled="{ row }">
@@ -149,6 +150,7 @@ const searchFields: FieldConfig[] = [
     options: [
       { label: '计划待办', value: 'PLAN' },
       { label: '刷新热点', value: 'HOTSPOT_REFRESH' },
+      { label: '盘中AI分析', value: 'AI_ANALYSIS' },
     ],
   },
   {
@@ -209,6 +211,7 @@ const pagedList = computed(() => {
 
 function taskTypeLabel(t?: string) {
   if (t === 'HOTSPOT_REFRESH') return '刷新热点'
+  if (t === 'AI_ANALYSIS') return '盘中AI分析'
   return '计划待办'
 }
 
@@ -331,7 +334,12 @@ async function handleRun(row: ScheduledPlan) {
       return
     }
     const isHotspot = (row.taskType || 'PLAN') === 'HOTSPOT_REFRESH'
-    ElMessage.success(isHotspot ? '已执行，可打开热点风向查看最新快照' : '已执行，可在计划日历查看生成结果')
+    const isAi = (row.taskType || 'PLAN') === 'AI_ANALYSIS'
+    ElMessage.success(
+      isHotspot ? '已执行，可打开热点风向查看最新快照'
+        : isAi ? '已执行，可打开热点风向「今天」页签查看AI分析'
+          : '已执行，可在计划日历查看生成结果',
+    )
     await loadData()
   } catch (e: any) {
     ElMessage.error(e?.message || '执行失败')

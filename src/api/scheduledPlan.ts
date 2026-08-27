@@ -1,5 +1,5 @@
 import { get, post, put as putReq, del, patch } from './request'
-import type { ScheduledPlan, ScheduledPlanDto } from '@/types'
+import type { ScheduledPlan, ScheduledPlanDto, ScheduledAiRun } from '@/types'
 
 /** 定时计划列表响应 */
 export interface ScheduledPlanListResult {
@@ -40,4 +40,9 @@ export function deleteScheduledPlansByConfig(data: { name: string; recurType: st
 /** 手动立刻执行一次 */
 export function runScheduledPlan(id: number) {
   return post<any>(`/scheduledPlans/${id}/run`)
+}
+
+/** 查询 AI 盯盘分析结果（date 缺省今天） */
+export function getScheduledAiRuns(date?: string) {
+  return get<ScheduledAiRun[]>('/scheduledPlans/ai-runs', { date })
 }

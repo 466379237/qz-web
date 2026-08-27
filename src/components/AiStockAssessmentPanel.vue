@@ -17,6 +17,23 @@
         <span :class="changeClass(stock.changePct)">{{ formatChange(stock.changePct) }}</span>
       </el-descriptions-item>
       <el-descriptions-item label="成交量">{{ stock.volume || '-' }}</el-descriptions-item>
+      <el-descriptions-item label="股东户数">
+        <template #label>
+          股东户数<el-text v-if="stock.holderDataDate" type="info" size="small" class="ai-assess-panel__sub">
+            截至{{ stock.holderDataDate }}
+          </el-text>
+        </template>
+        <span>{{ formatHolderNum(stock.holderNum) }}</span>
+      </el-descriptions-item>
+      <el-descriptions-item label="股东户数环比">
+        <span
+          v-if="stock.holderNumRatio != null"
+          :class="holderRatioClass(stock.holderNumRatio)"
+        >
+          {{ formatHolderRatio(stock.holderNumRatio) }}
+        </span>
+        <span v-else>-</span>
+      </el-descriptions-item>
       <el-descriptions-item label="放量/缩量">
         <el-tag v-if="stock.volumeChange" :type="volumeChangeTagType(stock.volumeChange)" size="small">
           {{ stock.volumeChange }}
@@ -422,6 +439,26 @@ function formatPrice(v: number | null | undefined) {
   return Number(v).toFixed(2)
 }
 
+/** 股东户数：千分位展示，如 16,481 */
+function formatHolderNum(v: number | null | undefined) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
+  return Number(v).toLocaleString('en-US')
+}
+
+/** 股东户数环比百分比：带符号，如 +8.1% / -13.0% */
+function formatHolderRatio(v: number | null | undefined) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
+  const n = Number(v)
+  const sign = n > 0 ? '+' : ''
+  return `${sign}${n.toFixed(1)}%`
+}
+
+/** 股东户数环比配色：负=筹码集中(利好)用绿(down)，正=筹码分散(偏空)用红(up) */
+function holderRatioClass(v: number | null | undefined): string {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return ''
+  return Number(v) < 0 ? 'down' : 'up'
+}
+
 function formatChange(v: number | null | undefined) {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
   const n = Number(v)
@@ -487,6 +524,12 @@ function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger
   font-size: 14px;
   font-weight: 600;
   margin-bottom: 12px;
+}
+
+/* 股东户数标签内的「截至日期」小字 */
+.ai-assess-panel__sub {
+  margin-left: 4px;
+  font-weight: normal;
 }
 
 .ai-assess-panel__desc {

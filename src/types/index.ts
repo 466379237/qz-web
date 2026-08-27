@@ -342,7 +342,7 @@ export interface ReviewPlanDto {
 export type ScheduledRecurType = 'WEEKLY' | 'MONTHLY' | 'DELIVERY' | 'WORKDAY'
 
 /** 定时计划任务类型 */
-export type ScheduledTaskType = 'PLAN' | 'HOTSPOT_REFRESH'
+export type ScheduledTaskType = 'PLAN' | 'HOTSPOT_REFRESH' | 'AI_ANALYSIS'
 
 /** 定时计划当日执行状态 */
 export type ScheduledRunStatus = 'PENDING' | 'DONE'
@@ -360,6 +360,8 @@ export interface ScheduledPlan {
   runTime?: string | null
   /** 交割日类型：INDEX_FUTURES / ETF_OPTIONS / A50，空=用户自建全量交割日提醒 */
   deliveryType?: string | null
+  /** AI 盯盘分析规则内置提示词模板 */
+  aiTemplate?: string
   /** 是否提前一个工作日提醒（仅 MONTHLY 生效） */
   remindWorkdayBefore?: boolean
   action: WeeklyPlanAction
@@ -386,6 +388,8 @@ export interface ScheduledPlanDto {
   runTime?: string | null
   /** 交割日类型：INDEX_FUTURES / ETF_OPTIONS / A50，空=用户自建全量交割日提醒 */
   deliveryType?: string
+  /** AI 盯盘分析规则内置提示词模板 */
+  aiTemplate?: string
   /** 是否提前一个工作日提醒（仅 MONTHLY 生效） */
   remindWorkdayBefore?: boolean
   action?: WeeklyPlanAction
@@ -395,6 +399,28 @@ export interface ScheduledPlanDto {
   priority?: 1 | 2 | 3
   color?: string
   note?: string
+}
+
+/** 定时计划 AI 盯盘运行结果 */
+export interface ScheduledAiRun {
+  id: number
+  uuid: string
+  userId: number
+  ruleId: number
+  planDate: string
+  runTime: string | null
+  name: string
+  direction: string | null
+  template: string | null
+  input: string | null
+  /** LLM 原始返回文本 */
+  result: string | null
+  /** 解析后的结构化 JSON（AI 返回信封） */
+  parseResult: Record<string, any> | null
+  status: string
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 // ---------- 仪表盘 ----------

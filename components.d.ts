@@ -7,6 +7,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AiAnalysisDialog: typeof import('./src/components/PlanReminder/AiAnalysisDialog.vue')['default']
     AiStockAssessmentPanel: typeof import('./src/components/AiStockAssessmentPanel.vue')['default']
     AppLayout: typeof import('./src/components/AppLayout.vue')['default']
     BaseCard: typeof import('./src/components/base/BaseCard.vue')['default']
@@ -85,9 +86,12 @@ declare module 'vue' {
     FloatingToc: typeof import('./src/components/FloatingToc.vue')['default']
     HoldingTrendCharts: typeof import('./src/components/stock/HoldingTrendCharts.vue')['default']
     ListPage: typeof import('./src/components/base/ListPage.vue')['default']
+    PendingPlanDialog: typeof import('./src/components/PlanReminder/PendingPlanDialog.vue')['default']
     PlanFormDialog: typeof import('./src/components/PlanFormDialog.vue')['default']
+    PlanReminderHost: typeof import('./src/components/PlanReminder/PlanReminderHost.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    ScheduleExecDialog: typeof import('./src/components/PlanReminder/ScheduleExecDialog.vue')['default']
     SearchBar: typeof import('./src/components/base/SearchBar.vue')['default']
     StockAssessment: typeof import('./src/components/stock/StockAssessment.vue')['default']
     StockPickerDialog: typeof import('./src/components/base/StockPickerDialog.vue')['default']
