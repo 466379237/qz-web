@@ -608,6 +608,8 @@ export interface StockPoolItem {
   gridSellQty?: number
   /** 网格交易-买入数量 */
   gridBuyQty?: number
+  /** 网格交易-冻结数量 */
+  gridFrozenQty?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
   /** 网格交易-冻结点列表（JSON 字符串数组，每项含 price/sellQty/buyQty/tier/createdAt） */
@@ -687,6 +689,8 @@ export interface StockPoolDto {
   gridSellQty?: number
   /** 网格交易-买入数量 */
   gridBuyQty?: number
+  /** 网格交易-冻结数量 */
+  gridFrozenQty?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
   /** 网格交易-冻结点列表（JSON 字符串数组，每项含 price/sellQty/buyQty/tier/createdAt） */

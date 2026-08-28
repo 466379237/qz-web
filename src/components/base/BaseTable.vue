@@ -404,7 +404,7 @@ watch(() => props.columns, () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 0;
+  padding: 6px 0;
   font-size: 12px;
   color: var(--text-secondary);
 }

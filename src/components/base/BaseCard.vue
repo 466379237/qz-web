@@ -48,7 +48,7 @@ withDefaults(defineProps<{
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--border);
 }
 .base-card__title {
@@ -64,7 +64,7 @@ withDefaults(defineProps<{
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: 6px 10px;
   border-top: 1px solid var(--border);
   font-size: 12px;
   color: var(--text-secondary);

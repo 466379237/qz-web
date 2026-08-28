@@ -47,6 +47,11 @@
   --radius: 8px;                     /* 源力 radius-md */
   --radius-lg: 12px;                 /* 源力 radius-lg */
 
+  /* ========== 系统留白基准（压缩一半后）========== */
+  --space-page: 10px;                /* 页面/卡片内容区 padding（原 20px） */
+  --space-section: 8px;              /* 区块之间 margin-bottom（原 16px） */
+  --space-header: 7px 10px;          /* 卡片头尾 padding（原 14px 20px） */
+
   /* ========== 阴影 - 源力 shadow-1 ========== */
   --shadow: 0 1px 2px rgba(12, 13, 14, 0.05);
 
@@ -76,3 +81,19 @@ body {
   font-size: 11px;
   font-weight: 500;
 }
+
+/* ===== 全局留白压缩标准：Element Plus 默认间距减半 =====
+ * 为什么集中在此覆盖：卡片/弹窗/表单的默认内边距是系统"过于宽松"的最大来源，
+ * 用 EP 官方 CSS 变量 + 少量选择器一次收紧，避免逐页 :deep 覆盖。
+ * 新页面请引用 --space-page / --space-section / --space-header，勿再硬编码大间距。
+ */
+:root {
+  --el-card-padding: 10px;            /* 默认 20px → 10px */
+  --el-dialog-padding-primary: 8px;   /* 弹窗内边距收紧 */
+}
+.el-form-item { margin-bottom: 9px; } /* 默认 18px → 9px */
+.el-form--inline .el-form-item { margin-right: 12px; margin-bottom: 8px; }
+.el-dialog__header { padding-bottom: 8px; }
+.el-dialog__body { padding: 10px 16px; }
+.el-dialog__footer { padding-top: 8px; }
+

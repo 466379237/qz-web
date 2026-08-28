@@ -1,8 +1,8 @@
 <template>
   <div>
-    <BaseCard body-padding="20px" style="margin-bottom: 16px;">
+    <BaseCard body-padding="10px" style="margin-bottom: 8px;">
       <div style="display: flex; align-items: center; justify-content: space-between;">
-        <div style="display: flex; align-items: center; gap: 16px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 16px; font-weight: 500;">复盘记录</span>
           <el-select v-model="statusFilter" placeholder="全部状态" clearable size="small" style="width: 150px;" @change="fetchReviews()">
             <el-option label="待个人复盘" value="PENDING" />
@@ -93,7 +93,7 @@
           </template>
         </el-table-column>
       </el-table>
-      <div style="padding: 16px; display: flex; justify-content: flex-end;">
+      <div style="padding: 8px; display: flex; justify-content: flex-end;">
         <el-pagination
           v-model:current-page="page"
           v-model:page-size="pageSize"

@@ -3,7 +3,7 @@
  * 本周板块走势迷你折线图 + 「生成周分析报告」（复用周分析 AI 模式与 WeeklyAnalysisReport 渲染）
 -->
 <template>
-  <BaseCard title="周分析" body-padding="16px">
+  <BaseCard title="周分析" body-padding="8px">
     <template #header>
       <el-button
         type="primary"
@@ -183,7 +183,7 @@ async function handleWeeklyAnalysis() {
 .weekly-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 8px;
   margin: 8px 0;
   font-size: 12px;
   color: var(--text-secondary);
@@ -193,7 +193,7 @@ async function handleWeeklyAnalysis() {
   margin: 0;
   max-height: 320px;
   overflow: auto;
-  padding: 12px;
+  padding: 6px;
   background: var(--bg-main);
   border-radius: var(--radius);
   font-size: 12px;

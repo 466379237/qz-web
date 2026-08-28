@@ -243,10 +243,10 @@
             </el-button>
           </div>
           <div v-show="expandedSections.round" class="section-content">
-            <div style="margin-bottom: 16px;">
+            <div style="margin-bottom: 8px;">
               <el-button size="small" type="primary" @click="addDialogVisible = true">+ 添加记录</el-button>
             </div>
-            <el-table :data="roundRecords" stripe size="small" style="width: 100%; margin-bottom: 16px;" max-height="300">
+            <el-table :data="roundRecords" stripe size="small" style="width: 100%; margin-bottom: 8px;" max-height="300">
               <el-table-column prop="roundNumber" label="轮次" width="80" align="center">
                 <template #default="{ row }">
                   第{{ row.roundNumber }}轮
@@ -663,15 +663,15 @@ function goBack() {
 </script>
 
 <style scoped>
-.stock-detail { padding: 20px; }
+.stock-detail { padding: 10px; }
 
 /* 页面头部优化 */
 .page-header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 28px;
-  padding-bottom: 20px;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
   border-bottom: 2px solid var(--el-border-color-lighter);
 }
 
@@ -707,7 +707,7 @@ function goBack() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: 6px 10px;
   background: #fff;
   cursor: pointer;
   transition: background 0.2s ease;
@@ -725,14 +725,14 @@ function goBack() {
 
 /* 分区内容 */
 .section-content {
-  padding: 20px;
+  padding: 10px;
 }
 
 /* 详情网格：自适应布局 */
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
+  gap: 8px;
 }
 
 /* 详情项样式优化 */
@@ -740,7 +740,7 @@ function goBack() {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px;
+  padding: 6px;
   background: var(--el-fill-color-lighter);
   border-radius: 6px;
   transition: background 0.2s ease;

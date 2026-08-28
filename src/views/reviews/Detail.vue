@@ -1,8 +1,8 @@
 <template>
   <div v-loading="loading">
-    <BaseCard body-padding="20px" style="margin-bottom: 16px;">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
-        <div style="display: flex; align-items: center; gap: 12px;">
+    <BaseCard body-padding="10px" style="margin-bottom: 8px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
           <el-button text @click="goBack">
             <el-icon><ArrowLeft /></el-icon>
             返回
@@ -59,8 +59,8 @@
 
     <!-- 关注股购入检查（只读） -->
     <BaseCard
-      body-padding="20px"
-      style="margin-bottom: 16px;"
+      body-padding="10px"
+      style="margin-bottom: 8px;"
       v-if="purchaseCheckItems.length"
     >
       <div class="section-title">
@@ -100,7 +100,7 @@
       </div>
     </BaseCard>
 
-    <BaseCard body-padding="20px" v-if="review?.holdings?.length">
+    <BaseCard body-padding="10px" v-if="review?.holdings?.length">
       <div class="section-title">
         <span>逐股复盘详情</span>
         <el-tag v-if="review?.status === 'PERSONAL_REVIEWED'" type="info" size="small">个人复盘已完成，可触发AI复盘获取分析建议</el-tag>
@@ -125,7 +125,7 @@
                 :data-toc-key="holding.stockCode"
               >
                 <div class="holding-header">
-                  <div style="display: flex; align-items: center; gap: 12px;">
+                  <div style="display: flex; align-items: center; gap: 6px;">
                     <span class="stock-index">{{ index + 1 }}</span>
                     <span class="stock-name">{{ holding.stockName }}</span>
                     <span class="stock-code">{{ holding.stockCode }}</span>
@@ -234,7 +234,7 @@
               :data-toc-key="holding.stockCode"
             >
               <div class="holding-header">
-                <div style="display: flex; align-items: center; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
                   <span class="stock-index">{{ index + 1 }}</span>
                   <span class="stock-name">{{ holding.stockName }}</span>
                   <span class="stock-code">{{ holding.stockCode }}</span>
@@ -339,7 +339,7 @@
               :data-toc-key="holding.stockCode"
             >
               <div class="holding-header">
-                <div style="display: flex; align-items: center; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
                   <span class="stock-index">{{ index + 1 }}</span>
                   <span class="stock-name">{{ holding.stockName }}</span>
                   <span class="stock-code">{{ holding.stockCode }}</span>
@@ -426,7 +426,7 @@
       </div>
     </BaseCard>
 
-    <BaseCard body-padding="20px" v-else-if="!loading">
+    <BaseCard body-padding="10px" v-else-if="!loading">
       <el-empty description="暂无持股明细" />
     </BaseCard>
 
@@ -727,14 +727,14 @@ onMounted(() => {
   justify-content: space-between;
   font-size: 16px;
   font-weight: 500;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 /* 分组列表容器：三个分组之间留间距 */
 .holding-list {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 10px;
 }
 
 /* 分组容器：顶部渐变色背景区分分组类型 */
@@ -761,7 +761,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: 10px 8px;
 }
 
 .channel-group .group-header {
@@ -784,7 +784,7 @@ onMounted(() => {
 
 /* 渠道商二级子分组 */
 .channel-subgroup {
-  padding: 12px 16px;
+  padding: 6px 8px;
   border-bottom: 1px dashed var(--border);
 }
 
@@ -796,7 +796,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .subgroup-count {
@@ -809,8 +809,8 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
+  margin-bottom: 6px;
+  padding: 8px 6px;
   background: #ecf5ff;
   border-radius: 6px;
 }
@@ -822,8 +822,8 @@ onMounted(() => {
 .holding-item {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px;
-  margin-bottom: 16px;
+  padding: 8px;
+  margin-bottom: 8px;
   background: white;
 }
 
@@ -835,8 +835,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -884,8 +884,8 @@ onMounted(() => {
 .holding-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .info-item {
@@ -930,8 +930,8 @@ onMounted(() => {
 }
 
 .personal-note-section {
-  margin-bottom: 12px;
-  padding: 12px;
+  margin-bottom: 6px;
+  padding: 6px;
   background: #fef9e7;
   border-radius: var(--radius);
 }
@@ -956,7 +956,7 @@ onMounted(() => {
 .ai-section {
   background: #f0f9ff;
   border-radius: var(--radius);
-  padding: 12px;
+  padding: 6px;
   margin-bottom: 0;
 }
 
@@ -1001,11 +1001,11 @@ onMounted(() => {
 .purchase-check-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 
 .purchase-check-item {
-  padding: 12px 14px;
+  padding: 6px 7px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-secondary, #fafafa);

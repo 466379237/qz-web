@@ -3,7 +3,7 @@
  * 当前月份主力板块标签 + 板块分析 + 传统板块提醒（数据来自静态 monthSectorPlan）
 -->
 <template>
-  <BaseCard title="本月主力板块" body-padding="16px">
+  <BaseCard title="本月主力板块" body-padding="8px">
     <template #header>
       <el-button link type="primary" class="action-link" @click="goSelect">去选择</el-button>
       <el-button link type="primary" class="action-link" @click="goHotspots">查看全部</el-button>
@@ -172,7 +172,7 @@ onActivated(fetchSelections)
 .sector-plan {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 
 .plan-section__label {
@@ -210,7 +210,7 @@ onActivated(fetchSelections)
 
 .plan-reminders__item {
   position: relative;
-  padding-left: 14px;
+  padding-left: 7px;
   font-size: 13px;
   line-height: 1.6;
   color: var(--text-secondary);

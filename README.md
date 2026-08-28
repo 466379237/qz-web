@@ -76,6 +76,24 @@ UI 上可能出现「本轮次数」「轮回」等文案；目标为同源权�
 
 ---
 
+## 样式与留白规范
+
+系统整体留白已压缩一半（2026-08 起固化），新建页面必须遵循：
+
+| 场景 | 基准值 | 说明 |
+|------|--------|------|
+| 页面/卡片内容区 padding | `10px`（`--space-page`） | 原 20px |
+| 区块之间 margin-bottom / 网格 gap | `8px`（`--space-section`） | 原 16px |
+| 卡片头尾 padding | `7px 10px`（`--space-header`） | BaseCard header |
+| 表单行距 | `9px` | EP `el-form-item` 已全局覆盖 |
+| ≤8px 元素内部小间距 | 不变 | 按钮间隙、badge 等不压缩 |
+
+- 全局机制在 `src/assets/styles/main.css`（CSS 变量 + Element Plus 覆盖），新页面引用变量、勿硬编码大间距。
+- 登录页（`views/login`）与表格单元格 padding 豁免。
+- 详细映射表与组件基准值见 `.cursor/skills/qz-base-components/SKILL.md` 的「间距规范」章节。
+
+---
+
 ## 相关 Skills
 
 路径相对于仓库 `docs/` 根目录。`.trae/skills/` 下有同名副本。

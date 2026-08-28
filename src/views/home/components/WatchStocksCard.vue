@@ -51,7 +51,7 @@ function goWatchlist() {
 }
 
 .watch-item {
-  padding: 10px 20px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--border-light);
   cursor: pointer;
 }

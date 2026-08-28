@@ -181,7 +181,7 @@ function handleDblclick(dateStr: string) {
 <style scoped>
 /* ========== 日历面板容器 ========== */
 .calendar-panel {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
   border-radius: var(--radius-lg);
 }
 /* 隐藏 el-calendar 默认头部（月份标题+翻页按钮），Calendar.vue 已有自定义工具栏 */
@@ -194,7 +194,7 @@ function handleDblclick(dateStr: string) {
   padding: 4px 0;
 }
 .calendar-panel :deep(.el-calendar__body) {
-  padding: 8px 12px 12px;
+  padding: 8px 6px 6px;
 }
 
 /* ========== 单元格 ========== */

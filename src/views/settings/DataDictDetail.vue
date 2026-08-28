@@ -6,8 +6,8 @@
 <template>
   <div>
     <!-- 顶部操作栏 -->
-    <BaseCard body-padding="14px 20px" style="margin-bottom: 16px;">
-      <div style="display: flex; align-items: center; gap: 12px;">
+    <BaseCard body-padding="7px 10px" style="margin-bottom: 8px;">
+      <div style="display: flex; align-items: center; gap: 6px;">
         <el-button @click="goBack">
           <el-icon><ArrowLeft /></el-icon>
           返回

@@ -51,6 +51,8 @@ export interface FieldConfig {
   span?: number
   /** 字段是否显示（默认 true，false 时不渲染，天然不参与校验） */
   visible?: boolean
+  /** 失焦回调（目前 number/input 类型支持，如联动填充逻辑） */
+  onBlur?: (e?: FocusEvent) => void
 }
 
 /** 表格列配置 */

@@ -50,11 +50,32 @@ export function useStrategyConfig() {
   /** 表单数据模型（策略配置 + 条件交易共用同一模型） */
   const form = reactive({ ...STRATEGY_CONFIG_DEFAULTS, ...CONDITION_TRADING_DEFAULTS })
 
+  /**
+   * 网格交易-卖出数量失焦联动
+   * 买入数量为零或空时默认复制卖出数量（网格换挡中买卖数量通常相等，减少重复录入）
+   * 已有非零值的买入数量不覆盖（如冻结点恢复回填的值）
+   */
+  function handleGridSellQtyBlur() {
+    const sell = form.gridSellQty
+    if (sell == null || sell === '') return
+    const buy = form.gridBuyQty
+    if (buy == null || buy === '' || buy === 0) {
+      form.gridBuyQty = sell
+    }
+  }
+
+  /** 条件交易字段浅拷贝：卖出数量挂失焦联动（买入数量为零或空时复制卖出数量） */
+  function copyConditionField(f) {
+    const copy = { ...f }
+    if (copy.prop === 'gridSellQty') copy.onBlur = handleGridSellQtyBlur
+    return copy
+  }
+
   /** 字段配置（深拷贝常量，使 pullbackLinePackage.dictKey 可按盈亏模式动态切换） */
   const fields = reactive(STRATEGY_CONFIG_FIELDS.map(f => ({ ...f })))
 
   /** 条件交易字段配置（独立折叠卡片展示） */
-  const conditionFields = reactive(CONDITION_TRADING_FIELDS.map(f => ({ ...f })))
+  const conditionFields = reactive(CONDITION_TRADING_FIELDS.map(copyConditionField))
 
   /** 渠道商参考字段配置（调入区间/止损区间/仓位，独立卡片展示，仅渠道商来源显示） */
   const channelFields = reactive(CHANNEL_CONFIG_FIELDS.map(f => ({ ...f })))
@@ -72,11 +93,11 @@ export function useStrategyConfig() {
 
   /**
    * 条件交易类型分组（含按组解析出的字段配置，供页签内 BaseForm 渲染）
-   * 字段配置从 conditionFields 深拷贝引用，保持响应式
+   * 字段配置从 CONDITION_TRADING_FIELDS 浅拷贝（卖出数量带失焦联动），保持响应式
    */
   const conditionTypeGroups = CONDITION_TRADING_GROUPS.map(g => ({
     ...g,
-    fields: CONDITION_TRADING_FIELDS.filter(f => g.props.includes(f.prop)).map(f => ({ ...f })),
+    fields: CONDITION_TRADING_FIELDS.filter(f => g.props.includes(f.prop)).map(copyConditionField),
   }))
 
   /**
@@ -126,6 +147,7 @@ export function useStrategyConfig() {
     form.gridBasePrice = data.gridBasePrice
     form.gridSellQty = data.gridSellQty
     form.gridBuyQty = data.gridBuyQty
+    form.gridFrozenQty = data.gridFrozenQty
     // 冻结点列表：后端存 JSON 字符串，解析为数组回显，容错兜底为空数组
     let freezePoints = []
     try { freezePoints = data.gridFreezePoints ? JSON.parse(data.gridFreezePoints) : [] } catch { freezePoints = [] }
@@ -223,6 +245,7 @@ export function useStrategyConfig() {
       gridBasePrice: form.gridBasePrice ?? undefined,
       gridSellQty: form.gridSellQty ?? undefined,
       gridBuyQty: form.gridBuyQty ?? undefined,
+      gridFrozenQty: form.gridFrozenQty ?? undefined,
       // 冻结点列表序列化为 JSON 字符串提交（空数组不提交，避免覆盖）
       gridFreezePoints: Array.isArray(form.gridFreezePoints) && form.gridFreezePoints.length
         ? JSON.stringify(form.gridFreezePoints)

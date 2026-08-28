@@ -4,7 +4,7 @@
 -->
 <template>
   <div class="stock-eval-page">
-    <BaseCard title="股票测评" body-padding="16px 24px 24px">
+    <BaseCard title="股票测评" body-padding="8px 12px 12px">
       <p class="hint">输入股票名称或代码，获取与复盘一致的多角色 AI 评估；最终是否关注由您判断。</p>
 
       <div class="query-row">
@@ -221,7 +221,7 @@ onMounted(() => {
 
 <style scoped>
 .hint {
-  margin: 0 0 16px;
+  margin: 0 0 8px;
   color: var(--el-text-color-secondary);
   font-size: 13px;
   line-height: 1.5;
@@ -230,22 +230,22 @@ onMounted(() => {
 .query-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 6px;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .ai-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 6px;
   font-size: 13px;
   color: var(--el-text-color-secondary);
 }
 
 .ai-alert {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .section-title {
@@ -255,12 +255,12 @@ onMounted(() => {
 }
 
 .indicator-block {
-  margin: 20px 0;
+  margin: 10px 0;
   max-width: 640px;
 }
 
 .actions {
   display: flex;
-  gap: 12px;
+  gap: 6px;
 }
 </style>

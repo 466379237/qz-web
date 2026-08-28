@@ -274,7 +274,7 @@
           type="error"
           :closable="false"
           show-icon
-          style="margin-bottom: 12px;"
+          style="margin-bottom: 6px;"
         />
         <el-tabs>
           <el-tab-pane label="请求日志">
@@ -692,8 +692,8 @@ onMounted(async () => {
 .run-meta {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-bottom: 6px;
   font-size: 13px;
 }
 .run-meta-item {

@@ -73,7 +73,7 @@ function goScheduledPlans() {
 
 <style scoped>
 .schedule-exec-dialog__tip {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   font-size: 13px;
   color: var(--text-secondary, #909399);
 }
@@ -88,7 +88,7 @@ function goScheduledPlans() {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 8px 6px;
   border-radius: 6px;
   background: var(--bg-main, #f5f7fa);
 }

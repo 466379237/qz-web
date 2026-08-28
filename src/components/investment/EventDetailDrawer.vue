@@ -252,7 +252,7 @@ function changeClass(pct: number | null | undefined) {
 
 <style scoped>
 .event-meta {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .event-content {
@@ -261,7 +261,7 @@ function changeClass(pct: number | null | undefined) {
 }
 
 .section-title {
-  margin: 16px 0 8px;
+  margin: 8px 0 8px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -281,13 +281,13 @@ function changeClass(pct: number | null | undefined) {
 }
 
 .raw-collapse {
-  margin-top: 16px;
+  margin-top: 8px;
   border: none;
 }
 
 .raw-pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px 6px;
   max-height: 320px;
   overflow: auto;
   background: var(--el-fill-color-light);

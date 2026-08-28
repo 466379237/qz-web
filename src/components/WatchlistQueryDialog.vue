@@ -173,6 +173,6 @@ async function handleCopy() {
   min-height: 100px;
 }
 .watchlist-loading {
-  padding: 20px;
+  padding: 10px;
 }
 </style>

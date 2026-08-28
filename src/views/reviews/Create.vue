@@ -1,7 +1,7 @@
 <template>
   <div>
-    <BaseCard body-padding="20px" style="margin-bottom: 16px;">
-      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px;">
+    <BaseCard body-padding="10px" style="margin-bottom: 8px;">
+      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
         <el-button text @click="goBack">
           <el-icon><ArrowLeft /></el-icon>
           返回
@@ -70,7 +70,7 @@
                 @change="handleOpsDateChange"
               />
               <el-button
-                style="margin-left: 12px;"
+                style="margin-left: 6px;"
                 :loading="opsLoading"
                 :disabled="!opsTradeDate"
                 @click="loadOpsPreview"
@@ -82,7 +82,7 @@
               :type="opsAlertType"
               :closable="false"
               show-icon
-              style="margin-bottom: 12px;"
+              style="margin-bottom: 6px;"
               :title="opsAlertTitle"
             />
             <el-form-item v-if="opsTradeDate" label="操作明细">
@@ -377,8 +377,9 @@ async function handleSubmit() {
         positionPercent: form.positionPercent || undefined,
       })
 
-      // AI 分析在后端异步执行：立即跳转个人复盘页，进度在该页轮询展示
-      ElMessage.success('复盘创建成功，AI 分析进行中，请在个人复盘页查看进度')
+      // AI 分析在后端异步执行：跳转个人复盘页先展示「渠道商股票确认」环节，
+      // 确认期间个人复盘 AI 在后台并行执行，进度在该页轮询展示
+      ElMessage.success('复盘创建成功，AI 分析已在后台启动，请先确认渠道商股票')
       // 渠道商自动匹配提示：快照上传时若有股票来源为空且被渠道商匹配成功，则提示数量
       if (totalChannelMatched > 0) {
         ElMessage.info(`本次快照共 ${totalChannelMatched} 只股票从渠道商自动匹配了来源与参考价格`)
@@ -388,7 +389,7 @@ async function handleSubmit() {
       if (reminders.length) {
         ElMessage.warning({ message: reminders.join('；'), duration: 0, showClose: true })
       }
-      router.push({ path: '/reviews/personal', query: { uuid: reviewRes.data.uuid } })
+      router.push({ path: '/reviews/personal', query: { uuid: reviewRes.data.uuid, step: 'channel-confirm' } })
     } catch (e: any) {
       ElMessage.error(e.response?.data?.message || e.message || '创建失败')
       console.error('创建复盘失败', e)

@@ -140,7 +140,7 @@ function handleClose() {
 
 <style scoped>
 .dialog-footer {
-  margin-top: 16px;
+  margin-top: 8px;
   display: flex;
   justify-content: flex-start;
 }

@@ -158,8 +158,8 @@ async function handleImport() {
 
 <style scoped>
 .import-help {
-  margin-bottom: 12px;
-  padding: 12px;
+  margin-bottom: 6px;
+  padding: 6px;
   background: var(--el-fill-color-light);
   border-radius: 6px;
 }
@@ -186,7 +186,7 @@ async function handleImport() {
 }
 
 .import-textarea {
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .import-preview__errors {

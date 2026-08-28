@@ -563,15 +563,15 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.holding-detail { padding: 20px; }
+.holding-detail { padding: 10px; }
 
 /* 页面头部优化 */
 .page-header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 28px;
-  padding-bottom: 20px;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
   border-bottom: 2px solid var(--el-border-color-lighter);
 }
 
@@ -605,7 +605,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: 6px 10px;
   background: #fff;
   cursor: pointer;
   transition: background 0.2s ease;
@@ -623,14 +623,14 @@ onMounted(async () => {
 
 /* 分区内容 */
 .section-content {
-  padding: 20px;
+  padding: 10px;
 }
 
 /* 网格布局优化：5列等分布局 */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 16px;
+  gap: 8px;
 }
 
 /* 响应式断点 */
@@ -650,7 +650,7 @@ onMounted(async () => {
 .info-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
+  gap: 8px;
 }
 
 /* 信息项样式优化 */
@@ -658,7 +658,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px;
+  padding: 6px;
   background: var(--el-fill-color-lighter);
   border-radius: 6px;
   transition: background 0.2s ease;
@@ -764,8 +764,8 @@ onMounted(async () => {
 }
 
 .personal-note-section {
-  margin-bottom: 12px;
-  padding: 12px;
+  margin-bottom: 6px;
+  padding: 6px;
   background: #fef9e7;
   border-radius: 6px;
 }
@@ -790,7 +790,7 @@ onMounted(async () => {
 .ai-section {
   background: #f0f9ff;
   border-radius: 6px;
-  padding: 12px;
+  padding: 6px;
 }
 
 .ai-analysis,
@@ -827,7 +827,7 @@ onMounted(async () => {
 .round-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 
 .round-item {
@@ -841,7 +841,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 10px 7px;
   cursor: pointer;
   background: var(--el-fill-color-light);
   transition: background 0.2s ease;
@@ -880,6 +880,6 @@ onMounted(async () => {
 }
 
 .round-body {
-  padding: 12px;
+  padding: 6px;
 }
 </style>

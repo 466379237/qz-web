@@ -168,8 +168,8 @@ function signalText(signal) {
 
 <style scoped>
 .stock-score-panel {
-  margin-top: 12px;
-  padding: 10px 12px;
+  margin-top: 6px;
+  padding: 10px 6px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 6px;
   background: var(--el-fill-color-blank);

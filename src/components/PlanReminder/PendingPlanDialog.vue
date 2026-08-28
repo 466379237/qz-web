@@ -141,7 +141,7 @@ function goCalendar() {
 
 <style scoped>
 .pending-plan-dialog__tip {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   font-size: 13px;
   color: var(--text-secondary, #909399);
 }

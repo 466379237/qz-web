@@ -155,7 +155,7 @@ defineExpose({ refresh })
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 14px;
+  padding: 4px 7px;
   font-size: 12px;
   color: var(--text-secondary, #909399);
   border-bottom: 1px solid var(--border, #ebeef5);
@@ -191,7 +191,7 @@ defineExpose({ refresh })
 }
 
 .floating-toc__item {
-  padding: 6px 14px;
+  padding: 6px 7px;
   font-size: 13px;
   color: var(--text-regular, #606266);
   cursor: pointer;

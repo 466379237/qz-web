@@ -180,12 +180,12 @@ async function handleSaveRiskConfig() {
 .risk-config {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 .risk-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
 .risk-label {
   width: 70px;

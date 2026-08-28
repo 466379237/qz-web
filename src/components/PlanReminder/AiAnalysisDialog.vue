@@ -101,7 +101,7 @@ function goHotspots() {
 
 <style scoped>
 .ai-analysis-dialog__tip {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   font-size: 13px;
   color: var(--text-secondary, #909399);
 }
@@ -115,7 +115,7 @@ function goHotspots() {
 }
 
 .ai-analysis-dialog__item {
-  padding: 10px 12px;
+  padding: 10px 6px;
   border-radius: 6px;
   background: var(--bg-main, #f5f7fa);
 }

@@ -12,7 +12,7 @@
     @confirm="handleConfirm"
   >
     <template #form>
-      <div style="margin-bottom: 12px;">
+      <div style="margin-bottom: 6px;">
         <span style="font-size: 14px; font-weight: 500;">
           {{ row?.stockName }} ({{ row?.stockCode }})
         </span>

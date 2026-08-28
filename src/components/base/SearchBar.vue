@@ -4,7 +4,7 @@
  * 支持右侧操作区插槽 #extra（如新增按钮）
 -->
 <template>
-  <el-card shadow="never" style="margin-bottom: 16px;">
+  <el-card shadow="never" style="margin-bottom: 8px;">
     <el-form :model="model" inline size="small" @submit.prevent="$emit('search')">
       <!-- 筛选字段 -->
       <el-form-item

@@ -194,7 +194,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 <style scoped>
 /* ===== 自定义折叠卡片（与 PersonalReview 视觉一致） ===== */
 .collapse-card {
-  margin-top: 16px;
+  margin-top: 8px;
   border: 1px solid var(--border, #ebeef5);
   border-radius: 6px;
   overflow: hidden;
@@ -208,7 +208,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: 10px 8px;
   background: #f5f7fa;
   cursor: pointer;
   user-select: none;
@@ -223,7 +223,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 .collapse-card__title-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
 
 /* 渠道商参考信息标签组（调入/止损/仓位） */
@@ -243,7 +243,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 }
 
 .collapse-card__body {
-  padding: 16px;
+  padding: 8px;
 }
 
 /* ===== 图表容器 ===== */
@@ -257,9 +257,9 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 12px;
-  padding-bottom: 12px;
+  gap: 8px 8px;
+  margin-bottom: 6px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border, #ebeef5);
 }
 

@@ -115,7 +115,7 @@ export function getWatchlistPurchaseCheck(reviewId: number | string) {
   return get(url, params)
 }
 
-/** 对关注股候选串行跑 AI 购入建议（可能较久） */
+/** 启动关注股 AI 购入建议（异步启动器，立即返回 AI_RUNNING；进度通过 getWatchlistPurchaseCheck 轮询） */
 export function runWatchlistPurchaseCheckAi(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/watchlist-purchase-check/run-ai')
   const config: AxiosRequestConfig = { timeout: 900000 }
@@ -146,7 +146,7 @@ export function getChannelHoldingCheck(reviewId: number | string, refresh = fals
   return get(url, { ...params, ...(refresh ? { refresh: 1 } : {}) })
 }
 
-/** 对渠道商股票串行跑 AI 持仓建议（可能较久） */
+/** 启动渠道商股票 AI 持仓建议（异步启动器，立即返回 AI_RUNNING；进度通过 getChannelHoldingCheck 轮询） */
 export function runChannelHoldingCheckAi(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check/run-ai')
   const config: AxiosRequestConfig = { timeout: 900000 }

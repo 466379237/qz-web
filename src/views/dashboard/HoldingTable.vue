@@ -5,7 +5,7 @@
 <template>
   <div>
     <!-- 第一行：搜索/筛选 -->
-    <div style="padding: 12px 0 8px; display: flex; gap: 8px;">
+    <div style="padding: 6px 0 8px; display: flex; gap: 8px;">
       <el-input
         v-model="searchKeyword"
         placeholder="搜索股票代码或名称"
@@ -63,8 +63,8 @@
     </div>
 
     <!-- 第二行：总盈亏汇总 + 上传按钮 -->
-    <div style="padding: 0 0 12px; display: flex; justify-content: space-between; align-items: center;">
-      <div style="display: flex; align-items: center; gap: 16px;">
+    <div style="padding: 0 0 6px; display: flex; justify-content: space-between; align-items: center;">
+      <div style="display: flex; align-items: center; gap: 8px;">
         <span style="font-size: 14px; color: var(--text-secondary);">总盈亏</span>
         <span :class="totalPnl >= 0 ? 'up' : 'down'" style="font-size: 18px; font-weight: 600;">
           {{ totalPnl >= 0 ? '+' : '' }}{{ formatMoney(totalPnl) }}
@@ -194,7 +194,7 @@
 
     <!-- 编辑股票标签弹窗 -->
     <el-dialog v-model="stockTagsDialogVisible" title="编辑股票标签" width="400px" :close-on-click-modal="false" draggable>
-      <div style="margin-bottom: 12px; font-size: 14px;">
+      <div style="margin-bottom: 6px; font-size: 14px;">
         <strong>{{ editingStockTagsRow?.stockName }}</strong>（{{ editingStockTagsRow?.stockCode }}）
       </div>
       <el-select
@@ -222,8 +222,8 @@
 
     <!-- 上传快照弹窗 -->
     <el-dialog v-model="uploadDialogVisible" title="上传快照" width="600px" :close-on-click-modal="false" draggable resizable>
-      <el-alert type="info" title="请将 data.md 的持仓数据粘贴到下方文本域中，点击提交即可上传" :closable="false" style="margin-bottom: 12px;" />
-      <div style="margin-bottom: 12px;">
+      <el-alert type="info" title="请将 data.md 的持仓数据粘贴到下方文本域中，点击提交即可上传" :closable="false" style="margin-bottom: 6px;" />
+      <div style="margin-bottom: 6px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">快照日期：</span>
         <el-date-picker
           v-model="snapshotDate"
@@ -233,7 +233,7 @@
           style="width: 200px;"
         />
       </div>
-      <div style="margin-bottom: 12px;">
+      <div style="margin-bottom: 6px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">标题：</span>
         <el-input
           v-model="uploadTitle"
@@ -256,8 +256,8 @@
 
     <!-- 上传AI建议弹窗 -->
     <el-dialog v-model="aiDialogVisible" title="上传AI建议" width="600px" :close-on-click-modal="false" draggable resizable>
-      <el-alert type="info" title="格式：股票代码 | 股票名称 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 12px;" />
-      <div style="margin-bottom: 12px;">
+      <el-alert type="info" title="格式：股票代码 | 股票名称 | 建议 | 理由 | 评分，每行一条" :closable="false" style="margin-bottom: 6px;" />
+      <div style="margin-bottom: 6px;">
         <span style="display: inline-block; width: 80px; font-size: 14px;">评估日期：</span>
         <el-date-picker
           v-model="aiDate"

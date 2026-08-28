@@ -18,7 +18,7 @@
         type="warning"
         :closable="false"
         show-icon
-        style="margin-top: 12px;"
+        style="margin-top: 6px;"
         title="仅同步股池元数据（行业、来源、标签、策略、警戒线、渠道商信息、备注等），不会覆盖目标账户的持仓数量、成本价、市值、盈亏等动态字段。"
       />
     </el-card>
@@ -127,7 +127,7 @@
           {{ syncing ? '同步执行中…' : '执行同步' }}
         </el-button>
         <el-button @click="handleReset">重置表单</el-button>
-        <span v-if="estimatedSourceCount > 500" style="margin-left: 12px;">
+        <span v-if="estimatedSourceCount > 500" style="margin-left: 6px;">
           <el-tag type="warning" effect="light" size="small">
             源数据较多（预估 {{ estimatedSourceCount }} 条），建议分批同步
           </el-tag>
@@ -503,11 +503,11 @@ function handleRetryLast() {
 .stock-pool-sync-page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 4px 8px 16px;
+  gap: 7px;
+  padding: 4px 8px 8px;
 }
 
-.header-card :deep(.el-card__body) { padding: 16px 20px 18px; }
+.header-card :deep(.el-card__body) { padding: 8px 10px 9px; }
 
 .header-row { display: flex; align-items: center; justify-content: space-between; }
 .header-title { display: flex; align-items: center; gap: 10px; }
@@ -525,9 +525,9 @@ function handleRetryLast() {
   margin: 0;
 }
 
-.form-card :deep(.el-card__body) { padding: 18px 20px 16px; }
+.form-card :deep(.el-card__body) { padding: 9px 10px 8px; }
 .form-card :deep(.el-card__header) {
-  padding: 12px 20px;
+  padding: 6px 10px;
   font-weight: 600;
   border-bottom: 1px solid var(--border-light);
 }
@@ -546,9 +546,9 @@ function handleRetryLast() {
   row-gap: 8px;
 }
 
-.result-card :deep(.el-card__body) { padding: 16px 20px 20px; }
+.result-card :deep(.el-card__body) { padding: 8px 10px 10px; }
 .result-card :deep(.el-card__header) {
-  padding: 12px 20px;
+  padding: 6px 10px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -562,7 +562,7 @@ function handleRetryLast() {
 }
 .stat-card {
   border-radius: 8px;
-  padding: 12px 14px;
+  padding: 6px 7px;
   background: var(--bg-soft);
   border: 1px solid var(--border-light);
   min-height: 72px;

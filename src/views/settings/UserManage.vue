@@ -70,7 +70,7 @@
 
       <!-- 重置密码 -->
       <el-dialog v-model="resetDialogVisible" title="重置密码" width="420px" destroy-on-close @closed="resetPasswordForm">
-        <p style="margin: 0 0 16px; color: var(--text-secondary); font-size: 13px;">
+        <p style="margin: 0 0 8px; color: var(--text-secondary); font-size: 13px;">
           为用户 <strong>{{ resetTarget?.username }}</strong> 设置新密码
         </p>
         <el-form ref="resetFormRef" :model="resetForm" :rules="resetRules" label-width="90px">

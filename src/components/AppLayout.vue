@@ -69,12 +69,12 @@
 
     <el-container style="flex: 1; overflow: hidden;" direction="vertical">
       <!-- 顶部栏 -->
-      <el-header style="background: var(--header); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; height: 56px; flex-shrink: 0;">
+      <el-header style="background: var(--header); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; height: 56px; flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 12px;">
           <el-icon @click="isCollapse = !isCollapse" style="cursor: pointer; font-size: 18px;"><Fold /></el-icon>
           <h2 style="font-size: 18px; font-weight: 500;">{{ pageTitle }}</h2>
         </div>
-        <div style="display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--text-secondary);">
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary);">
           <span style="font-size: 12px;">最后更新: {{ lastUpdateTime }}</span>
           <span v-if="authStore.user">{{ authStore.user.username }}</span>
           <el-dropdown>
@@ -95,7 +95,7 @@
       <TagsView />
 
       <!-- 内容区：独立滚动（顶栏 56px + 页签 36px） -->
-      <el-main style="background: var(--bg-main); padding: 18px 8px; overflow-y: auto; height: calc(100vh - 92px);">
+      <el-main style="background: var(--bg-main); padding: 9px 4px; overflow-y: auto; height: calc(100vh - 92px);">
         <router-view v-slot="{ Component }">
           <keep-alive :include="tabsStore.cachedNames">
             <component :is="Component" v-if="Component" :key="viewKey" />
@@ -290,7 +290,7 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 18px 16px;
+  padding: 9px 8px;
   border-bottom: 1px solid var(--sidebar-divider);
   cursor: pointer;
 }

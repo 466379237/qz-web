@@ -1,0 +1,320 @@
+<template>
+  <!-- AI 复盘总览（上传后后端先执行 AI 复盘的结果展示） -->
+  <div class="collapse-card ai-review-card" data-toc-key="aiReview">
+    <div class="collapse-card__header" @click="toggleSection('aiReview')">
+      <span class="collapse-card__title">
+        <el-icon class="ai-review-title-icon"><DataAnalysis /></el-icon>
+        AI 复盘总览
+      </span>
+      <div class="collapse-card__actions" @click.stop>
+        <el-tag v-if="isAiRunning" size="small" type="warning">AI 分析中</el-tag>
+        <el-tag v-else-if="aiFullyDone" size="small" type="success">AI分析已完成</el-tag>
+        <el-tag v-else-if="canPersonalReview" size="small" type="warning">总览已完成</el-tag>
+        <el-tag v-else size="small" type="danger">待生成总览</el-tag>
+        <el-button
+          v-if="needAiRetry"
+          type="primary"
+          size="small"
+          :loading="aiRetryLoading"
+          @click="retryAiAnalysis"
+        >
+          {{ canPersonalReview ? '继续生成 AI 分析' : '重新生成 AI 分析' }}
+        </el-button>
+        <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.aiReview }" @click="toggleSection('aiReview')">
+          <ArrowDown />
+        </el-icon>
+      </div>
+    </div>
+    <el-collapse-transition>
+      <div v-show="sectionCollapseMap.aiReview" class="collapse-card__body">
+        <div v-if="aiProgressText" class="ai-progress-tip">
+          <el-alert :title="aiProgressText" :type="isAiRunning ? 'warning' : 'info'" :closable="false" show-icon />
+        </div>
+        <!-- AI 运行中：展示实时进度条（每 3 秒轮询后端 progress） -->
+        <div v-if="isAiRunning" class="ai-progress-bar">
+          <el-progress :percentage="aiProgressPercent" :stroke-width="6" :show-text="false" />
+          <span class="ai-progress-num">{{ aiProgressPercent }}%</span>
+        </div>
+        <!-- 无总览：提供重试（对接 POST /reviews/:id/complete） -->
+        <div v-if="!canPersonalReview" class="ai-review-empty">
+          <el-empty description="请先完成 AI 总览复盘，完成后即可开始个人复盘" :image-size="60">
+            <el-button type="primary" :loading="aiRetryLoading" @click="retryAiAnalysis">
+              重新生成 AI 分析
+            </el-button>
+          </el-empty>
+        </div>
+        <template v-else>
+          <!-- summary 概览 -->
+          <div v-if="aiReviewResult.summary" class="ai-summary-grid">
+            <div class="ai-summary-item">
+              <span class="ai-summary-label">复盘日期</span>
+              <span class="ai-summary-value">{{ aiReviewResult.summary.date || '-' }}</span>
+            </div>
+            <div class="ai-summary-item">
+              <span class="ai-summary-label">持仓股票</span>
+              <span class="ai-summary-value">{{ aiReviewResult.summary.totalStocks ?? '-' }} 只</span>
+            </div>
+            <div class="ai-summary-item">
+              <span class="ai-summary-label">总市值</span>
+              <span class="ai-summary-value">{{ formatMoney(aiReviewResult.summary.totalMarketValue) }}</span>
+            </div>
+            <div class="ai-summary-item">
+              <span class="ai-summary-label">总盈亏率</span>
+              <span class="ai-summary-value" :class="pnlClass(aiReviewResult.summary.totalPnlRatio)">
+                {{ formatPnl(aiReviewResult.summary.totalPnlRatio) }}
+              </span>
+            </div>
+            <div v-if="aiReviewResult.summary.riskStats" class="ai-summary-item">
+              <span class="ai-summary-label">风险统计</span>
+              <span class="ai-summary-value ai-risk-stats">
+                <el-tag size="small" type="danger">{{ aiReviewResult.summary.riskStats.danger ?? 0 }} 危险</el-tag>
+                <el-tag size="small" type="warning">{{ aiReviewResult.summary.riskStats.warning ?? 0 }} 注意</el-tag>
+                <el-tag size="small" type="success">{{ aiReviewResult.summary.riskStats.safe ?? 0 }} 安全</el-tag>
+              </span>
+            </div>
+          </div>
+
+          <!-- 整体分析 -->
+          <div v-if="aiReviewResult.overallAnalysis" class="ai-overall">
+            <div class="section-label"><el-icon><DataAnalysis /></el-icon> 整体分析</div>
+            <div class="ai-overall-text">{{ aiReviewResult.overallAnalysis }}</div>
+          </div>
+
+          <!-- 操作建议列表 -->
+          <div v-if="aiReviewResult.suggestions?.length" class="ai-suggestions">
+            <div class="section-label"><el-icon><ChatDotRound /></el-icon> 操作建议</div>
+            <ol class="ai-suggestions-list">
+              <li v-for="(item, index) in aiReviewResult.suggestions" :key="index">{{ item }}</li>
+            </ol>
+          </div>
+
+          <!-- 关联事件：本次复盘涉及的关联事件最新进展（按股票分组） -->
+          <div v-if="reviewRelatedEvents.length" class="ai-events">
+            <div class="section-label"><el-icon><Bell /></el-icon> 关联事件</div>
+            <div
+              v-for="group in reviewRelatedEvents"
+              :key="group.stockCode"
+              class="ai-events__group"
+            >
+              <div class="ai-events__stock">{{ group.stockName }}（{{ group.stockCode }}）</div>
+              <div
+                v-for="evt in group.events"
+                :key="evt.id"
+                class="ai-events__item"
+              >
+                <span class="ai-events__title">{{ evt.title }}</span>
+                <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
+                <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
+                <el-tag size="small" :type="evtAiEvalTagType(evt.aiEvalStatus)" effect="plain">
+                  {{ evtAiEvalLabel(evt.aiEvalStatus) }}
+                </el-tag>
+                <el-tooltip
+                  v-if="evt.aiSuggest"
+                  :content="evt.aiSuggest"
+                  placement="top"
+                  :show-after="400"
+                >
+                  <span class="ai-events__suggest">{{ evt.aiSuggest }}</span>
+                </el-tooltip>
+                <span v-if="evt.evaluatedAt" class="ai-events__time">评估 {{ formatDateOnly(evt.evaluatedAt) }}</span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </el-collapse-transition>
+  </div>
+</template>
+
+<script setup>
+defineOptions({ name: 'AiReviewOverview' })
+
+import { DataAnalysis, ChatDotRound, Bell, ArrowDown } from '@element-plus/icons-vue'
+import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
+import { formatMoney, formatPnl, pnlClass, formatDateOnly } from '../reviewFormatters'
+import {
+  levelLabel as evtLevelLabel,
+  levelTagType as evtLevelTagType,
+  statusLabel as evtStatusLabel,
+  statusTagType as evtStatusTagType,
+  aiEvalLabel as evtAiEvalLabel,
+  aiEvalTagType as evtAiEvalTagType,
+} from '@/utils/investmentEvent'
+
+/** 个人复盘共享上下文（provide/inject，避免逐层透传 props） */
+const {
+  aiRetryLoading, sectionCollapseMap,
+  aiReviewResult, canPersonalReview, aiProgressText, aiFullyDone, needAiRetry,
+  isAiRunning, aiProgressPercent, reviewRelatedEvents,
+  retryAiAnalysis, toggleSection,
+} = usePersonalReviewContext()
+</script>
+
+<style scoped>
+@import './collapseCard.css';
+
+/* ===== AI 复盘总览卡片 ===== */
+.ai-review-card {
+  margin-bottom: 8px;
+}
+
+.ai-review-title-icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+  color: var(--el-color-primary);
+}
+
+.ai-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ai-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--bg-light, #f5f7fa);
+  border-radius: 6px;
+}
+
+.ai-summary-label {
+  font-size: 12px;
+  color: var(--text-secondary, #909399);
+}
+
+.ai-summary-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 盈亏颜色：红盈绿亏（A股惯例） */
+.ai-pnl-profit { color: #f56c6c; }
+.ai-pnl-loss { color: #67c23a; }
+
+.ai-risk-stats {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.ai-overall {
+  margin-bottom: 6px;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  margin-bottom: 6px;
+}
+
+.ai-overall-text {
+  padding: 10px 6px;
+  font-size: 13px;
+  color: var(--text-regular, #606266);
+  line-height: 1.6;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+}
+
+.ai-suggestions-list {
+  margin: 0;
+  padding-left: 9px;
+  font-size: 13px;
+  color: var(--text-regular, #606266);
+  line-height: 1.8;
+}
+
+.ai-review-empty {
+  padding: 8px 0;
+}
+
+.ai-progress-tip {
+  margin-bottom: 6px;
+}
+
+/* AI 运行中的实时进度条（进度条 + 百分比数字并排展示） */
+.ai-progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ai-progress-bar :deep(.el-progress) {
+  flex: 1;
+}
+
+.ai-progress-num {
+  flex-shrink: 0;
+  min-width: 36px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  text-align: right;
+}
+
+/* ===== AI 复盘总览：关联事件区块 ===== */
+.ai-events {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border, #e5e7eb);
+}
+
+.ai-events__group {
+  margin-bottom: 8px;
+}
+
+.ai-events__stock {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  margin-bottom: 4px;
+}
+
+.ai-events__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+}
+
+.ai-events__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-events__suggest {
+  font-size: 12px;
+  color: var(--text-regular, #606266);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.ai-events__time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary, #909399);
+  white-space: nowrap;
+}
+</style>

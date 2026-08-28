@@ -145,7 +145,7 @@ function pnlClass(val: number | null | undefined) {
 .round-header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }

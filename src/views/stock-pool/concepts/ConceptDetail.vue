@@ -3,7 +3,7 @@
 -->
 <template>
   <div class="concept-detail" v-loading="loading">
-    <BaseCard v-if="board" :title="board.name" body-padding="16px 20px">
+    <BaseCard v-if="board" :title="board.name" body-padding="8px 10px">
       <template #header>
         <el-button size="small" @click="goBack">返回列表</el-button>
         <el-button type="primary" size="small" @click="handleAddStock" style="margin-left: 8px;">+ 添加成分股</el-button>
@@ -234,11 +234,11 @@ onMounted(async () => {
 }
 
 .meta {
-  margin-bottom: 20px;
+  margin-bottom: 10px;
 }
 
 .stocks-section__title {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   font-size: 15px;
   font-weight: 600;
 }

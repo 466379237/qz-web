@@ -510,8 +510,8 @@ function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger
 
 <style scoped>
 .ai-assess-panel {
-  margin: 12px 0;
-  padding: 12px 14px;
+  margin: 6px 0;
+  padding: 6px 7px;
   background: var(--el-fill-color-lighter);
   border-radius: 8px;
   border: 1px solid var(--el-border-color-lighter);
@@ -523,7 +523,7 @@ function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger
   gap: 6px;
   font-size: 14px;
   font-weight: 600;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 /* 股东户数标签内的「截至日期」小字 */
@@ -533,7 +533,7 @@ function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger
 }
 
 .ai-assess-panel__desc {
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .ai-assess-panel__roles {
@@ -578,13 +578,13 @@ function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger
 }
 
 .ai-assess-panel__raw {
-  margin-top: 12px;
+  margin-top: 6px;
   border: none;
 }
 
 .ai-assess-panel__pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px 6px;
   max-height: 280px;
   overflow: auto;
   background: var(--el-fill-color-light);

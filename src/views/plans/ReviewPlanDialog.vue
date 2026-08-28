@@ -22,7 +22,7 @@
         label-width="100px"
       >
         <!-- 计划信息展示（精简：计划事件 + 日期 + 股票） -->
-        <el-descriptions :column="1" border size="small" style="margin-bottom: 20px;">
+        <el-descriptions :column="1" border size="small" style="margin-bottom: 10px;">
           <el-descriptions-item label="计划事件">
             {{ plan.content || plan.note || '（无内容）' }}
           </el-descriptions-item>
@@ -61,7 +61,7 @@
             style="width: 140px;"
           />
           <span style="margin-left: 8px; color: var(--text-secondary); font-size: 12px;">%</span>
-          <span style="margin-left: 12px; color: var(--text-secondary); font-size: 12px;">（0-100，表示计划执行程度）</span>
+          <span style="margin-left: 6px; color: var(--text-secondary); font-size: 12px;">（0-100，表示计划执行程度）</span>
         </el-form-item>
 
         <el-form-item label="复盘备注" prop="reviewNote">

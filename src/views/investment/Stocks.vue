@@ -340,17 +340,17 @@ onMounted(() => {
 }
 
 .view-meta {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .view-raw {
-  margin-top: 12px;
+  margin-top: 6px;
   border: none;
 }
 
 .view-raw__pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px 6px;
   max-height: 320px;
   overflow: auto;
   background: var(--el-fill-color-light);

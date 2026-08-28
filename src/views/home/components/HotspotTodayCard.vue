@@ -3,7 +3,7 @@
  * 今日涨幅前10板块柱状图 + top 板块名称（服务端快照优先，回退静态数据）
 -->
 <template>
-  <BaseCard title="热点风向 · 今天" body-padding="16px">
+  <BaseCard title="热点风向 · 今天" body-padding="8px">
     <template #header>
       <el-button link type="primary" class="action-link" @click="goHotspots">查看全部</el-button>
     </template>

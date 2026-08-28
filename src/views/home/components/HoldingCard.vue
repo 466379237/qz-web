@@ -3,7 +3,7 @@
  * 持有汇总（只数/总市值/总盈亏）+ 明细列表，点击行跳转持仓详情
 -->
 <template>
-  <BaseCard title="持有中" body-padding="16px">
+  <BaseCard title="持有中" body-padding="8px">
     <template #header>
       <el-button link type="primary" class="action-link" @click="goDashboard">查看全部</el-button>
     </template>
@@ -24,30 +24,45 @@
       </div>
     </div>
 
-    <el-table v-if="holdings.list.length" :data="holdings.list" size="small" stripe @row-click="goDetail">
-      <el-table-column label="名称" min-width="120">
-        <template #default="{ row }">
-          <span class="cell-stock">{{ row.stockName }}</span>
-          <span class="cell-code">{{ row.stockCode }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="类型" width="56" align="center">
-        <template #default="{ row }">{{ securityTypeLabel(row.securityType) }}</template>
-      </el-table-column>
-      <el-table-column label="最新价" width="88" align="right">
-        <template #default="{ row }">{{ formatNumber(row.latestPrice) }}</template>
-      </el-table-column>
-      <el-table-column label="盈亏额" width="100" align="right">
-        <template #default="{ row }">
-          <span :class="pnlClassOf(row.unrealizedPnl)">{{ formatMoney(row.unrealizedPnl) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="盈亏率" width="88" align="right">
-        <template #default="{ row }">
-          <span :class="pnlClassOf(row.pnlRatio)">{{ formatPercent(row.pnlRatio) }}</span>
-        </template>
-      </el-table-column>
-    </el-table>
+    <!-- 盈利/亏损 分组展示：盈亏为 0 归入盈利组，空组隐藏 -->
+    <template v-if="holdings.list.length">
+      <div v-if="profitListRef.length" class="holding-group">
+        <div class="holding-group__title pnl-up">盈利 {{ profitListRef.length }} 只</div>
+        <el-table :data="profitListRef" size="small" stripe @row-click="goDetail">
+          <el-table-column label="名称" min-width="120">
+            <template #default="{ row }">
+              <span class="cell-stock">{{ row.stockName }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="最新价" width="88" align="right">
+            <template #default="{ row }">{{ formatNumber(row.latestPrice) }}</template>
+          </el-table-column>
+          <el-table-column label="盈亏额" width="100" align="right">
+            <template #default="{ row }">
+              <span :class="pnlClassOf(row.unrealizedPnl)">{{ formatMoney(row.unrealizedPnl) }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <div v-if="lossListRef.length" class="holding-group">
+        <div class="holding-group__title pnl-down">亏损 {{ lossListRef.length }} 只</div>
+        <el-table :data="lossListRef" size="small" stripe @row-click="goDetail">
+          <el-table-column label="名称" min-width="120">
+            <template #default="{ row }">
+              <span class="cell-stock">{{ row.stockName }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="最新价" width="88" align="right">
+            <template #default="{ row }">{{ formatNumber(row.latestPrice) }}</template>
+          </el-table-column>
+          <el-table-column label="盈亏额" width="100" align="right">
+            <template #default="{ row }">
+              <span :class="pnlClassOf(row.unrealizedPnl)">{{ formatMoney(row.unrealizedPnl) }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </template>
     <el-empty v-else description="暂无持仓" :image-size="60" />
   </BaseCard>
 </template>
@@ -75,15 +90,16 @@ const pnlClass = computed(() => {
   return ''
 })
 
+/** 盈利持仓列表（盈亏为 0 归入盈利组） */
+const profitListRef = computed(() => props.holdings.list.filter((it) => it.unrealizedPnl >= 0))
+
+/** 亏损持仓列表 */
+const lossListRef = computed(() => props.holdings.list.filter((it) => it.unrealizedPnl < 0))
+
 function pnlClassOf(value: number): string {
   if (value > 0) return 'pnl-up'
   if (value < 0) return 'pnl-down'
   return ''
-}
-
-/** 证券类型中文名 */
-function securityTypeLabel(type: string): string {
-  return { STOCK: '股票', ETF: 'ETF', CB: '转债' }[type] || type
 }
 
 /** 跳转持仓详情 */
@@ -100,9 +116,9 @@ function goDashboard() {
 <style scoped>
 .holding-summary {
   display: flex;
-  gap: 28px;
-  padding-bottom: 12px;
-  margin-bottom: 12px;
+  gap: 14px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
   border-bottom: 1px solid var(--border-light);
 }
 
@@ -126,14 +142,23 @@ function goDashboard() {
   font-size: 12px;
 }
 
-.cell-stock {
-  font-weight: 500;
+.holding-group {
+  margin-bottom: 8px;
 }
 
-.cell-code {
-  margin-left: 6px;
+/* 盈亏分组小节之间留出间隔，最后一组不留 */
+.holding-group:last-child {
+  margin-bottom: 0;
+}
+
+.holding-group__title {
+  margin-bottom: 6px;
   font-size: 12px;
-  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cell-stock {
+  font-weight: 500;
 }
 
 .pnl-up {

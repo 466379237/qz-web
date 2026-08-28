@@ -286,7 +286,7 @@ function handleViewReview(plan: WeeklyPlan) {
 <style scoped>
 /* 弹窗内容区：压缩上下内边距，使搜索栏与表格更紧凑 */
 :deep(.el-dialog__body) {
-  padding: 12px 16px 16px;
+  padding: 6px 8px 8px;
 }
 
 /* 弹窗内搜索栏：去除卡片边框和内边距，与 DictPickerDialog 风格一致 */

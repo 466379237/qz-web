@@ -3,7 +3,7 @@
  * 环形图展示自选（SELF_SELECT）与渠道商（非自选）持仓只数占比
 -->
 <template>
-  <BaseCard title="自选·渠道商占比" body-padding="16px">
+  <BaseCard title="自选·渠道商占比" body-padding="8px">
     <div v-if="hasData" class="ratio-wrap">
       <v-chart class="ratio-chart" :option="chartOption" :autoresize="true" />
       <div class="ratio-legend">
@@ -107,7 +107,7 @@ const chartOption = computed<EChartsOption>(() => {
 
 .ratio-legend {
   display: flex;
-  gap: 20px;
+  gap: 10px;
   margin-top: 8px;
   font-size: 13px;
 }

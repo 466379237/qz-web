@@ -33,7 +33,7 @@
         <span class="plan-item__priority" :class="priorityClass(plan.priority)">{{ priorityLabel(plan.priority) }}</span>
       </div>
     </div>
-    <el-empty v-else description="本周暂无待办计划" :image-size="60" />
+    <el-empty v-else description="未来7天暂无待办计划" :image-size="60" />
   </BaseCard>
 </template>
 
@@ -92,7 +92,7 @@ function goCalendar() {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 20px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--border-light);
 }
 

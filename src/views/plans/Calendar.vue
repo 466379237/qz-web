@@ -5,7 +5,7 @@
 -->
 <template>
   <div>
-    <BaseCard body-padding="16px 20px" class="calendar-toolbar">
+    <BaseCard body-padding="8px 10px" class="calendar-toolbar">
       <div class="calendar-toolbar__inner">
         <div class="calendar-toolbar__left">
           <div class="calendar-toolbar__nav">
@@ -596,7 +596,7 @@ function goToday() {
 <style scoped>
 /* ========== 顶部工具栏 ========== */
 .calendar-toolbar {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 .calendar-toolbar__inner {
   display: flex;
@@ -606,7 +606,7 @@ function goToday() {
 .calendar-toolbar__left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
 .calendar-toolbar__nav {
   display: flex;
@@ -649,8 +649,8 @@ function goToday() {
 .calendar-stats {
   display: flex;
   align-items: center;
-  gap: 20px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 6px;
   font-size: 12px;
   color: var(--text-secondary);
   flex-wrap: wrap;
@@ -702,10 +702,10 @@ function goToday() {
 /* ========== 交割日预警 ========== */
 .delivery-warn {
   border-left: 3px solid var(--warning);
-  padding: 10px 14px;
+  padding: 10px 7px;
   background: var(--warning-light);
   border-radius: var(--radius);
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   font-size: 12px;
 }
 .delivery-warn__row {
@@ -743,7 +743,7 @@ function goToday() {
   font-size: 13px;
 }
 .review-note {
-  margin-top: 12px;
+  margin-top: 6px;
   padding: 10px;
   background: var(--warning-light);
   border-radius: 4px;

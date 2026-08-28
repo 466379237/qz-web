@@ -91,6 +91,7 @@
                 :precision="field.precision"
                 :step="field.step"
                 :disabled="field.disabled"
+                @blur="field.onBlur"
                 :style="field.width ? { width: field.width } : { width: '100%' }"
               />
               <!-- textarea -->

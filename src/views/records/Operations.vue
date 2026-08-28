@@ -381,7 +381,7 @@ onMounted(() => {
 
 <style scoped>
 .import-hint {
-  margin: 0 0 16px;
+  margin: 0 0 8px;
   font-size: 13px;
   line-height: 1.6;
   color: var(--text-secondary);

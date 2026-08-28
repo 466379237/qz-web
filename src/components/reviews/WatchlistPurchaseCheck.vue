@@ -177,14 +177,14 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
 
 <style scoped>
 .watchlist-purchase-check {
-  margin: 16px 0;
-  padding: 16px 18px;
+  margin: 8px 0;
+  padding: 8px 9px;
   background: var(--el-fill-color-blank, #fff);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
 }
 .wpc-header {
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .wpc-title-row {
   display: flex;
@@ -204,15 +204,15 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
 .wpc-toolbar {
   display: flex;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 7px;
 }
 .wpc-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 .wpc-item {
-  padding: 12px 14px;
+  padding: 6px 7px;
   border: 1px solid var(--el-border-color-extra-light);
   border-radius: 6px;
   background: var(--el-fill-color-lighter);
@@ -272,7 +272,7 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
 }
 /* 今日清零提醒横幅样式 */
 .wpc-reminders {
-  margin: 12px 0 4px;
+  margin: 6px 0 4px;
 }
 .wpc-reminders-list {
   margin-top: 6px;

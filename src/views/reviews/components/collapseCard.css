@@ -1,0 +1,53 @@
+/* 个人复盘页 - 折叠卡片共享结构样式（拆分计划步骤 6）
+   被 views/reviews/components/*.vue 的 <style scoped> @import 引入，
+   随各组件作用域编译，避免 scoped 样式无法穿透子组件的问题。 */
+
+.collapse-card {
+  margin-bottom: 8px;
+  border: 1px solid var(--border, #ebeef5);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.collapse-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 8px;
+  background: #f5f7fa;
+  cursor: pointer;
+  user-select: none;
+}
+
+.collapse-card__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.collapse-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collapse-card__arrow {
+  transition: transform 0.25s;
+  font-size: 14px;
+}
+
+.collapse-card__arrow.is-expanded {
+  transform: rotate(180deg);
+}
+
+.collapse-card__body {
+  padding: 8px;
+}
+
+/* 悬浮目录跳转的模块锚点，滚动落点与容器顶部保持 16px 留白 */
+[data-toc-key] {
+  scroll-margin-top: 16px;
+}
+
+/* 盈亏颜色：红涨绿跌（A股惯例） */
+.profit { color: var(--el-color-danger, #f56c6c); }
+.loss   { color: var(--el-color-success, #67c23a); }

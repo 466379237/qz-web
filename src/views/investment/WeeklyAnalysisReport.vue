@@ -285,7 +285,7 @@ const riskItems = computed(() => {
 }
 
 .weekly-report__section + .weekly-report__section {
-  margin-top: 20px;
+  margin-top: 10px;
 }
 
 .weekly-report__title {
@@ -394,7 +394,7 @@ const riskItems = computed(() => {
 .debate-col__list,
 .strategy-block__list {
   margin: 0;
-  padding-left: 20px;
+  padding-left: 10px;
 }
 
 .debate-col__list li + li,
@@ -480,7 +480,7 @@ const riskItems = computed(() => {
 
 /* 免责声明 */
 .weekly-report__disclaimer {
-  margin: 20px 0 0;
+  margin: 10px 0 0;
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }

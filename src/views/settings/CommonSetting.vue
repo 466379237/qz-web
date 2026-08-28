@@ -618,7 +618,7 @@ onMounted(async () => {
 <style scoped>
 .common-setting {
   display: flex;
-  gap: 12px;
+  gap: 6px;
   align-items: flex-start;
   min-height: calc(100vh - 56px - 36px);
 }

@@ -3,7 +3,7 @@
 -->
 <template>
   <div class="hotspots-page">
-    <BaseCard title="热点风向" body-padding="16px 24px 24px">
+    <BaseCard title="热点风向" body-padding="8px 12px 12px">
       <div class="hotspots">
         <div class="hotspots__toolbar">
           <el-tabs v-model="activePeriod" class="hotspots__tabs">
@@ -40,7 +40,7 @@
     <BaseCard
       v-if="activePeriod === 'today'"
       title="今日盯盘 AI 分析"
-      body-padding="16px 24px 24px"
+      body-padding="8px 12px 12px"
       class="ai-monitor-card"
     >
       <div class="ai-monitor__toolbar">
@@ -88,7 +88,7 @@
     <BaseCard
       v-if="activePeriod === 'week'"
       title="周分析报告"
-      body-padding="16px 24px 24px"
+      body-padding="8px 12px 12px"
       class="weekly-analysis-card"
     >
       <div class="weekly-analysis__toolbar">
@@ -144,7 +144,7 @@
     <BaseCard
       v-if="activePeriod === 'month'"
       title="月度板块策略"
-      body-padding="16px 24px 24px"
+      body-padding="8px 12px 12px"
       class="month-sector-plan-card"
     >
       <div v-if="monthPlan" class="month-sector-plan">
@@ -181,7 +181,7 @@
       <el-empty v-else description="暂无月度板块策略数据" :image-size="60" />
     </BaseCard>
 
-    <BaseCard title="板块推荐" body-padding="16px 24px 24px" class="hotspots-recommend-card">
+    <BaseCard title="板块推荐" body-padding="8px 12px 12px" class="hotspots-recommend-card">
       <p class="hotspots__meta">
         基于当前页签涨幅前4板块 · 数据来自妙想 mx-xuangu / mx-data，拉取于 {{ recommendFetchedAt }}
       </p>
@@ -916,7 +916,7 @@ onMounted(() => {
 .hotspots-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .hotspots-recommend-card {
@@ -930,7 +930,7 @@ onMounted(() => {
 .month-sector-plan {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 7px;
 }
 
 .plan-section__label {
@@ -968,7 +968,7 @@ onMounted(() => {
 
 .plan-reminders__item {
   position: relative;
-  padding-left: 14px;
+  padding-left: 7px;
   font-size: 13px;
   line-height: 1.6;
   color: var(--el-text-color-regular);
@@ -990,7 +990,7 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
 }
 
 .hotspots__tabs {
@@ -1010,7 +1010,7 @@ onMounted(() => {
 }
 
 .hotspots__meta {
-  margin: 8px 0 12px;
+  margin: 8px 0 6px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }
@@ -1039,7 +1039,7 @@ onMounted(() => {
 }
 
 .recommend-block + .recommend-block {
-  margin-top: 12px;
+  margin-top: 6px;
 }
 
 .recommend-block__label {
@@ -1069,8 +1069,8 @@ onMounted(() => {
 .ai-result__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 20px;
-  margin-bottom: 12px;
+  gap: 6px 10px;
+  margin-bottom: 6px;
   font-size: 13px;
   color: var(--el-text-color-secondary);
 }
@@ -1083,7 +1083,7 @@ onMounted(() => {
   margin: 0;
   max-height: 480px;
   overflow: auto;
-  padding: 12px;
+  padding: 6px;
   font-size: 13px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -1101,7 +1101,7 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
 }
 
 .ai-monitor__desc {
@@ -1113,11 +1113,11 @@ onMounted(() => {
 .ai-monitor__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
+  gap: 6px;
 }
 
 .ai-monitor__item {
-  padding: 12px 14px;
+  padding: 6px 7px;
   background: var(--el-fill-color-light);
   border-radius: 6px;
   display: flex;
@@ -1156,7 +1156,7 @@ onMounted(() => {
 
 .ai-monitor__points li {
   position: relative;
-  padding-left: 14px;
+  padding-left: 7px;
   font-size: 13px;
   line-height: 1.6;
   color: var(--el-text-color-regular);
@@ -1220,7 +1220,7 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
 }
 
 .weekly-analysis__desc {
@@ -1236,15 +1236,15 @@ onMounted(() => {
 .weekly-analysis__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 20px;
+  gap: 6px 10px;
   margin-top: 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 
 .weekly-analysis__report {
-  margin-top: 12px;
-  padding: 16px;
+  margin-top: 6px;
+  padding: 8px;
   background: var(--el-fill-color-light);
   border-radius: 6px;
   font-size: 13px;
@@ -1258,7 +1258,7 @@ onMounted(() => {
   margin: 8px 0 0;
   max-height: 480px;
   overflow: auto;
-  padding: 12px;
+  padding: 6px;
   font-size: 13px;
   line-height: 1.55;
   white-space: pre-wrap;

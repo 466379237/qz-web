@@ -112,18 +112,18 @@ onMounted(loadData)
 
 <style scoped>
 .home-page {
-  padding: 0 16px;
+  padding: 0 8px;
 }
 
 .home-page__alert {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .home-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .home-toolbar__hint {
@@ -134,7 +134,7 @@ onMounted(loadData)
 .home-grid {
   display: grid;
   grid-template-columns: 5fr 9fr;
-  gap: 16px;
+  gap: 8px;
   align-items: start;
 }
 
@@ -142,7 +142,7 @@ onMounted(loadData)
 .home-grid__right {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
   min-width: 0;
 }
 

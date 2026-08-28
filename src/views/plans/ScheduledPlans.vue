@@ -17,7 +17,7 @@
         type="info"
         :closable="false"
         show-icon
-        style="margin-bottom: 12px;"
+        style="margin-bottom: 6px;"
         title="计划待办到期写入「计划日历」（不代表成交）；刷新热点风向会在指定交易日时刻执行完整 AI 查询并更新快照。"
       />
 

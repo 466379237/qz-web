@@ -241,14 +241,14 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
 
 <style scoped>
 .channel-holding-check {
-  margin: 16px 0;
-  padding: 16px 18px;
+  margin: 8px 0;
+  padding: 8px 9px;
   background: var(--el-fill-color-blank, #fff);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
 }
 .chc-header {
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .chc-title-row {
   display: flex;
@@ -268,10 +268,10 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
 .chc-toolbar {
   display: flex;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 7px;
 }
 .chc-group {
-  margin-bottom: 14px;
+  margin-bottom: 7px;
   border: 1px solid var(--el-border-color-extra-light);
   border-radius: 6px;
   overflow: hidden;
@@ -280,7 +280,7 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 8px 6px;
   background: var(--el-fill-color-light);
 }
 .chc-group-name {
@@ -298,10 +298,10 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 6px;
 }
 .chc-item {
-  padding: 12px 14px;
+  padding: 6px 7px;
   border: 1px solid var(--el-border-color-extra-light);
   border-radius: 6px;
   background: var(--el-fill-color-lighter);

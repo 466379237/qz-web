@@ -212,13 +212,13 @@ onMounted(() => {
 .month-sectors {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .month-sectors__toolbar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -244,14 +244,14 @@ onMounted(() => {
 .month-sectors__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px;
+  gap: 6px;
   min-height: 120px;
 }
 
 /* 概念板块卡片 */
 .sector-card {
   position: relative;
-  padding: 14px 16px;
+  padding: 7px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-card, #fff);
@@ -299,7 +299,7 @@ onMounted(() => {
   font-weight: 500;
   color: var(--text-primary);
   margin-bottom: 6px;
-  padding-right: 20px;
+  padding-right: 10px;
 }
 
 .sector-card__meta {

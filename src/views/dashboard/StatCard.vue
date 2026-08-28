@@ -86,7 +86,7 @@ function formatPercent(v: number): string {
   border-radius: var(--radius);
   border: 1px solid var(--border);
   border-left: 3px solid var(--border);
-  padding: 20px 20px 16px;
+  padding: 10px 10px 8px;
   transition: box-shadow 0.2s;
 }
 .stat-card:hover {
