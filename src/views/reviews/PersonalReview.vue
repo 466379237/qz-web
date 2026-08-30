@@ -404,7 +404,7 @@ function openAdjustHighestProfitDialog() {
   justify-content: space-between;
   align-items: center;
   padding-top: 8px;
-  border-top: 1px solid var(--border, #ebeef5);
+  border-top: 1px solid var(--border, var(--border));
 }
 
 .wizard-actions-right {

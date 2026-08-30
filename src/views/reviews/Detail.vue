@@ -8,21 +8,36 @@
             返回
           </el-button>
           <span style="font-size: 18px; font-weight: 600;">{{ review?.title }}</span>
-          <el-tag v-if="review?.status === 'COMPLETED' && review?.aiReviewResult" type="success" size="small">AI复盘完成</el-tag>
+          <el-tag v-if="isAiRunning" type="warning" size="small">正在 AI 分析</el-tag>
+          <el-tag v-else-if="review?.status === 'COMPLETED' && review?.aiReviewResult" type="success" size="small">AI复盘完成</el-tag>
           <el-tag v-else-if="review?.status === 'COMPLETED'" type="warning" size="small">已复盘，AI待重试</el-tag>
           <el-tag v-else-if="review?.status === 'PERSONAL_REVIEWED'" type="primary" size="small">待AI复盘</el-tag>
           <el-tag v-else-if="review?.status === 'PENDING'" type="warning" size="small">待个人复盘</el-tag>
           <el-tag v-else type="danger" size="small">失败</el-tag>
         </div>
-        <div style="display: flex; gap: 8px;">
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <!-- AI 运行中：展示实时进度（由轮询驱动），避免误以为已完成 -->
+          <template v-if="isAiRunning">
+            <el-tooltip :content="aiProgressMessage" placement="top">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <el-progress
+                  :percentage="aiProgressPercent"
+                  :stroke-width="6"
+                  :show-text="false"
+                  style="width: 120px;"
+                />
+                <span style="font-size: 12px; color: var(--el-color-warning); font-weight: 600;">{{ aiProgressPercent }}%</span>
+              </div>
+            </el-tooltip>
+          </template>
           <el-button v-if="review?.status === 'PENDING'" type="warning" size="small" @click="goPersonalReview">
             开始/继续个人复盘
           </el-button>
-          <el-button v-if="review?.status === 'PERSONAL_REVIEWED'" type="primary" size="small" @click="handleAiReview" :loading="aiLoading">
+          <el-button v-if="review?.status === 'PERSONAL_REVIEWED'" type="primary" size="small" @click="handleAiReview" :loading="aiLoading" :disabled="isAiRunning">
             <el-icon><MagicStick /></el-icon>
             触发AI复盘
           </el-button>
-          <el-button v-if="review?.status === 'COMPLETED'" type="primary" size="small" @click="handleAiReview" :loading="aiLoading">
+          <el-button v-if="review?.status === 'COMPLETED'" type="primary" size="small" @click="handleAiReview" :loading="aiLoading" :disabled="isAiRunning">
             <el-icon><Refresh /></el-icon>
             重新生成AI复盘
           </el-button>
@@ -441,7 +456,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'ReviewDetail' })
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, EditPen, MagicStick, Refresh } from '@element-plus/icons-vue'
@@ -631,6 +646,7 @@ async function fetchDetail() {
     }
   } catch (e) {
     console.error('获取复盘详情失败', e)
+    ElMessage.error('获取复盘详情失败，请重试')
   } finally {
     loading.value = false
   }
@@ -668,8 +684,10 @@ async function handleAiReview() {
     aiLoading.value = true
     const res = await completeReview(review.value.id)
     if (res.code === 0) {
-      ElMessage.success(review.value.status === 'COMPLETED' ? 'AI复盘已重新生成' : 'AI复盘已完成')
+      // 后端异步执行：返回的仅是"总览进行中"初始态，真正完成由轮询确认，不能直接提示已完成
       review.value = res.data
+      ElMessage.success('AI复盘已启动，进度将在上方实时展示')
+      startAiPolling()
     }
   } catch (e) {
     if (e !== 'cancel') {
@@ -680,6 +698,93 @@ async function handleAiReview() {
     aiLoading.value = false
   }
 }
+
+// ---------- AI 复盘进度轮询（setTimeout 链 + 在途守卫，避免请求叠加/乱序） ----------
+/** 轮询间隔（毫秒） */
+const AI_POLL_INTERVAL = 3000
+/** 轮询次数上限（约 20 分钟）：防后端进程重启后进度停留中间态导致死轮询 */
+const AI_POLL_MAX_COUNT = 400
+let aiPollTimer: ReturnType<typeof setTimeout> | null = null
+let aiPollCount = 0
+
+/** AI 分析运行中（后端 progress 的 overall/stock 阶段） */
+const isAiRunning = computed(() => {
+  const phase = review.value?.aiReviewResult?.progress?.phase
+  return phase === 'overall' || phase === 'stock'
+})
+
+/** AI 进度百分比：stock 阶段按 currentIndex/total 计算，overall 显示 0% */
+const aiProgressPercent = computed(() => {
+  const p = review.value?.aiReviewResult?.progress
+  if (!p) return 0
+  const totalCount = Number(p.total) || 0
+  if (p.phase === 'stock' && totalCount > 0) {
+    const idx = Number(p.currentIndex) || 0
+    return Math.max(0, Math.min(100, Math.round((idx / totalCount) * 100)))
+  }
+  return 0
+})
+
+const aiProgressMessage = computed(() => review.value?.aiReviewResult?.progress?.message || '')
+
+function stopAiPolling() {
+  if (aiPollTimer) {
+    clearTimeout(aiPollTimer)
+    aiPollTimer = null
+  }
+}
+
+/** 每轮请求结束后再排下一轮；完成/失败/超限时停止并给出终态提示 */
+function startAiPolling() {
+  stopAiPolling()
+  aiPollCount = 0
+  const tick = async () => {
+    aiPollCount++
+    if (aiPollCount > AI_POLL_MAX_COUNT) {
+      aiPollTimer = null
+      ElMessage.warning('AI 分析时间过长，请稍后刷新页面或重新生成')
+      return
+    }
+    if (!isAiRunning.value) {
+      aiPollTimer = null
+      return
+    }
+    try {
+      const res = await getReviewDetail(review.value!.uuid || review.value!.id)
+      if (res.code === 0 && res.data) {
+        // 保留用户正在编辑的笔记（PENDING 下可 blur 编辑），避免轮询覆盖输入
+        const editingNotes: Record<number, string> = {}
+        for (const h of review.value?.holdings || []) {
+          if (h.id) editingNotes[h.id] = h.personalNote || ''
+        }
+        review.value = res.data
+        for (const h of review.value.holdings || []) {
+          if (h.id && editingNotes[h.id] !== undefined) h.personalNote = editingNotes[h.id]
+        }
+      }
+    } catch { /* 单次失败静默，等待下一轮 */ }
+    const phase = review.value?.aiReviewResult?.progress?.phase
+    if (phase === 'done') {
+      aiPollTimer = null
+      ElMessage.success('AI复盘已完成')
+      return
+    }
+    if (phase === 'failed') {
+      aiPollTimer = null
+      ElMessage.error('AI复盘失败，可点击重新生成重试')
+      return
+    }
+    aiPollTimer = setTimeout(tick, AI_POLL_INTERVAL)
+  }
+  aiPollTimer = setTimeout(tick, AI_POLL_INTERVAL)
+}
+
+// 进入页面时若 AI 已在跑（从创建/个人复盘页跳转过来），立即开始轮询
+watch(isAiRunning, (running) => {
+  if (running && !aiPollTimer) startAiPolling()
+}, { immediate: true })
+
+onUnmounted(stopAiPolling)
 
 async function handleDelete() {
   if (!review.value) return
@@ -697,6 +802,7 @@ async function handleDelete() {
   } catch (e) {
     if (e !== 'cancel') {
       console.error('删除失败', e)
+      ElMessage.error('删除失败，请重试')
     }
   }
 }
@@ -765,15 +871,15 @@ onMounted(() => {
 }
 
 .channel-group .group-header {
-  background: #409eff;
+  background: var(--info);
 }
 
 .watchlist-group .group-header {
-  background: #e6a23c;
+  background: var(--warning);
 }
 
 .normal-group .group-header {
-  background: #67c23a;
+  background: var(--success);
 }
 
 .group-title {
@@ -914,18 +1020,18 @@ onMounted(() => {
 }
 
 .flat-text {
-  color: #909399;
+  color: var(--text-tertiary);
 }
 
 /* 警戒价格：黄色警示 */
 .value.warning-price {
-  color: #e6a23c;
+  color: var(--warning);
   font-weight: 600;
 }
 
 /* 撤离价格：红色强警示 */
 .value.withdrawal-price {
-  color: var(--danger, #f56c6c);
+  color: var(--rise);
   font-weight: 600;
 }
 
@@ -939,7 +1045,7 @@ onMounted(() => {
 .personal-note-section .section-label {
   font-size: 13px;
   font-weight: 500;
-  color: #e6a23c;
+  color: var(--warning);
   margin-bottom: 8px;
   display: flex;
   align-items: center;

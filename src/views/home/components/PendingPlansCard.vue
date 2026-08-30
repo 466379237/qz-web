@@ -145,7 +145,7 @@ function goCalendar() {
 }
 
 .priority-high {
-  color: #e85d4c;
+  color: var(--rise);
 }
 
 .priority-mid {

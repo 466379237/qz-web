@@ -88,6 +88,19 @@
             </ol>
           </div>
 
+          <!-- 关注事件复盘：AI 对用户关注中事件的逐条复盘评估 -->
+          <div v-if="aiReviewResult.eventReview?.length" class="ai-event-review">
+            <div class="section-label"><el-icon><Bell /></el-icon> 关注事件复盘</div>
+            <div
+              v-for="(item, index) in aiReviewResult.eventReview"
+              :key="index"
+              class="ai-event-review__item"
+            >
+              <span class="ai-event-review__title">{{ item.title }}</span>
+              <span class="ai-event-review__text">{{ item.review }}</span>
+            </div>
+          </div>
+
           <!-- 关联事件：本次复盘涉及的关联事件最新进展（按股票分组） -->
           <div v-if="reviewRelatedEvents.length" class="ai-events">
             <div class="section-label"><el-icon><Bell /></el-icon> 关联事件</div>
@@ -182,7 +195,7 @@ const {
 
 .ai-summary-label {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .ai-summary-value {
@@ -195,8 +208,8 @@ const {
 }
 
 /* 盈亏颜色：红盈绿亏（A股惯例） */
-.ai-pnl-profit { color: #f56c6c; }
-.ai-pnl-loss { color: #67c23a; }
+.ai-pnl-profit { color: var(--danger); }
+.ai-pnl-loss { color: var(--success); }
 
 .ai-risk-stats {
   font-size: 12px;
@@ -213,14 +226,14 @@ const {
   gap: 4px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   margin-bottom: 6px;
 }
 
 .ai-overall-text {
   padding: 10px 6px;
   font-size: 13px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   line-height: 1.6;
   background: var(--fill-color-light, #fafafa);
   border-radius: 4px;
@@ -230,7 +243,7 @@ const {
   margin: 0;
   padding-left: 9px;
   font-size: 13px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   line-height: 1.8;
 }
 
@@ -262,6 +275,40 @@ const {
   text-align: right;
 }
 
+/* ===== AI 复盘总览：关注事件复盘区块 ===== */
+.ai-event-review {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border, #e5e7eb);
+}
+
+.ai-event-review__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+}
+
+.ai-event-review__title {
+  flex-shrink: 0;
+  max-width: 260px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, var(--text-primary));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-event-review__text {
+  font-size: 12px;
+  color: var(--text-regular, var(--text-secondary));
+  line-height: 1.6;
+}
+
 /* ===== AI 复盘总览：关联事件区块 ===== */
 .ai-events {
   margin-top: 6px;
@@ -276,7 +323,7 @@ const {
 .ai-events__stock {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   margin-bottom: 4px;
 }
 
@@ -294,7 +341,7 @@ const {
 .ai-events__title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -303,7 +350,7 @@ const {
 
 .ai-events__suggest {
   font-size: 12px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -314,7 +361,7 @@ const {
 .ai-events__time {
   margin-left: auto;
   font-size: 11px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   white-space: nowrap;
 }
 </style>

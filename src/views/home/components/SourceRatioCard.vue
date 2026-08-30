@@ -126,7 +126,7 @@ const chartOption = computed<EChartsOption>(() => {
 }
 
 .ratio-dot--self {
-  background: #409EFF;
+  background: var(--info);
 }
 
 .ratio-dot--channel {

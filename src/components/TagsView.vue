@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
 .tags-view__menu li {
   padding: 6px 14px;
   font-size: 13px;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   cursor: pointer;
 }
 

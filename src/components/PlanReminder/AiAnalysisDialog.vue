@@ -103,7 +103,7 @@ function goHotspots() {
 .ai-analysis-dialog__tip {
   margin: 0 0 6px;
   font-size: 13px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .ai-analysis-dialog__list {
@@ -142,13 +142,13 @@ function goHotspots() {
 
 .ai-analysis-dialog__time {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .ai-analysis-dialog__body {
   font-size: 13px;
   line-height: 1.6;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   word-break: break-word;
   display: -webkit-box;
   -webkit-line-clamp: 3;

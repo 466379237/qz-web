@@ -34,6 +34,29 @@
         </span>
         <span v-else>-</span>
       </el-descriptions-item>
+      <el-descriptions-item label="融资余额">
+        <template #label>
+          融资余额<el-text v-if="stock.marginDataDate" type="info" size="small" class="ai-assess-panel__sub">
+            截至{{ stock.marginDataDate }}
+          </el-text>
+        </template>
+        <span>{{ formatAmount(stock.marginBalance) }}</span>
+      </el-descriptions-item>
+      <el-descriptions-item label="融资余额环比">
+        <span
+          v-if="stock.marginBalanceChangePct != null"
+          :class="marginRatioClass(stock.marginBalanceChangePct)"
+        >
+          {{ formatPercent(stock.marginBalanceChangePct) }}
+        </span>
+        <span v-else>-</span>
+      </el-descriptions-item>
+      <el-descriptions-item label="融资买入额">
+        <span>{{ formatAmount(stock.marginBuy) }}</span>
+      </el-descriptions-item>
+      <el-descriptions-item label="融券余额">
+        <span>{{ formatAmount(stock.shortBalance) }}</span>
+      </el-descriptions-item>
       <el-descriptions-item label="放量/缩量">
         <el-tag v-if="stock.volumeChange" :type="volumeChangeTagType(stock.volumeChange)" size="small">
           {{ stock.volumeChange }}
@@ -457,6 +480,29 @@ function formatHolderRatio(v: number | null | undefined) {
 function holderRatioClass(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return ''
   return Number(v) < 0 ? 'down' : 'up'
+}
+
+/** 融资余额等金额（元）：≥1亿显示「X.XX亿」，≥1万显示「X.XX万」，否则元 */
+function formatAmount(v: number | null | undefined) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
+  const n = Number(v)
+  if (Math.abs(n) >= 1e8) return `${(n / 1e8).toFixed(2)}亿`
+  if (Math.abs(n) >= 1e4) return `${(n / 1e4).toFixed(2)}万`
+  return n.toLocaleString('en-US')
+}
+
+/** 融资余额环比百分比：带符号，如 +8.1% / -13.0% */
+function formatPercent(v: number | null | undefined) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
+  const n = Number(v)
+  const sign = n > 0 ? '+' : ''
+  return `${sign}${n.toFixed(1)}%`
+}
+
+/** 融资余额环比配色：正=杠杆做多(偏多)用红(up)，负=去杠杆(偏空)用绿(down)，符合红涨绿跌 */
+function marginRatioClass(v: number | null | undefined): string {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return ''
+  return Number(v) > 0 ? 'up' : 'down'
 }
 
 function formatChange(v: number | null | undefined) {

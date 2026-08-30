@@ -143,12 +143,12 @@ function goCalendar() {
 .pending-plan-dialog__tip {
   margin: 0 0 6px;
   font-size: 13px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .pending-plan-dialog__code {
   margin-left: 6px;
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 </style>

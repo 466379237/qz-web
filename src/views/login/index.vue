@@ -19,7 +19,7 @@
           <svg class="logo-icon" viewBox="0 0 24 24" width="48" height="48">
             <defs>
               <linearGradient id="logoGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style="stop-color:#387bff;stop-opacity:1" />
+                <stop offset="0%" style="stop-color:var(--info);stop-opacity:1" />
                 <stop offset="100%" style="stop-color:#1ebf6f;stop-opacity:1" />
               </linearGradient>
             </defs>
@@ -303,7 +303,7 @@ async function handleLogin() {
 }
 
 .login-form :deep(.el-input__wrapper.is-focus) {
-  border-color: #387bff;
+  border-color: var(--info);
   background: rgba(255, 255, 255, 0.1);
   box-shadow: 0 0 0 3px rgba(56, 123, 255, 0.1);
 }
@@ -341,8 +341,8 @@ async function handleLogin() {
 }
 
 .remember-item :deep(.el-checkbox__input.is-checked .el-checkbox__inner) {
-  background: #387bff;
-  border-color: #387bff;
+  background: var(--info);
+  border-color: var(--info);
 }
 
 /* 登录按钮 */
@@ -354,7 +354,7 @@ async function handleLogin() {
   letter-spacing: 2px;
   border: none;
   border-radius: 10px;
-  background: linear-gradient(135deg, #387bff 0%, #1ebf6f 100%);
+  background: linear-gradient(135deg, var(--info) 0%, #1ebf6f 100%);
   box-shadow: 0 4px 16px rgba(56, 123, 255, 0.3);
   transition: all 0.3s ease;
 }

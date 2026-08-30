@@ -314,7 +314,7 @@ function handleViewReview(plan: WeeklyPlan) {
   font-size: 13px;
 }
 .stock-name--risk {
-  color: #e6a23c;
+  color: var(--warning);
   font-size: 13px;
 }
 .stock-code {

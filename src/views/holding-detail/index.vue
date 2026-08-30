@@ -698,12 +698,12 @@ onMounted(async () => {
 
 /* 涨跌颜色优化 */
 .up {
-  color: #f56c6c;
+  color: var(--rise);
   font-weight: 600;
 }
 
 .down {
-  color: #67c23a;
+  color: var(--fall);
   font-weight: 600;
 }
 
@@ -739,11 +739,11 @@ onMounted(async () => {
 }
 
 /* 警戒/撤离/趋势颜色（红涨绿跌灰横盘，A 股惯例） */
-.value.warning-price { color: #E6A23C; }
-.value.withdrawal-price { color: #F56C6C; }
-.value.trend-profit { color: #F56C6C; }
-.value.trend-loss { color: #67C23A; }
-.value.trend-flat { color: #909399; }
+.value.warning-price { color: var(--warning); }
+.value.withdrawal-price { color: var(--rise); }
+.value.trend-profit { color: var(--rise); }
+.value.trend-loss { color: var(--success); }
+.value.trend-flat { color: var(--text-tertiary); }
 
 /* ===== 最新个人复盘 ===== */
 .section-title-group {
@@ -773,7 +773,7 @@ onMounted(async () => {
 .personal-note-section .section-label {
   font-size: 13px;
   font-weight: 500;
-  color: #e6a23c;
+  color: var(--warning);
   margin-bottom: 8px;
   display: flex;
   align-items: center;

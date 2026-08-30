@@ -212,9 +212,9 @@ function signalText(signal) {
 }
 
 /* 评分数字颜色：强=红 / 中性=灰 / 弱=绿（A股红涨绿跌惯例） */
-.score-level--strong { color: #f56c6c; }
-.score-level--neutral { color: #909399; }
-.score-level--weak { color: #67c23a; }
+.score-level--strong { color: var(--danger); }
+.score-level--neutral { color: var(--text-tertiary); }
+.score-level--weak { color: var(--success); }
 
 .score-overall__hint {
   font-size: 12px;

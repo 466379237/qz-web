@@ -1059,11 +1059,11 @@ onMounted(() => {
 }
 
 .pct-up {
-  color: #e85d4c;
+  color: var(--rise);
 }
 
 .pct-down {
-  color: #10b981;
+  color: var(--fall);
 }
 
 .ai-result__meta {

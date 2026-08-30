@@ -20,7 +20,7 @@
         :loading="loading"
         stripe
         show-actions
-        action-width="220"
+        action-width="300"
         :total="total"
         :page="page"
         :page-size="pageSize"
@@ -43,6 +43,11 @@
         </template>
         <template #col-followedAt="{ row }">
           {{ formatDateTime(row.followedAt) }}
+        </template>
+        <template #col-followExpireAt="{ row }">
+          <el-tag size="small" :type="followExpireCell(row).tagType as any">
+            {{ followExpireCell(row).text }}
+          </el-tag>
         </template>
         <template #col-level="{ row }">
           <el-tag size="small" :type="levelTagType(row.level)">{{ levelLabel(row.level) }}</el-tag>
@@ -89,6 +94,27 @@
         <template #action="{ row }">
           <el-button size="small" type="primary" link @click="handleView(row)">查看</el-button>
           <el-button size="small" type="primary" link @click="handleEdit(row)">编辑</el-button>
+          <!-- 是否关注：复用 status，不关注(IGNORED) ↔ 关注(FOLLOWING) -->
+          <el-button
+            v-if="row.status === 'IGNORED'"
+            size="small"
+            type="success"
+            link
+            :loading="togglingId === row.id"
+            @click="handleToggleFollow(row)"
+          >
+            关注
+          </el-button>
+          <el-button
+            v-else
+            size="small"
+            type="info"
+            link
+            :loading="togglingId === row.id"
+            @click="handleToggleFollow(row)"
+          >
+            不再关注
+          </el-button>
           <el-button
             size="small"
             type="warning"
@@ -116,6 +142,8 @@
 
   <EventDetailDrawer v-model="detailVisible" :event="detailTarget" @updated="handleDrawerUpdated" />
 
+  <EventFollowExpireDialog v-model="expireVisible" :events="expiredList" @refreshed="fetchList" />
+
   <ConfirmDialog
     v-model="deleteDialogVisible"
     title="确认删除"
@@ -136,11 +164,13 @@ import type { ColumnConfig, FieldConfig } from '@/components/base'
 import EventFormDialog from '@/components/investment/EventFormDialog.vue'
 import EventBatchImportDialog from '@/components/investment/EventBatchImportDialog.vue'
 import EventDetailDrawer from '@/components/investment/EventDetailDrawer.vue'
+import EventFollowExpireDialog from '@/components/investment/EventFollowExpireDialog.vue'
 import {
   getInvestmentEvents,
   getInvestmentEvent,
   deleteInvestmentEvent,
   runInvestmentEventAiEval,
+  updateInvestmentEvent,
 } from '@/api/investmentEvent'
 import type { InvestmentEvent } from '@/types'
 import { formatDateTime } from '@/utils/format'
@@ -151,6 +181,8 @@ import {
   statusTagType,
   aiEvalLabel,
   aiEvalTagType,
+  isFollowExpired,
+  followExpireCell,
 } from '@/utils/investmentEvent'
 
 const loading = ref(false)
@@ -179,7 +211,7 @@ const searchFields: FieldConfig[] = [
     options: [
       { label: '关注', value: 'FOLLOWING' },
       { label: '紧急', value: 'URGENT' },
-      { label: '忽略', value: 'IGNORED' },
+      { label: '不关注', value: 'IGNORED' },
       { label: '押后', value: 'DEFERRED' },
     ],
   },
@@ -217,6 +249,7 @@ const columns: ColumnConfig[] = [
   { prop: 'title', label: '事件', minWidth: 180 },
   { prop: 'occurredAt', label: '发生时间', width: 150 },
   { prop: 'followedAt', label: '关注时间', width: 150 },
+  { prop: 'followExpireAt', label: '持续关注', width: 110 },
   { prop: 'level', label: '等级', width: 80 },
   { prop: 'status', label: '状态', width: 88 },
   { prop: 'aiEvalStatus', label: 'AI评估状态', width: 120 },
@@ -262,6 +295,8 @@ async function fetchList(options?: { silent?: boolean }) {
     } else {
       stopPolling()
     }
+    // 进页面/刷新时检查当前页是否有到期事件，弹出延续提醒
+    checkExpiredEvents()
   } catch {
     if (!options?.silent) {
       list.value = []
@@ -295,6 +330,33 @@ function handleSizeChange(size: number) {
   pageSize.value = size
   page.value = 1
   fetchList()
+}
+
+/** 关注到期提醒弹窗 */
+const expireVisible = ref(false)
+const expiredList = ref<InvestmentEvent[]>([])
+
+/** 检查当前页是否有关注到期的事件，有则弹窗提醒 */
+function checkExpiredEvents() {
+  expiredList.value = list.value.filter(isFollowExpired)
+  if (expiredList.value.length > 0) expireVisible.value = true
+}
+
+/** 是否关注切换（复用 status：不关注 IGNORED ↔ 关注 FOLLOWING） */
+const togglingId = ref<number | null>(null)
+
+async function handleToggleFollow(row: InvestmentEvent) {
+  togglingId.value = row.id
+  try {
+    const nextStatus = row.status === 'IGNORED' ? 'FOLLOWING' : 'IGNORED'
+    await updateInvestmentEvent(row.id, { status: nextStatus })
+    ElMessage.success(nextStatus === 'IGNORED' ? '已切换为不关注' : '已恢复关注')
+    await fetchList()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    togglingId.value = null
+  }
 }
 
 const formVisible = ref(false)

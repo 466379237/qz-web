@@ -236,8 +236,8 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
   align-items: center;
   gap: 6px;
 }
-.wpc-chg.up { color: #f56c6c; }
-.wpc-chg.down { color: #67c23a; }
+.wpc-chg.up { color: var(--rise); }
+.wpc-chg.down { color: var(--fall); }
 .wpc-date {
   color: var(--el-text-color-secondary);
   font-size: 12px;

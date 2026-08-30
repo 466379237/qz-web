@@ -75,7 +75,7 @@ function goScheduledPlans() {
 .schedule-exec-dialog__tip {
   margin: 0 0 6px;
   font-size: 13px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .schedule-exec-dialog__list {
@@ -108,6 +108,6 @@ function goScheduledPlans() {
 
 .schedule-exec-dialog__time {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 </style>

@@ -95,8 +95,8 @@ function formatPercent(v: number): string {
 .stat-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
 .stat-value { font-size: 32px; font-weight: 700; line-height: 1.2; }
 .stat-change { font-size: 12px; margin-top: 6px; }
-.up { color: var(--danger); }
-.down { color: var(--success); }
+.up { color: var(--rise); }
+.down { color: var(--fall); }
 
 /* 明细 tooltip 触发图标 */
 .stat-detail-icon {

@@ -477,13 +477,11 @@ const tradingStrategyLabel = computed(() => {
   return found ? found.label : item.value!.tradingStrategy
 })
 
-/** 止盈止损标签：字典值 ON→开启 / OFF→关闭，未设置显示 - */
+// 止盈止损状态标签：改以止损价 > 0 判定（止盈止损开关字段已废弃，每只股票必须有撤离条件）
 const stopProfitLossLabel = computed(() => {
-  const val = item.value?.stopProfitLoss
-  if (!val) return '-'
-  if (val === 'ON') return '开启'
-  if (val === 'OFF') return '关闭'
-  return val
+  const price = item.value?.stopLossPrice
+  if (price != null && Number(price) > 0) return '已配置止损'
+  return '-'
 })
 
 /* ========== 编辑表单（策略配置） ========== */
@@ -764,18 +762,18 @@ function goBack() {
 
 /* 涨跌颜色 */
 .up {
-  color: #f56c6c;
+  color: var(--rise);
   font-weight: 600;
 }
 
 .down {
-  color: #67c23a;
+  color: var(--fall);
   font-weight: 600;
 }
 
 /* 横盘趋势灰色 */
 .flat-text {
-  color: #909399;
+  color: var(--text-tertiary);
   font-weight: 600;
 }
 

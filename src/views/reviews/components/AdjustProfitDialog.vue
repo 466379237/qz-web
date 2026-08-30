@@ -246,8 +246,8 @@ async function confirmAdjustHighestProfit() {
 
 <style scoped>
 /* 盈亏颜色：红涨绿跌 */
-.profit { color: var(--el-color-danger, #f56c6c); }
-.loss   { color: var(--el-color-success, #67c23a); }
+.profit { color: var(--rise); }
+.loss   { color: var(--fall); }
 
 .read-only-value {
   font-weight: 600;
@@ -256,7 +256,7 @@ async function confirmAdjustHighestProfit() {
 
 .adjust-highest-profit-form .form-tip {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.6;
   margin-top: 6px;
 }
@@ -266,16 +266,16 @@ async function confirmAdjustHighestProfit() {
   padding: 7px 8px;
   background: var(--el-bg-color-page, #f5f7fa);
   border-radius: 6px;
-  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border: 1px solid var(--el-border-color-lighter, var(--border));
 }
 
 .adjust-preview-block .preview-title {
   font-weight: 600;
   font-size: 14px;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   margin-bottom: 10px;
   padding-left: 6px;
-  border-left: 3px solid var(--el-color-primary, #409eff);
+  border-left: 3px solid var(--el-color-primary, var(--info));
 }
 
 .adjust-preview-block .line-change-details {
@@ -297,7 +297,7 @@ async function confirmAdjustHighestProfit() {
 
 .preview-grid {
   margin-top: 6px;
-  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border: 1px solid var(--el-border-color-lighter, var(--border));
   border-radius: 6px;
   overflow: hidden;
   background: #fff;
@@ -315,33 +315,33 @@ async function confirmAdjustHighestProfit() {
 }
 .preview-row--header {
   background: var(--el-bg-color-page, #f5f7fa);
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   font-weight: 600;
   font-size: 12px;
 }
 .preview-row .row-label {
-  color: var(--text-secondary, #606266);
+  color: var(--text-secondary, var(--text-secondary));
   font-weight: 500;
 }
 .preview-row .new-val.warning-price {
-  color: var(--el-color-warning, #e6a23c);
+  color: var(--el-color-warning, var(--warning));
   font-weight: 600;
 }
 .preview-row .new-val.withdrawal-price {
-  color: var(--el-color-danger, #f56c6c);
+  color: var(--rise);
   font-weight: 600;
 }
 .preview-row .profit {
-  color: var(--el-color-danger, #f56c6c);
+  color: var(--rise);
 }
 .preview-row .loss {
-  color: var(--el-color-success, #67c23a);
+  color: var(--fall);
 }
 .preview-row .up {
-  color: var(--el-color-danger, #f56c6c);
+  color: var(--rise);
 }
 .preview-row .down {
-  color: var(--el-color-success, #67c23a);
+  color: var(--fall);
 }
 
 .adjust-operation-tip {

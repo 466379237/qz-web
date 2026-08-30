@@ -174,7 +174,7 @@ const trendClass = computed(() => {
 
 .metric-label {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .metric-value {
@@ -184,15 +184,15 @@ const trendClass = computed(() => {
 
 .metric-sub {
   font-size: 11px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.3;
 }
-.metric-value.warning-price { color: #E6A23C; }
-.metric-value.withdrawal-price { color: #F56C6C; }
+.metric-value.warning-price { color: var(--warning); }
+.metric-value.withdrawal-price { color: var(--rise); }
 /* 股价趋势颜色：红涨绿跌，横盘灰色（A股惯例） */
-.metric-value.trend-profit { color: #F56C6C; }
-.metric-value.trend-loss { color: #67C23A; }
-.metric-value.trend-flat { color: #909399; }
+.metric-value.trend-profit { color: var(--rise); }
+.metric-value.trend-loss { color: var(--success); }
+.metric-value.trend-flat { color: var(--text-tertiary); }
 
 /* 趋势参考：横跨两列，直接展示 description */
 .metric-item.trend-rule-metric {
@@ -205,7 +205,7 @@ const trendClass = computed(() => {
 }
 .trend-rule-label {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.3;
 }
 
@@ -218,7 +218,7 @@ const trendClass = computed(() => {
   top: 8px;
   right: 8px;
   font-size: 14px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   cursor: help;
 }
 .cost-tip-lines {
@@ -279,6 +279,6 @@ const trendClass = computed(() => {
 }
 
 /* 盈亏颜色：红涨绿跌 */
-.profit { color: var(--el-color-danger, #f56c6c); }
-.loss   { color: var(--el-color-success, #67c23a); }
+.profit { color: var(--rise); }
+.loss   { color: var(--fall); }
 </style>

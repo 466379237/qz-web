@@ -642,8 +642,8 @@ const columns: ColumnConfig[] = [
 </script>
 
 <style scoped>
-.up { color: var(--danger); }
-.down { color: var(--success); }
+.up { color: var(--rise); }
+.down { color: var(--fall); }
 
 .el-table {
   padding: 8px 10px;

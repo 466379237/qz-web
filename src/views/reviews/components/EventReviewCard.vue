@@ -194,7 +194,7 @@ const {
 .event-item {
   padding: 10px 6px;
   background: var(--fill-color-light, #fafafa);
-  border: 1px solid var(--border-lighter, #ebeef5);
+  border: 1px solid var(--border-lighter, var(--border));
   border-radius: 4px;
 }
 
@@ -209,7 +209,7 @@ const {
 .event-item__title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .event-item__impact {
@@ -221,26 +221,26 @@ const {
 }
 
 .event-item__impact.impact-up {
-  color: var(--el-color-danger, #f56c6c);
+  color: var(--rise);
 }
 
 .event-item__impact.impact-down {
-  color: var(--el-color-success, #67c23a);
+  color: var(--fall);
 }
 
 .event-item__impact.impact-flat {
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .event-item__time {
   margin-left: auto;
   font-size: 11px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .event-item__suggest {
   font-size: 12px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -256,7 +256,7 @@ const {
 
 .event-section.is-divider {
   padding-top: 8px;
-  border-top: 1px dashed var(--border-lighter, #ebeef5);
+  border-top: 1px dashed var(--border-lighter, var(--border));
 }
 
 .event-section__title {
@@ -264,7 +264,7 @@ const {
   align-items: center;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   margin-bottom: 10px;
 }
 
@@ -277,7 +277,7 @@ const {
 /* ===== 近3天公告 / 重要资讯 ===== */
 .news-empty {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   text-align: center;
   padding: 6px 0;
   background: var(--fill-color-lighter, #fafcff);
@@ -293,8 +293,8 @@ const {
 .news-item {
   padding: 10px 6px;
   background: #fff;
-  border: 1px solid var(--border-lighter, #ebeef5);
-  border-left: 3px solid var(--el-color-primary, #409eff);
+  border: 1px solid var(--border-lighter, var(--border));
+  border-left: 3px solid var(--el-color-primary, var(--info));
   border-radius: 4px;
   transition: box-shadow .15s ease, transform .15s ease;
 }
@@ -314,13 +314,13 @@ const {
 .news-item__date {
   margin-left: auto;
   font-size: 11px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .news-item__title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -332,7 +332,7 @@ const {
 
 .news-item__summary {
   font-size: 12px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   line-height: 1.6;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -347,7 +347,7 @@ const {
   align-items: center;
   gap: 3px;
   font-size: 12px;
-  color: var(--el-color-primary, #409eff);
+  color: var(--el-color-primary, var(--info));
   text-decoration: none;
 }
 

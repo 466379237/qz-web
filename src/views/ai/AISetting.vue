@@ -170,6 +170,8 @@ const addFields: FieldConfig[] = [
   { prop: 'apiKey', label: 'API Key', type: 'input', placeholder: '模型 API Key' },
   { prop: 'model', label: '模型名', type: 'input', placeholder: '如 deepseek-chat' },
   { prop: 'timeout', label: '超时(ms)', type: 'number', placeholder: '请求超时，默认 10000', min: 1000, step: 1000 },
+  { prop: 'priceInput', label: '输入单价', type: 'number', placeholder: '元/百万tokens，留空不计成本', min: 0, step: 0.1 },
+  { prop: 'priceOutput', label: '输出单价', type: 'number', placeholder: '元/百万tokens，留空不计成本', min: 0, step: 0.1 },
   { prop: 'remark', label: '备注', type: 'input', placeholder: '备注说明（选填）' },
 ]
 
@@ -180,6 +182,8 @@ const editFields: FieldConfig[] = [
   { prop: 'apiKey', label: 'API Key', type: 'input', placeholder: '留空则不修改原 Key' },
   { prop: 'model', label: '模型名', type: 'input', placeholder: '模型名' },
   { prop: 'timeout', label: '超时(ms)', type: 'number', placeholder: '请求超时，默认 10000', min: 1000, step: 1000 },
+  { prop: 'priceInput', label: '输入单价', type: 'number', placeholder: '元/百万tokens，留空不计成本', min: 0, step: 0.1 },
+  { prop: 'priceOutput', label: '输出单价', type: 'number', placeholder: '元/百万tokens，留空不计成本', min: 0, step: 0.1 },
   { prop: 'remark', label: '备注', type: 'input', placeholder: '备注说明（选填）' },
 ]
 
@@ -251,15 +255,19 @@ async function handleSetDefault(row: AiModelRecord) {
 
 /** 新增模型 */
 const addDialogVisible = ref(false)
-const addForm = ref({ modelName: '', apiUrl: '', apiKey: '', model: '', timeout: 10000, remark: '' })
+const emptyModelForm = () => ({
+  modelName: '', apiUrl: '', apiKey: '', model: '', timeout: 10000,
+  priceInput: null as number | null, priceOutput: null as number | null, remark: '',
+})
+const addForm = ref(emptyModelForm())
 
 function openAddDialog() {
-  addForm.value = { modelName: '', apiUrl: '', apiKey: '', model: '', timeout: 10000, remark: '' }
+  addForm.value = emptyModelForm()
   addDialogVisible.value = true
 }
 
 function handleAddDialogClosed() {
-  addForm.value = { modelName: '', apiUrl: '', apiKey: '', model: '', timeout: 10000, remark: '' }
+  addForm.value = emptyModelForm()
 }
 
 async function handleAddSave() {
@@ -283,7 +291,7 @@ async function handleAddSave() {
 
 /** 编辑模型（apiKey 留空表示不修改原 Key） */
 const editDialogVisible = ref(false)
-const editForm = ref({ id: 0, modelName: '', apiUrl: '', apiKey: '', model: '', timeout: 10000, remark: '' })
+const editForm = ref({ id: 0, ...emptyModelForm() })
 
 function openEditDialog(row: AiModelRecord) {
   editForm.value = {
@@ -293,13 +301,15 @@ function openEditDialog(row: AiModelRecord) {
     apiKey: '', // 不回填 Key
     model: row.model || '',
     timeout: row.timeout || 10000,
+    priceInput: row.priceInput != null ? Number(row.priceInput) : null,
+    priceOutput: row.priceOutput != null ? Number(row.priceOutput) : null,
     remark: row.remark || '',
   }
   editDialogVisible.value = true
 }
 
 function handleEditDialogClosed() {
-  editForm.value = { id: 0, modelName: '', apiUrl: '', apiKey: '', model: '', timeout: 10000, remark: '' }
+  editForm.value = { id: 0, ...emptyModelForm() }
 }
 
 async function handleEditSave() {
@@ -311,6 +321,8 @@ async function handleEditSave() {
       apiKey: editForm.value.apiKey,
       model: editForm.value.model,
       timeout: editForm.value.timeout,
+      priceInput: editForm.value.priceInput,
+      priceOutput: editForm.value.priceOutput,
       remark: editForm.value.remark,
     })
     ElMessage.success('更新成功')

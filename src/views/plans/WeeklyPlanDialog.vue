@@ -238,10 +238,12 @@ function updateContentFromTemplate(tpl: PlanTemplate) {
 watch(() => props.modelValue, (v) => {
   if (v) {
     isEdit.value = !!props.plan
-    // 加载模板列表
+    // 加载模板列表（可选增强项，失败不阻塞弹窗主流程）
     getPlanTemplates().then(res => {
       templates.value = res.data || []
-    }).catch(() => {})
+    }).catch((e) => {
+      console.error('加载计划模板失败', e)
+    })
 
     // 重置组计划状态
     groupId.value = ''

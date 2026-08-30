@@ -142,7 +142,7 @@ defineExpose({ refresh })
   background: var(--bg-card, #fff);
   border-radius: 8px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
-  border: 1px solid var(--border, #ebeef5);
+  border: 1px solid var(--border, var(--border));
   padding: 10px 0;
   transition: width 0.2s;
 }
@@ -157,15 +157,15 @@ defineExpose({ refresh })
   justify-content: space-between;
   padding: 4px 7px;
   font-size: 12px;
-  color: var(--text-secondary, #909399);
-  border-bottom: 1px solid var(--border, #ebeef5);
+  color: var(--text-secondary, var(--text-tertiary));
+  border-bottom: 1px solid var(--border, var(--border));
   margin-bottom: 6px;
   cursor: pointer;
   user-select: none;
 }
 
 .floating-toc__title:hover {
-  color: var(--info, #387bff);
+  color: var(--info, var(--info));
 }
 
 .floating-toc.is-collapsed .floating-toc__title {
@@ -193,7 +193,7 @@ defineExpose({ refresh })
 .floating-toc__item {
   padding: 6px 7px;
   font-size: 13px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -202,15 +202,15 @@ defineExpose({ refresh })
 }
 
 .floating-toc__item:hover {
-  color: var(--info, #387bff);
+  color: var(--info, var(--info));
   background: rgba(56, 123, 255, 0.06);
 }
 
 .floating-toc__item.is-active {
-  color: var(--info, #387bff);
+  color: var(--info, var(--info));
   font-weight: 600;
   background: rgba(56, 123, 255, 0.1);
-  border-right: 3px solid var(--info, #387bff);
+  border-right: 3px solid var(--info, var(--info));
 }
 
 @media (max-width: 1280px) {

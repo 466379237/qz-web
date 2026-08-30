@@ -204,8 +204,8 @@ function formatChange(val: number | null | undefined) {
   align-items: center;
   gap: 6px;
 }
-.ccs-chg.up { color: #f56c6c; }
-.ccs-chg.down { color: #67c23a; }
+.ccs-chg.up { color: var(--rise); }
+.ccs-chg.down { color: var(--fall); }
 .ccs-date {
   color: var(--el-text-color-secondary);
   font-size: 12px;

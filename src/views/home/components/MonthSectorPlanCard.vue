@@ -261,7 +261,7 @@ onActivated(fetchSelections)
 }
 
 .month-item__rank.rank-1 {
-  background: #e85d4c;
+  background: var(--rise);
 }
 
 .month-item__rank.rank-2 {
@@ -294,11 +294,11 @@ onActivated(fetchSelections)
 }
 
 .bar-up {
-  background: #e85d4c;
+  background: var(--rise);
 }
 
 .bar-down {
-  background: #10b981;
+  background: var(--fall);
 }
 
 .month-item__value {
@@ -309,10 +309,10 @@ onActivated(fetchSelections)
 }
 
 .pct-up {
-  color: #e85d4c;
+  color: var(--rise);
 }
 
 .pct-down {
-  color: #10b981;
+  color: var(--fall);
 }
 </style>

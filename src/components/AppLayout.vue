@@ -1,7 +1,7 @@
 <template>
   <el-container style="min-height: 100vh; height: 100vh;">
     <!-- 侧边栏：Logo 固定，菜单区域可纵向滚动 -->
-    <el-aside :width="isCollapse ? '64px' : '200px'" class="app-aside">
+    <el-aside :width="isCollapse ? '64px' : 'var(--sidebar-width)'" class="app-aside">
       <div class="sidebar-logo" @click="router.push('/home')">
         <svg viewBox="0 0 24 24" width="20" height="20" style="stroke: var(--info); fill: none;">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>

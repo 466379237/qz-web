@@ -648,7 +648,7 @@ onMounted(async () => {
 
 .common-setting__badge {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   margin-left: 8px;
 }
 

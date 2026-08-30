@@ -325,8 +325,8 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
   align-items: center;
   gap: 6px;
 }
-.chc-chg.up { color: #f56c6c; }
-.chc-chg.down { color: #67c23a; }
+.chc-chg.up { color: var(--rise); }
+.chc-chg.down { color: var(--fall); }
 .chc-date {
   color: var(--el-text-color-secondary);
   font-size: 12px;

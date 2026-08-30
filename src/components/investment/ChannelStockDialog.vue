@@ -219,7 +219,7 @@ watch(
 .add-stock-tip {
   margin: 4px 0 0 90px;
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.5;
 }
 </style>

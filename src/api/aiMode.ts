@@ -1,5 +1,12 @@
 import { get, post, put, patch, del } from './request'
-import type { AiModeRecord, AiModeRunRecord, AiModeRunResult, SaveAiModeDto, RunAiModeDto } from '@/types'
+import type {
+  AiModeRecord,
+  AiModeRunRecord,
+  AiModeRunStartResult,
+  AiModeUsageStats,
+  SaveAiModeDto,
+  RunAiModeDto,
+} from '@/types'
 
 /** 查询 AI 模式列表（支持按名称关键词过滤） */
 export function getAiModes(params?: { keyword?: string }) {
@@ -26,12 +33,19 @@ export function deleteAiMode(id: number) {
   return del(`/ai-modes/${id}`)
 }
 
-/** 调试运行：LLM 调用 + 解析 + 落库
- * single 约 75s；multi_agent（4 并行 + 1 汇总）放宽到 180s
- */
-export function runAiMode(id: number, data: RunAiModeDto, options?: { multiAgent?: boolean }) {
-  const timeout = options?.multiAgent ? 180000 : 75000
-  return post<AiModeRunResult>(`/ai-modes/${id}/run`, data, { timeout })
+/** 启动调试运行（异步）：立刻返回 runId，LLM 调用后台执行，前端轮询结果 */
+export function runAiMode(id: number, data: RunAiModeDto) {
+  return post<AiModeRunStartResult>(`/ai-modes/${id}/run`, data, { timeout: 15000 })
+}
+
+/** 查询单条运行记录（异步轮询用） */
+export function getAiModeRun(runId: number) {
+  return get<AiModeRunRecord>(`/ai-modes/runs/${runId}`)
+}
+
+/** 取消运行中的调试任务 */
+export function cancelAiModeRun(runId: number) {
+  return post(`/ai-modes/runs/${runId}/cancel`, {})
 }
 
 /** 查询某模式的历史运行记录（分页） */
@@ -40,4 +54,9 @@ export function getAiModeRuns(modeId: number, params?: { page?: number; pageSize
     `/ai-modes/${modeId}/runs`,
     params
   )
+}
+
+/** 查询某模式的用量/成本统计（按模型分组） */
+export function getAiModeUsageStats(modeId: number, params?: { days?: number }) {
+  return get<AiModeUsageStats>(`/ai-modes/${modeId}/usage-stats`, params)
 }

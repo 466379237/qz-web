@@ -85,6 +85,16 @@ export interface StockAiAssessmentStock {
   holderNumRatio?: number | null
   /** 股东户数统计截止日 */
   holderDataDate?: string
+  /** 融资余额（元，服务端权威回写） */
+  marginBalance?: number | null
+  /** 融资余额环比变化（%，较前一交易日，正=上升） */
+  marginBalanceChangePct?: number | null
+  /** 融资买入额（元，服务端权威回写） */
+  marginBuy?: number | null
+  /** 融券余额（元，服务端权威回写） */
+  shortBalance?: number | null
+  /** 融资融券统计日期 */
+  marginDataDate?: string
 }
 
 /** 从复盘 aiReviewResult.stocks[] 项 + holding 字段合并为展示结构 */
@@ -127,5 +137,11 @@ export function mapToStockAiAssessment(
     holderNumChange: s.holderNumChange != null && !Number.isNaN(Number(s.holderNumChange)) ? Number(s.holderNumChange) : null,
     holderNumRatio: s.holderNumRatio != null && !Number.isNaN(Number(s.holderNumRatio)) ? Number(s.holderNumRatio) : null,
     holderDataDate: s.holderDataDate != null ? String(s.holderDataDate) : '',
+    // 融资融券（服务端权威回写），无数据为 null
+    marginBalance: s.marginBalance != null && !Number.isNaN(Number(s.marginBalance)) ? Number(s.marginBalance) : null,
+    marginBalanceChangePct: s.marginBalanceChangePct != null && !Number.isNaN(Number(s.marginBalanceChangePct)) ? Number(s.marginBalanceChangePct) : null,
+    marginBuy: s.marginBuy != null && !Number.isNaN(Number(s.marginBuy)) ? Number(s.marginBuy) : null,
+    shortBalance: s.shortBalance != null && !Number.isNaN(Number(s.shortBalance)) ? Number(s.shortBalance) : null,
+    marginDataDate: s.marginDataDate != null ? String(s.marginDataDate) : '',
   }
 }

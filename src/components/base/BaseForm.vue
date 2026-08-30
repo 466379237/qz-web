@@ -204,7 +204,7 @@ defineExpose({ validate, resetFields, clearValidate, formRef })
   display: inline-block;
   padding: 4px 0;
   font-size: 14px;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   line-height: 1.5;
 }
 </style>

@@ -9,6 +9,16 @@
     </div>
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.conditionTrading" class="collapse-card__body">
+        <!-- 止损条件强提示：每只股票必须有撤离条件，未配置止损价时醒目告警 -->
+        <el-alert
+          v-if="!hasStopLossCondition"
+          type="error"
+          :closable="false"
+          show-icon
+          class="condition-trading__stoploss-warning"
+          title="该股票未配置止损价，无法进入下一只/完成复盘"
+          description="每只股票都必须有撤离条件。请在「止盈止损」页签的「止损」中填写止损价格。"
+        />
         <!-- 条件交易类型多选栏：勾选 = 启动，启动类型以页签展示，避免一次性平铺全部字段 -->
         <div class="condition-type-bar">
           <span class="condition-type-bar__label">启动类型：</span>
@@ -126,6 +136,9 @@ const activeConditionGroups = computed(() =>
   conditionTypeGroups.filter((g) => conditionActiveTypes.value.includes(g.key))
 )
 
+// 止损是否已配置：止损价 > 0（止盈止损开关已废弃，据此判定撤离条件是否具备）
+const hasStopLossCondition = computed(() => Number(strategyForm.stopLossPrice) > 0)
+
 /** 当前激活的条件交易页签（默认第一个启动类型） */
 const activeConditionTab = ref('')
 
@@ -230,6 +243,11 @@ async function removeGridFreezePoint(index) {
 /* 页签表单区留白，与多选栏视觉分层 */
 .condition-type-bar + .el-tabs {
   margin-top: 4px;
+}
+
+/* 止损条件强提示条：醒目红色告警 */
+.condition-trading__stoploss-warning {
+  margin-bottom: 8px;
 }
 
 /* ===== 网格交易-冻结点 ===== */

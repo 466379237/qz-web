@@ -10,6 +10,7 @@
 :root {
   /* ========== 布局与背景色 ========== */
   --sidebar: #1d2129;                /* 源力 dark.color-sidebar - 侧边栏背景 */
+  --sidebar-width: 240px;            /* 源力 sidebar-width - 侧边栏宽度（原硬编码 200px，对齐规范 240px） */
   --sidebar-hover: #2a3440;          /* 源力 dark.color-surface-container-high - 侧边栏 hover 态 */
   --sidebar-active: #387bff;         /* 源力 primary-yuanliBlue-5 (isPrimary) - 侧边栏选中态 */
   --sidebar-text: rgba(255, 255, 255, 0.6);  /* 侧边栏菜单文字色 - 源力 dark.foreground 半透明变体 */
@@ -42,6 +43,19 @@
   /* ========== 状态色 - 警告 - 源力 status-yuanliWarning ========== */
   --warning: #de9400;                 /* 源力 status-yuanliWarning-7 (isPrimary) */
   --warning-light: #fdf3de;           /* 源力 status-yuanliWarning-2 */
+
+  /* ========== 涨跌色（A股惯例：涨红跌绿） ==========
+   * 独立于 --danger/--success 语义：涨跌是行情方向，不是对错。
+   * 色值取源力 token：涨=红(status-yuanliDanger-5)，跌=绿(status-yuanliSuccess-5)
+   */
+  --rise: #f65159;                    /* 涨 - 红 */
+  --rise-light: #feeced;              /* 涨 - 浅红背景 */
+  --fall: #1ebf6f;                    /* 跌 - 绿 */
+  --fall-light: #e2f5eb;              /* 跌 - 浅绿背景 */
+
+  /* ========== 等宽数字 - 源力 font-mono ========== */
+  --font-mono: 'SFMono-Regular', 'SF Mono', 'Roboto Mono', 'Consolas', 'Liberation Mono', monospace;
+
 
   /* ========== 圆角 - 源力 radius ========== */
   --radius: 8px;                     /* 源力 radius-md */
@@ -96,4 +110,116 @@ body {
 .el-dialog__header { padding-bottom: 8px; }
 .el-dialog__body { padding: 10px 16px; }
 .el-dialog__footer { padding-top: 8px; }
+
+/* ========== 等宽数字工具类 ==========
+ * 金额/价格/涨跌幅/代码列加 .num，数字对齐不抖动
+ */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+/* ========== 涨跌辅助类 ========== */
+.rise { color: var(--rise); }
+.fall { color: var(--fall); }
+.el-tag--rise { background: var(--rise-light); color: var(--rise); border-color: transparent; }
+.el-tag--fall { background: var(--fall-light); color: var(--fall); border-color: transparent; }
+
+/* ============================
+ * Element Plus 主题覆盖（源力 Design Library 对齐）
+ * 来源：qz-web风格说明书.md 第 10 节
+ * ============================ */
+:root {
+  /* --- 主色覆盖 --- */
+  --el-color-primary: #387bff;
+  --el-color-primary-light-3: #a0c0ff;
+  --el-color-primary-light-5: #ccddff;
+  --el-color-primary-light-7: #ebf1ff;
+  --el-color-primary-light-8: #f3f7ff;
+  --el-color-primary-light-9: #f8faff;
+  --el-color-primary-dark-2: #1664ff;
+
+  /* --- 成功色覆盖 --- */
+  --el-color-success: #1ebf6f;
+  --el-color-success-light-3: #8dd8b3;
+  --el-color-success-light-5: #b9e6ce;
+  --el-color-success-light-7: #e2f5eb;
+  --el-color-success-light-8: #f0faf5;
+  --el-color-success-light-9: #f7fdfb;
+  --el-color-success-dark-2: #2a814b;
+
+  /* --- 危险色覆盖 --- */
+  --el-color-danger: #f65159;
+  --el-color-danger-light-3: #fa9ea3;
+  --el-color-danger-light-5: #fcb8bc;
+  --el-color-danger-light-7: #feeced;
+  --el-color-danger-light-8: #fef6f6;
+  --el-color-danger-light-9: #fffbfb;
+  --el-color-danger-dark-2: #d7312a;
+
+  /* --- 警告色覆盖 --- */
+  --el-color-warning: #de9400;
+  --el-color-warning-light-3: #f8d080;
+  --el-color-warning-light-5: #fbe2b3;
+  --el-color-warning-light-7: #fdf3de;
+  --el-color-warning-light-8: #fef9ee;
+  --el-color-warning-light-9: #fefcf6;
+  --el-color-warning-dark-2: #bd7e00;
+
+  /* --- 信息色覆盖 --- */
+  --el-color-info: #86909c;
+  --el-color-info-light-3: #b0b7c1;
+  --el-color-info-light-5: #c9cdd4;
+  --el-color-info-light-7: #e5e6eb;
+  --el-color-info-light-8: #ecedf0;
+  --el-color-info-light-9: #f4f5f7;
+  --el-color-info-dark-2: #6b7580;
+
+  /* --- 文字色覆盖 --- */
+  --el-text-color-primary: #000b1a;
+  --el-text-color-regular: #333333;
+  --el-text-color-secondary: #4e5969;
+  --el-text-color-placeholder: #86909c;
+  --el-text-color-disabled: #c9cdd4;
+
+  /* --- 边框色覆盖 --- */
+  --el-border-color: #e1e4e8;
+  --el-border-color-light: #eaedf1;
+  --el-border-color-lighter: #f0f1f3;
+  --el-border-color-extra-light: #f7f8fa;
+  --el-border-color-dark: #d1d5da;
+  --el-border-color-darker: #959da5;
+
+  /* --- 填充色覆盖 --- */
+  --el-fill-color: #f0f1f3;
+  --el-fill-color-light: #f7f8fa;
+  --el-fill-color-lighter: #fafbfc;
+  --el-fill-color-extra-light: #fdfdfe;
+  --el-fill-color-blank: #ffffff;
+
+  /* --- 背景色覆盖 --- */
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f4f5f7;
+  --el-bg-color-overlay: #ffffff;
+
+  /* --- 圆角覆盖 --- */
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 4px;
+  --el-border-radius-round: 20px;
+  --el-border-radius-circle: 100%;
+
+  /* --- 字体覆盖 --- */
+  --el-font-family: 'PingFang SC', 'Microsoft YaHei', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+  --el-font-size-base: 12px;
+  --el-font-size-small: 12px;
+  --el-font-size-extra-small: 10px;
+  --el-font-size-medium: 14px;
+  --el-font-size-large: 16px;
+
+  /* --- 阴影覆盖 --- */
+  --el-box-shadow: 0 2px 6px rgba(12, 13, 14, 0.08);
+  --el-box-shadow-light: 0 0 2px rgba(12, 13, 14, 0.05);
+  --el-box-shadow-lighter: 0 0 1px rgba(12, 13, 14, 0.05);
+  --el-box-shadow-dark: 0 5px 15px rgba(12, 13, 14, 0.08);
+}
 

@@ -24,9 +24,7 @@ export const STRATEGY_CONFIG_FIELDS = [
  * 新增：止盈止损扩展字段（基准价/止盈/是否回落卖出/止损/委托数量），网格交易扩展（基准价/卖出数量/买入数量）
  */
 export const CONDITION_TRADING_FIELDS = [
-  // 止盈止损（数据字典：stop_profit_loss，开启=ON / 关闭=OFF）
-  { prop: 'stopProfitLoss', label: '止盈止损', type: 'select', dictKey: 'stop_profit_loss', placeholder: '请选择', clearable: false, width: '120px' },
-  // 止盈止损扩展字段
+  // 止盈止损字段（停止止损开关已废弃，改为仅以「止损价 stopLossPrice > 0」判定是否启动）
   { prop: 'stopLossBasePrice', label: '基准价', type: 'number', min: 0, precision: 3, placeholder: '基准价', width: '120px' },
   { prop: 'takeProfitPrice', label: '止盈', type: 'number', min: 0, precision: 3, placeholder: '止盈价格', width: '120px' },
   { prop: 'isPullbackSell', label: '是否回落卖出', type: 'select', dictKey: 'yes_no', placeholder: '请选择', width: '120px' },
@@ -54,13 +52,13 @@ export const CONDITION_TRADING_FIELDS = [
 /**
  * 条件交易类型分组定义（个人复盘页「条件交易」卡片的多选栏 + 页签展示用）
  * 将 CONDITION_TRADING_FIELDS 的字段按条件交易类型分为 5 组：
- * - 止盈止损（6字段：开关 + 基准价/止盈/是否回落卖出/止损/委托数量）
+ * - 止盈止损（5字段：基准价/止盈/是否回落卖出/止损/委托数量，开关已废弃）
  * - 网格交易（4字段：策略 + 基准价/卖出数量/买入数量）
  * - 回落卖出（顶点+累计回落）、反弹买入（低点+累计反弹）、锁定（股票+金额）：两字段组
  * 多选栏勾选 = 启动（页签展示）；未启动的类型在保存时清空其字段（见 useStrategyConfig.applyConditionTypeClearing）
  */
 export const CONDITION_TRADING_GROUPS = [
-  { key: 'stopProfitLoss', label: '止盈止损', props: ['stopProfitLoss', 'stopLossBasePrice', 'takeProfitPrice', 'isPullbackSell', 'stopLossPrice', 'orderQuantity'] },
+  { key: 'stopProfitLoss', label: '止盈止损', props: ['stopLossBasePrice', 'takeProfitPrice', 'isPullbackSell', 'stopLossPrice', 'orderQuantity'] },
   { key: 'pullbackSell', label: '回落卖出', props: ['pullbackSellPeak', 'pullbackSellCumulative'] },
   { key: 'bounceBuy', label: '反弹买入', props: ['bounceBuyLow', 'bounceBuyCumulative'] },
   { key: 'gridTrading', label: '网格交易', props: ['gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty', 'gridFrozenQty', 'gridFreezePoints'] },
@@ -97,8 +95,7 @@ export const STRATEGY_CONFIG_DEFAULTS = {
 
 /** 条件交易表单默认值（与 CONDITION_TRADING_FIELDS 对应） */
 export const CONDITION_TRADING_DEFAULTS = {
-  stopProfitLoss: '',              // 止盈止损（数据字典：stop_profit_loss，ON/OFF）
-  // 止盈止损扩展字段
+  // 止盈止损扩展字段（开关 stopProfitLoss 已废弃，以 stopLossPrice > 0 判定启动）
   stopLossBasePrice: undefined,    // 止盈止损-基准价
   takeProfitPrice: undefined,      // 止盈止损-止盈价
   isPullbackSell: '',              // 止盈止损-是否回落卖出（数据字典：yes_no，YES/NO）

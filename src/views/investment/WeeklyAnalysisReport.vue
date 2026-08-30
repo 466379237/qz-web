@@ -331,12 +331,12 @@ const riskItems = computed(() => {
 
 .direction--up,
 .risk--high {
-  background: #e85d4c;
+  background: var(--rise);
 }
 
 .direction--down,
 .risk--low {
-  background: #10b981;
+  background: var(--fall);
 }
 
 .direction--flat,
@@ -384,11 +384,11 @@ const riskItems = computed(() => {
 }
 
 .debate-col--bull .debate-col__title {
-  color: #e85d4c;
+  color: var(--rise);
 }
 
 .debate-col--bear .debate-col__title {
-  color: #10b981;
+  color: var(--fall);
 }
 
 .debate-col__list,
@@ -453,12 +453,12 @@ const riskItems = computed(() => {
 }
 
 .score--up {
-  color: #e85d4c;
+  color: var(--rise);
   font-weight: 700;
 }
 
 .score--down {
-  color: #10b981;
+  color: var(--fall);
   font-weight: 700;
 }
 

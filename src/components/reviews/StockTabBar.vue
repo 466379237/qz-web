@@ -74,28 +74,28 @@ defineEmits<{
 }
 
 .stock-tab-item:hover {
-  border-color: #409eff;
+  border-color: var(--info);
   background: #ecf5ff;
 }
 
 .stock-tab-item.is-active {
-  border-color: #409eff;
+  border-color: var(--info);
   background: #ecf5ff;
-  box-shadow: 0 0 0 1px #409eff;
+  box-shadow: 0 0 0 1px var(--info);
 }
 
 .stock-tab-item.is-draft {
-  border-left: 3px solid #e6a23c;
+  border-left: 3px solid var(--warning);
 }
 
 .stock-tab-item.is-completed {
-  border-left: 3px solid #67c23a;
+  border-left: 3px solid var(--success);
 }
 
 .tab-stock-name {
   font-size: 13px;
   font-weight: 500;
-  color: #303133;
+  color: var(--text-primary);
 }
 
 /* 类型标签紧凑显示，不挤压名称与代码 */
@@ -108,7 +108,7 @@ defineEmits<{
 
 .tab-stock-code {
   font-size: 11px;
-  color: #909399;
+  color: var(--text-tertiary);
 }
 
 .tab-status-dot {
@@ -119,14 +119,14 @@ defineEmits<{
 }
 
 .tab-status-dot.unedited {
-  background: #c0c4cc;
+  background: var(--text-tertiary);
 }
 
 .tab-status-dot.draft {
-  background: #e6a23c;
+  background: var(--warning);
 }
 
 .tab-status-dot.completed {
-  background: #67c23a;
+  background: var(--success);
 }
 </style>

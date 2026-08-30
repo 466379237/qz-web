@@ -102,7 +102,7 @@ watch(() => props.modelValue, async (val) => {
     if (props.filterStockCode) params.stockCode = props.filterStockCode
 
     const res = await getWatchlist(params)
-    list.value = res.data || []
+    list.value = (res.data || []) as any[]
   } catch {
     ElMessage.error('获取关注列表失败')
     list.value = []

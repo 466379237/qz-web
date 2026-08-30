@@ -1066,6 +1066,10 @@ export interface AiModelRecord {
   model: string
   /** 请求超时（毫秒） */
   timeout: number
+  /** 输入单价（元/百万tokens），null=不计成本 */
+  priceInput: number | null
+  /** 输出单价（元/百万tokens），null=不计成本 */
+  priceOutput: number | null
   /** 备注 */
   remark: string | null
   /** 是否启用 */
@@ -1084,6 +1088,10 @@ export interface SaveAiModelDto {
   apiKey?: string
   model?: string
   timeout?: number
+  /** 输入单价（元/百万tokens），null=不计成本 */
+  priceInput?: number | null
+  /** 输出单价（元/百万tokens），null=不计成本 */
+  priceOutput?: number | null
   remark?: string
   enabled?: boolean
 }
@@ -1116,6 +1124,10 @@ export interface AiModeRecord {
   runMode?: 'single' | 'multi_agent'
   /** 多 Agent 角色配置 JSON */
   agentConfig?: string | null
+  /** 采样温度（可空，默认 0.1） */
+  temperature?: number | null
+  /** 输出上限 tokens（可空，默认 6000；汇总步自动 ×2） */
+  maxTokens?: number | null
   createdAt: string
   updatedAt: string
 }
@@ -1129,6 +1141,28 @@ export interface SaveAiModeDto {
   enabled?: boolean
   runMode?: 'single' | 'multi_agent'
   agentConfig?: string | null
+  /** 采样温度（可空，默认 0.1） */
+  temperature?: number | null
+  /** 输出上限 tokens（可空，默认 6000） */
+  maxTokens?: number | null
+}
+
+/** 多 Agent 角色配置（agentConfig.roles 项） */
+export interface AiAgentRole {
+  key: string
+  name: string
+  systemPrompt: string
+  /** 该角色单独使用的大模型 id（空=跟随运行所选） */
+  modelId?: number | null
+}
+
+/** agentConfig 解析结构 */
+export interface AiAgentConfig {
+  roles: AiAgentRole[]
+  /** 汇总 Agent 单独使用的大模型 id */
+  synthModelId?: number | null
+  /** true=汇总步保留完整输入（调试用） */
+  keepInputInSynth?: boolean
 }
 
 /** AI 模式调试运行请求 */
@@ -1175,13 +1209,41 @@ export interface AiModeRunRecord {
   parseResult: string | null
   /** 解析状态：none|success|failed */
   parseStatus: string
-  /** 调用状态：success|error */
+  /** 调用状态：running|success|error|cancelled|interrupted */
   status: string
   /** 调用失败的错误信息 */
   errorMessage: string | null
   /** 调用耗时（毫秒） */
   durationMs: number | null
+  /** 输入 tokens（多Agent为各步合计） */
+  promptTokens?: number | null
+  /** 输出 tokens（多Agent为各步合计） */
+  completionTokens?: number | null
+  /** 估算成本（元），模型未配单价时为 null */
+  costYuan?: number | null
   createdAt: string
+}
+
+/** 异步调试运行启动结果 */
+export interface AiModeRunStartResult {
+  runId: number
+}
+
+/** AI 模式用量统计（按模型分组） */
+export interface AiModeUsageStats {
+  days: number
+  totalRuns: number
+  models: Array<{
+    modelName: string
+    runs: number
+    successRuns: number
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+    /** 成本（元），该模型未配单价时为 null */
+    costYuan: number | null
+    avgDurationMs: number | null
+  }>
 }
 
 // ---------- 操作记录（券商成交明细存档） ----------
@@ -1435,6 +1497,8 @@ export interface InvestmentEvent {
   content?: string | null
   occurredAt: string
   followedAt: string
+  /** 关注到期时间（null=不限期） */
+  followExpireAt?: string | null
   level: InvestmentEventLevel
   status: InvestmentEventStatus
   aiEvalStatus: InvestmentEventAiEvalStatus
@@ -1480,6 +1544,8 @@ export interface CreateInvestmentEventDto {
   level?: InvestmentEventLevel
   status?: InvestmentEventStatus
   note?: string
+  /** 关注到期时间（null=不限期，选填） */
+  followExpireAt?: string | null
   /** 手动关联股票（选填） */
   stockCodes?: InvestmentEventStockInput[]
 }
@@ -1491,6 +1557,8 @@ export interface UpdateInvestmentEventDto {
   level?: InvestmentEventLevel
   status?: InvestmentEventStatus
   note?: string
+  /** 关注到期时间（undefined=不改，null=改为不限期） */
+  followExpireAt?: string | null
   /** 手动关联股票（传空数组表示清空手动关联） */
   stockCodes?: InvestmentEventStockInput[]
 }

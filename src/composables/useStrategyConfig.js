@@ -14,13 +14,13 @@ import { getGridTradingDictKey } from '@/utils/gridTradingDict'
 /**
  * 根据股票字段值推断其已启动的条件交易类型（与 syncFromData 回显口径一致）
  * 每只股票独立推断，避免批量保存时互相串用启动类型
- * @param {object} data 股池数据对象（含 stopProfitLoss/pullbackSellPeak 等条件交易字段）
+ * @param {object} data 股池数据对象（含 stopLossPrice/pullbackSellPeak 等条件交易字段）
  * @returns {string[]} 已启动的类型 key 数组
  */
 export function inferActiveTypesFromData(data) {
   const activeTypes = []
-  // 止盈止损：ON 表示启动
-  if (data.stopProfitLoss === 'ON') {
+  // 止盈止损：已填止损价（>0）表示启动（开关 stopProfitLoss 已废弃）
+  if (data.stopLossPrice != null && Number(data.stopLossPrice) > 0) {
     activeTypes.push('stopProfitLoss')
   }
   // 回落卖出：两个字段都有值表示启动
@@ -153,7 +153,6 @@ export function useStrategyConfig() {
     try { freezePoints = data.gridFreezePoints ? JSON.parse(data.gridFreezePoints) : [] } catch { freezePoints = [] }
     form.gridFreezePoints = freezePoints
     // 条件交易字段同步（止盈止损 + 回落卖出/反弹买入 参数）
-    form.stopProfitLoss = data.stopProfitLoss || ''
     // 止盈止损扩展字段
     form.stopLossBasePrice = data.stopLossBasePrice
     form.takeProfitPrice = data.takeProfitPrice
@@ -251,7 +250,6 @@ export function useStrategyConfig() {
         ? JSON.stringify(form.gridFreezePoints)
         : undefined,
       // 条件交易字段（空串/空值不提交，避免覆盖已有数据）
-      stopProfitLoss: form.stopProfitLoss || undefined,
       // 止盈止损扩展字段
       stopLossBasePrice: form.stopLossBasePrice ?? undefined,
       takeProfitPrice: form.takeProfitPrice ?? undefined,

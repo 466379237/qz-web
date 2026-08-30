@@ -113,7 +113,7 @@ const currentSecurityTypeMeta = computed(() =>
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.5;
 }
 
@@ -134,10 +134,10 @@ const currentSecurityTypeMeta = computed(() =>
 }
 
 .stock-pnl.profit {
-  color: #f56c6c;
+  color: var(--rise);
 }
 
 .stock-pnl.loss {
-  color: #67c23a;
+  color: var(--fall);
 }
 </style>

@@ -79,10 +79,10 @@ const pnlClass = computed(() => {
 }
 
 .pnl-up {
-  color: #e85d4c;
+  color: var(--rise);
 }
 
 .pnl-down {
-  color: #10b981;
+  color: var(--fall);
 }
 </style>

@@ -4,7 +4,7 @@
 
 .collapse-card {
   margin-bottom: 8px;
-  border: 1px solid var(--border, #ebeef5);
+  border: 1px solid var(--border, var(--border));
   border-radius: 6px;
   overflow: hidden;
 }
@@ -49,5 +49,5 @@
 }
 
 /* 盈亏颜色：红涨绿跌（A股惯例） */
-.profit { color: var(--el-color-danger, #f56c6c); }
-.loss   { color: var(--el-color-success, #67c23a); }
+.profit { color: var(--rise); }
+.loss   { color: var(--fall); }

@@ -2,7 +2,7 @@
   <!-- 复盘笔记（含上一条记录 + 笔记输入） -->
   <div class="collapse-card" data-toc-key="reviewNotes">
     <div class="collapse-card__header" @click="toggleSection('reviewNotes')">
-      <span class="collapse-card__title">复盘笔记<span style="color: #f56c6c; margin-left: 4px;">*</span></span>
+      <span class="collapse-card__title">复盘笔记<span style="color: var(--danger); margin-left: 4px;">*</span></span>
       <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.reviewNotes }">
         <ArrowDown />
       </el-icon>
@@ -157,7 +157,7 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
 }
 .review-prediction-label {
   font-size: 13px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   flex-shrink: 0;
 }
 .review-prediction-select {
@@ -165,16 +165,16 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
 }
 /* 今日涨跌颜色：红涨绿跌（A股惯例） */
 .review-today-change { font-size: 12px; }
-.review-today-change.up { color: #f56c6c; }
-.review-today-change.down { color: #67c23a; }
-.review-today-change.flat { color: #909399; }
+.review-today-change.up { color: var(--rise); }
+.review-today-change.down { color: var(--fall); }
+.review-today-change.flat { color: var(--text-tertiary); }
 
 /* ===== 上一条记录 ===== */
 .previous-record {
   margin-bottom: 8px;
   padding: 6px;
   background: #fafafa;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -197,24 +197,24 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
 
 .prev-review-title {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   margin-left: 4px;
 }
 
 .prev-review-time {
   font-size: 11px;
-  color: #c0c4cc;
+  color: var(--text-tertiary);
   margin-left: auto;
 }
 
 /* 可切换态：多条历史记录时时间可点击（下拉切换） */
 .prev-review-time--switchable {
   cursor: pointer;
-  color: #909399;
+  color: var(--text-tertiary);
   transition: color 0.2s;
 }
 .prev-review-time--switchable:hover {
-  color: var(--el-color-primary, #409eff);
+  color: var(--el-color-primary, var(--info));
 }
 .prev-review-time__trigger {
   display: inline-flex;
@@ -227,22 +227,22 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
 
 .prev-loading {
   font-size: 13px;
-  color: #c0c4cc;
+  color: var(--text-tertiary);
 }
 
 .prev-note {
   font-size: 13px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.5;
 }
 
 .prev-note.empty {
-  color: #c0c4cc;
+  color: var(--text-tertiary);
   font-style: italic;
 }
 
 .prev-note-label {
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 /* ===== 昨日预计（从历史笔记【预计明日】行解析，红涨绿跌配色） ===== */
@@ -251,11 +251,11 @@ const todayChangeClass = computed(() => predictionClass(todayChangeText.value?.s
   line-height: 1.5;
 }
 .prev-prediction-label {
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   font-weight: 500;
 }
 .prev-prediction-value { font-weight: 600; }
-.prev-prediction-value.up { color: #f56c6c; }
-.prev-prediction-value.down { color: #67c23a; }
-.prev-prediction-value.flat { color: #909399; }
+.prev-prediction-value.up { color: var(--rise); }
+.prev-prediction-value.down { color: var(--fall); }
+.prev-prediction-value.flat { color: var(--text-tertiary); }
 </style>

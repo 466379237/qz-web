@@ -73,12 +73,7 @@
             <span v-else class="empty-value">-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="content" label="复盘总结" min-width="250" show-overflow-tooltip />
-        <el-table-column prop="createdAt" label="创建时间" width="170">
-          <template #default="{ row }">
-            {{ formatDateTime(row.createdAt) }}
-          </template>
-        </el-table-column>
+        <el-table-column prop="overallFeeling" label="总体感受" min-width="250" show-overflow-tooltip />
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button
@@ -266,7 +261,7 @@ onUnmounted(() => {
 }
 
 .empty-value {
-  color: var(--el-text-secondary, #909399);
+  color: var(--el-text-secondary, var(--text-tertiary));
 }
 
 .ai-running {

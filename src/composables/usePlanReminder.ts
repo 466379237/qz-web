@@ -10,7 +10,7 @@
  * 无需引入 WebSocket / 通知表。
  */
 import { ref } from 'vue'
-import { getScheduledPlans, getScheduledAiRuns } from '@/api/scheduledPlan'
+import { getScheduledPlans, getScheduledAiRuns, type ScheduledPlanListResult } from '@/api/scheduledPlan'
 import { getWeeklyPlans } from '@/api/weeklyPlan'
 import { getSysConfigByKey } from '@/api/sysConfig'
 import type { ScheduledPlan, WeeklyPlan, ScheduledAiRun } from '@/types'
@@ -150,12 +150,13 @@ export function usePlanReminder() {
   async function pollScheduleExec() {
     try {
       const res = await getScheduledPlans()
-      if (res.code !== 0 || !res.data?.list) return
+      const data = res.data as ScheduledPlanListResult | undefined
+      if (res.code !== 0 || !data?.list) return
       const today = toLocalDateStr(new Date())
       const notified = readNotifiedIds(today)
       // 排除 AI_ANALYSIS：其执行结果由「今日盯盘 AI 分析」独立通知弹框承载，
       // 不再触发通用的「定时任务执行完成」弹框，避免重复打扰
-      const newlyDone = res.data.list.filter(
+      const newlyDone = data.list.filter(
         r => r.taskType !== 'AI_ANALYSIS'
           && r.runStatus === 'DONE'
           && r.statusDate === today

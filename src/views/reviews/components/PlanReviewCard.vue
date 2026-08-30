@@ -160,13 +160,13 @@ function handleViewReviewedPlan(plan) {
 .plan-group__title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
   margin-bottom: 8px;
   padding: 4px 0;
 }
 
 .plan-group--reviewed {
-  border-top: 1px dashed var(--border-lighter, #ebeef5);
+  border-top: 1px dashed var(--border-lighter, var(--border));
   padding-top: 8px;
 }
 
@@ -178,7 +178,7 @@ function handleViewReviewedPlan(plan) {
   margin-bottom: 8px;
   background: var(--fill-color-light, #fafafa);
   border-radius: 4px;
-  border: 1px solid var(--border-lighter, #ebeef5);
+  border: 1px solid var(--border-lighter, var(--border));
 }
 
 .plan-item--reviewed {
@@ -202,23 +202,23 @@ function handleViewReviewedPlan(plan) {
 .plan-item__price {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .plan-item__date {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .plan-item__completion {
   font-size: 12px;
-  color: var(--el-color-warning, #e6a23c);
+  color: var(--el-color-warning, var(--warning));
   font-weight: 600;
 }
 
 .plan-item__content {
   font-size: 12px;
-  color: var(--text-regular, #606266);
+  color: var(--text-regular, var(--text-secondary));
   margin-top: 4px;
   white-space: nowrap;
   overflow: hidden;
@@ -229,7 +229,7 @@ function handleViewReviewedPlan(plan) {
   margin-top: 8px;
   padding: 8px 6px;
   font-size: 12px;
-  color: var(--el-color-warning, #e6a23c);
+  color: var(--el-color-warning, var(--warning));
   background: var(--el-color-warning-light-9, #fdf6ec);
   border-radius: 4px;
   text-align: center;

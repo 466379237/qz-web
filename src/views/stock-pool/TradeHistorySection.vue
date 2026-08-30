@@ -168,12 +168,12 @@ function pnlClass(val: number | null | undefined) {
 
 /* 涨跌颜色：红涨绿跌 */
 .up {
-  color: #f56c6c;
+  color: var(--rise);
   font-weight: 600;
 }
 
 .down {
-  color: #67c23a;
+  color: var(--fall);
   font-weight: 600;
 }
 

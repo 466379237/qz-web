@@ -13,12 +13,17 @@
     <template #table>
       <BaseTable
         :columns="columns"
-        :data="batches"
+        :data="pagedBatches"
         :loading="loading"
         stripe
-        show-selection="false"
+        :show-selection="false"
         show-actions
         action-width="160"
+        :total="batches.length"
+        :page="page"
+        :page-size="pageSize"
+        @page-change="page = $event"
+        @size-change="handleSizeChange"
       >
         <template #action="{ row }">
           <el-button size="small" type="primary" link @click="handleViewDetail(row)">查看详情</el-button>
@@ -81,7 +86,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'Trades' })
 
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSnapshotBatches, deleteSnapshotBatch, getSnapshotBatchDetail } from '@/api/holding'
@@ -95,6 +100,15 @@ const loading = ref(false)
 const batches = ref<SnapshotBatch[]>([])
 /** 当前正在创建复盘的 batchId（用于按钮 loading 状态） */
 const reviewingBatchId = ref('')
+
+/** 前端分页（批次量级小，全量拉取后本地分页即可） */
+const page = ref(1)
+const pageSize = ref(10)
+
+const pagedBatches = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return batches.value.slice(start, start + pageSize.value)
+})
 
 /** 详情弹窗 */
 const detailVisible = ref(false)
@@ -135,6 +149,7 @@ async function loadBatches(startDate?: string, endDate?: string) {
 
 /** 查询 */
 function handleSearch() {
+  page.value = 1
   let startDate: string | undefined
   let endDate: string | undefined
   if (filters.dateRange) {
@@ -147,7 +162,14 @@ function handleSearch() {
 /** 重置 */
 function handleReset() {
   filters.dateRange = null
+  page.value = 1
   loadBatches()
+}
+
+/** 每页条数变化 */
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
 }
 
 /** 查看批次详情 */
@@ -217,6 +239,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.up { color: var(--el-color-danger); }
-.down { color: var(--el-color-success); }
+.up { color: var(--rise); }
+.down { color: var(--fall); }
 </style>

@@ -31,7 +31,7 @@
     <BaseCard>
       <BaseTable
         :columns="columns"
-        :data="currentPageData"
+        :data="list"
         :loading="loading"
         show-actions
         :action-width="140"
@@ -69,7 +69,7 @@
       :fields="formFields"
       :model="form"
       :rules="formRules"
-      columns="1"
+      :columns="1"
       :submitting="saving"
       label-width="100px"
       @confirm="handleSave"
@@ -161,33 +161,26 @@ const total = ref(0)
 
 function handlePageChange(p: number) {
   page.value = p
+  loadData()
 }
 
 /** 每页条数变化：重置第一页 */
 function handleSizeChange(size: number) {
   pageSize.value = size
   page.value = 1
+  loadData()
 }
 
-const filteredList = computed(() => {
-  if (!filters.value.keyword) return list.value
-  const q = filters.value.keyword.toLowerCase()
-  return list.value.filter((item) =>
-    item.dictLabel.toLowerCase().includes(q) || item.dictValue.toLowerCase().includes(q)
-  )
-})
-
-/** 当前页数据（前端分页） */
-const currentPageData = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filteredList.value.slice(start, start + pageSize.value)
-})
-
-async function loadData() {
-  loading.value = true
+async function loadData() {  loading.value = true
   try {
-    const res = await getDataDicts(dictKey.value)
-    list.value = (res.data || []) as DataDictItem[]
+    const res = await getDataDicts({
+      dictKey: dictKey.value,
+      page: page.value,
+      pageSize: pageSize.value,
+      keyword: filters.value.keyword || undefined,
+    })
+    list.value = res.data?.list || []
+    total.value = res.data?.total || 0
   } catch (e: any) {
     ElMessage.error(e?.message || '加载数据失败')
   } finally {
@@ -198,12 +191,14 @@ async function loadData() {
 function handleSearch() {
   filters.value.keyword = filters.value.searchQuery
   page.value = 1
+  loadData()
 }
 
 function handleReset() {
   filters.value.searchQuery = ''
   filters.value.keyword = ''
   page.value = 1
+  loadData()
 }
 
 function goBack() {
@@ -279,11 +274,6 @@ async function handleToggle(row: DataDictItem) {
     ElMessage.error('操作失败')
   }
 }
-
-/** 数据加载后更新总条数 */
-watch(filteredList, (list) => {
-  total.value = list.length
-}, { immediate: true })
 
 /** 监听路由参数变化重新加载数据 */
 watch(() => route.query.dictKey, (newVal) => {

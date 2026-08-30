@@ -38,9 +38,19 @@
           <el-select v-model="form.status" style="width: 100%;">
             <el-option label="关注" value="FOLLOWING" />
             <el-option label="紧急" value="URGENT" />
-            <el-option label="忽略" value="IGNORED" />
+            <el-option label="不关注" value="IGNORED" />
             <el-option label="押后" value="DEFERRED" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="关注期限">
+          <el-select v-model="form.followDuration" style="width: 100%;">
+            <el-option label="不限期" :value="0" />
+            <el-option label="1 周" :value="7" />
+            <el-option label="1 个月" :value="30" />
+            <el-option label="3 个月" :value="90" />
+            <el-option label="6 个月" :value="180" />
+          </el-select>
+          <div class="stock-assoc__tip">到期后将提醒是否延续关注，不延续则自动切换为「不关注」</div>
         </el-form-item>
         <el-form-item label="事件详情">
           <el-input
@@ -101,6 +111,7 @@ import { ElMessage } from 'element-plus'
 import { EditDialog, StockPickerDialog } from '@/components/base'
 import { createInvestmentEvent, updateInvestmentEvent } from '@/api/investmentEvent'
 import type { InvestmentEvent, InvestmentEventLevel, InvestmentEventStatus, InvestmentEventStockInput } from '@/types'
+import { addMonths } from '@/utils/investmentEvent'
 
 const props = defineProps<{
   modelValue: boolean
@@ -127,11 +138,25 @@ const form = reactive({
   occurredAt: '',
   level: 'MEDIUM' as InvestmentEventLevel,
   status: 'FOLLOWING' as InvestmentEventStatus,
+  /** 关注期限（天数，0=不限期） */
+  followDuration: 30 as number,
   content: '',
   note: '',
   /** 手动关联股票列表（编辑时仅加载 MANUAL 来源） */
   stockCodes: [] as InvestmentEventStockInput[],
 })
+
+/** 期限天数 → 到期时间（编辑以原关注时间为基准，新建以当前时间为基准） */
+function computeFollowExpireAt(baseTime?: string): string | null {
+  if (!form.followDuration) return null
+  const base = baseTime ? new Date(baseTime) : new Date()
+  if (form.followDuration === 7) {
+    return new Date(base.getTime() + 7 * 86400000).toISOString()
+  }
+  // 30/90/180 天按自然月近似折算（1/3/6 个月）
+  const months = form.followDuration / 30
+  return addMonths(base, months)
+}
 
 /** 关联股票手动输入 */
 const assocInput = reactive({ stockCode: '', stockName: '' })
@@ -174,9 +199,20 @@ function resetForm() {
   form.occurredAt = ''
   form.level = 'MEDIUM'
   form.status = 'FOLLOWING'
+  form.followDuration = 30
   form.content = ''
   form.note = ''
   form.stockCodes = []
+}
+
+/** 按现有到期时间与关注时间的差值匹配最近的期限选项 */
+function matchFollowDuration(event: InvestmentEvent): number {
+  if (!event.followExpireAt) return 0
+  const diffDays = (new Date(event.followExpireAt).getTime() - new Date(event.followedAt).getTime()) / 86400000
+  if (diffDays < 8) return 7
+  if (diffDays < 45) return 30
+  if (diffDays < 135) return 90
+  return 180
 }
 
 function fillForm(event: InvestmentEvent) {
@@ -184,6 +220,7 @@ function fillForm(event: InvestmentEvent) {
   form.occurredAt = event.occurredAt
   form.level = event.level
   form.status = event.status
+  form.followDuration = matchFollowDuration(event)
   form.content = event.content || ''
   form.note = event.note || ''
   // 编辑时仅回填手动关联（AI 关联由 AI 评估维护，不在此处编辑）
@@ -222,6 +259,8 @@ async function handleConfirm() {
         occurredAt: form.occurredAt,
         level: form.level,
         status: form.status,
+        // 关注到期时间以原关注时间为基准重新计算
+        followExpireAt: computeFollowExpireAt(props.event.followedAt),
         content: form.content || undefined,
         note: form.note || undefined,
         // 编辑时始终提交手动关联（空数组=清空），覆盖服务端 MANUAL 关联
@@ -233,6 +272,8 @@ async function handleConfirm() {
         title: form.title,
         occurredAt: form.occurredAt,
         level: form.level,
+        // 新建以当前时间（即后端关注时间）为基准计算到期时间
+        followExpireAt: computeFollowExpireAt(),
         content: form.content || undefined,
         note: form.note || undefined,
         stockCodes,
@@ -267,7 +308,7 @@ async function handleConfirm() {
 .stock-assoc__tip {
   margin-top: 6px;
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
   line-height: 1.5;
 }
 </style>

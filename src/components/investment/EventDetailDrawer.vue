@@ -14,6 +14,14 @@
         <el-descriptions-item label="事件">{{ event.title }}</el-descriptions-item>
         <el-descriptions-item label="发生时间">{{ formatDateTime(event.occurredAt) }}</el-descriptions-item>
         <el-descriptions-item label="关注时间">{{ formatDateTime(event.followedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="持续关注">
+          <el-tag size="small" :type="followExpireCell(event).tagType as any">
+            {{ followExpireCell(event).text }}
+          </el-tag>
+          <span v-if="event.followExpireAt && event.status !== 'IGNORED'" class="expire-date">
+            （{{ formatDateTime(event.followExpireAt) }} 到期）
+          </span>
+        </el-descriptions-item>
         <el-descriptions-item label="等级">
           <el-tag size="small" :type="levelTagType(event.level)">{{ levelLabel(event.level) }}</el-tag>
         </el-descriptions-item>
@@ -161,6 +169,7 @@ import {
   statusTagType,
   aiEvalLabel,
   aiEvalTagType,
+  followExpireCell,
 } from '@/utils/investmentEvent'
 
 const props = defineProps<{
@@ -253,6 +262,12 @@ function changeClass(pct: number | null | undefined) {
 <style scoped>
 .event-meta {
   margin-bottom: 8px;
+}
+
+.expire-date {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 .event-content {

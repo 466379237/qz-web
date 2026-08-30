@@ -104,8 +104,11 @@
           <el-button type="success" :loading="saving" :disabled="!isDirty" @click="handleSaveConfig">
             保存配置
           </el-button>
-          <el-button type="primary" :loading="running" @click="handleRun">
+          <el-button type="primary" :loading="running" :disabled="running" @click="handleRun">
             发送调试
+          </el-button>
+          <el-button v-if="running" type="danger" :loading="cancelling" @click="handleCancel">
+            取消调试
           </el-button>
           <span class="form-tip">{{ isDirty ? '有未保存修改，调试将使用库中已保存配置；请先保存后再调试' : runTipText }}</span>
         </el-form-item>
@@ -125,16 +128,19 @@
 
         <!-- 返回日志 -->
         <el-tab-pane label="返回日志" name="response">
-          <template v-if="runStatus === 'error'">
+          <template v-if="runStatus === 'error' || runStatus === 'cancelled' || runStatus === 'interrupted'">
             <el-alert
               v-if="errorMessage"
               :title="errorMessage"
-              type="error"
+              :type="runStatus === 'error' ? 'error' : 'warning'"
               :closable="false"
               show-icon
             />
-            <el-empty v-else description="调用失败" :image-size="60" />
+            <el-empty v-else :description="runStatus === 'cancelled' ? '已取消' : runStatus === 'interrupted' ? '服务重启导致中断' : '调用失败'" :image-size="60" />
           </template>
+          <div v-else-if="running" class="log-block">
+            <span class="form-tip">运行中，每 2 秒自动刷新结果…</span>
+          </div>
           <div v-else-if="responseLog" class="log-block">
             <pre class="log-pre">{{ responseLog }}</pre>
           </div>
@@ -220,9 +226,20 @@
       >
         <!-- 状态列 -->
         <template #col-status="{ row }">
-          <el-tag size="small" :type="row.status === 'success' ? 'success' : 'danger'">
-            {{ row.status === 'success' ? '成功' : '失败' }}
-          </el-tag>
+          <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
+        </template>
+
+        <!-- Token 列 -->
+        <template #col-promptTokens="{ row }">
+          {{ row.promptTokens != null ? row.promptTokens : '—' }}
+        </template>
+        <template #col-completionTokens="{ row }">
+          {{ row.completionTokens != null ? row.completionTokens : '—' }}
+        </template>
+
+        <!-- 成本列 -->
+        <template #col-costYuan="{ row }">
+          {{ row.costYuan != null ? `¥${Number(row.costYuan).toFixed(4)}` : '—' }}
         </template>
 
         <!-- 解析状态列 -->
@@ -252,6 +269,27 @@
       </BaseTable>
     </BaseCard>
 
+    <!-- 用量统计 -->
+    <BaseCard title="用量统计（近 30 天）">
+      <BaseTable
+        :columns="usageColumns"
+        :data="usageStats?.models || []"
+        :loading="usageLoading"
+        :show-pagination="false"
+        :show-actions="false"
+      >
+        <template #col-costYuan="{ row }">
+          {{ row.costYuan != null ? `¥${Number(row.costYuan).toFixed(4)}` : '—' }}
+        </template>
+        <template #col-avgDurationMs="{ row }">
+          {{ row.avgDurationMs != null ? `${Math.round(Number(row.avgDurationMs))}ms` : '—' }}
+        </template>
+        <template #empty>
+          <el-empty description="暂无用量数据" :image-size="60" />
+        </template>
+      </BaseTable>
+    </BaseCard>
+
     <!-- 运行记录详情弹窗 -->
     <el-dialog
       v-model="runDetailVisible"
@@ -261,11 +299,15 @@
     >
       <div v-if="runDetail" class="run-detail">
         <div class="run-meta">
-          <el-tag size="small" :type="runDetail.status === 'success' ? 'success' : 'danger'">
-            {{ runDetail.status === 'success' ? '成功' : '失败' }}
-          </el-tag>
+          <el-tag size="small" :type="statusTagType(runDetail.status)">{{ statusText(runDetail.status) }}</el-tag>
           <span class="run-meta-item">模型：{{ runDetail.modelName }}</span>
           <span class="run-meta-item">耗时：{{ runDetail.durationMs != null ? `${runDetail.durationMs}ms` : '—' }}</span>
+          <span class="run-meta-item">
+            Token：{{ runDetail.promptTokens != null ? `${runDetail.promptTokens}+${runDetail.completionTokens ?? 0}` : '—' }}
+          </span>
+          <span class="run-meta-item">
+            成本：{{ runDetail.costYuan != null ? `¥${Number(runDetail.costYuan).toFixed(4)}` : '—' }}
+          </span>
           <span class="run-meta-item">时间：{{ formatTime(runDetail.createdAt) }}</span>
         </div>
         <el-alert
@@ -309,15 +351,15 @@
 <script setup lang="ts">
 defineOptions({ name: 'AiModeDetail' })
 
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getAiModes, updateAiMode, runAiMode, getAiModeRuns } from '@/api/aiMode'
+import { getAiModes, updateAiMode, runAiMode, getAiModeRun, cancelAiModeRun, getAiModeRuns, getAiModeUsageStats } from '@/api/aiMode'
 import { getAiModels } from '@/api/aiModel'
 import { getAiSkills } from '@/api/aiSkills'
 import { BaseCard, BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
-import type { AiModeRecord, AiModeRunRecord, AiModelRecord } from '@/types'
+import type { AiModeRecord, AiModeRunRecord, AiModelRecord, AiModeUsageStats } from '@/types'
 import {
   getAiModeTestTemplates,
   getDefaultAiModeTestTemplate,
@@ -330,10 +372,20 @@ const modeId = computed(() => Number(route.query.modeId) || 0)
 /** 模式数据（从列表接口按 id 查找） */
 const mode = ref<AiModeRecord | null>(null)
 const isMultiAgent = computed(() => mode.value?.runMode === 'multi_agent')
+/** 多 Agent 角色数（从 agentConfig 解析，损坏时按 4 提示） */
+const agentRoleCount = computed(() => {
+  try {
+    const cfg = mode.value?.agentConfig ? JSON.parse(mode.value.agentConfig) : null
+    return Array.isArray(cfg?.roles) && cfg.roles.length ? cfg.roles.length : 4
+  } catch {
+    return 4
+  }
+})
+
 const runTipText = computed(() =>
   isMultiAgent.value
-    ? '将并行调用 4 个角色 Agent 并再汇总（约 1–3 分钟），请耐心等待'
-    : '多技能大请求 LLM 处理可能较慢（最长约 60 秒），请耐心等待',
+    ? `将并行调用 ${agentRoleCount.value} 个角色 Agent 并再汇总（约 1–3 分钟），可中途取消`
+    : '多技能大请求 LLM 处理可能较慢（最长约 60 秒），可中途取消',
 )
 
 /** 大模型列表与下拉选项 */
@@ -486,6 +538,8 @@ async function handleSaveConfig() {
       enabled: mode.value.enabled,
       runMode: mode.value.runMode,
       agentConfig: mode.value.agentConfig,
+      temperature: mode.value.temperature != null ? Number(mode.value.temperature) : null,
+      maxTokens: mode.value.maxTokens != null ? Number(mode.value.maxTokens) : null,
     })
     ElMessage.success('配置已保存，后续调试与业务调用将使用新配置')
     await loadMode()
@@ -507,10 +561,21 @@ async function loadModels() {
 /** 加载技能列表 */
 async function loadSkills() {
   const res = await getAiSkills()
-  skillsList.value = res.data || []
+  skillsList.value = (res.data || []) as any[]
 }
 
-/** 发送调试：仅使用库中已保存的 Skills/提示词（不传覆盖字段） */
+/** 发送调试：异步启动（立刻返回 runId），前端每 2 秒轮询结果，可中途取消 */
+const currentRunId = ref(0)
+const cancelling = ref(false)
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
 async function handleRun() {
   if (!debugForm.modelId) {
     ElMessage.warning('请选择大模型')
@@ -525,34 +590,87 @@ async function handleRun() {
     return
   }
   running.value = true
+  runStatus.value = 'running'
+  errorMessage.value = ''
+  responseLog.value = ''
+  requestLog.value = ''
+  parseResult.value = null
+  parseStatus.value = 'none'
+  activeTab.value = 'response'
   try {
     // 不传 skillIds / systemPrompt，后端使用 ai_modes 已保存配置（与业务调用一致）
     const res = await runAiMode(modeId.value, {
       modelId: debugForm.modelId,
       input: debugForm.input,
-    }, { multiAgent: isMultiAgent.value })
-    const data = res.data
-    // 展示结果（成功或失败均落库返回）
-    requestLog.value = data.requestLog
-    responseLog.value = data.responseLog
-    parseResult.value = data.parseResult
-    parseStatus.value = data.parseStatus
-    runStatus.value = data.run?.status || 'success'
-    errorMessage.value = data.run?.errorMessage || ''
-    activeTab.value = Array.isArray(data.parseResult?.agentTraces) ? 'traces' : 'response'
-    if (data.run?.status === 'error') {
-      ElMessage.error(data.run.errorMessage || '调试失败')
-    } else {
-      ElMessage.success('调试完成')
-    }
-    await loadRuns()
+    })
+    currentRunId.value = res.data.runId
+    startPolling(res.data.runId)
   } catch (e: any) {
-    // 业务失败（模式停用/模型缺失等），拦截器已提示
+    // 启动失败（模式停用/模型缺失等），拦截器已提示
+    running.value = false
+    currentRunId.value = 0
     errorMessage.value = e?.message || ''
     runStatus.value = 'error'
     activeTab.value = 'response'
+  }
+}
+
+/** 每 2 秒轮询运行记录，直到状态不再是 running */
+function startPolling(runId: number) {
+  stopPolling()
+  pollTimer = setInterval(async () => {
+    try {
+      const res = await getAiModeRun(runId)
+      const run = res.data
+      if (run.status !== 'running') {
+        stopPolling()
+        await finishRun(run)
+      }
+    } catch {
+      // 单次轮询失败静默，等下一轮
+    }
+  }, 2000)
+}
+
+/** 运行结束：把落库记录渲染到结果区 */
+async function finishRun(run: AiModeRunRecord) {
+  running.value = false
+  currentRunId.value = 0
+  requestLog.value = run.requestLog || ''
+  responseLog.value = run.responseLog || ''
+  let parsed: Record<string, any> | null = null
+  try {
+    parsed = run.parseResult ? JSON.parse(run.parseResult) : null
+  } catch {
+    parsed = null
+  }
+  parseResult.value = parsed
+  parseStatus.value = run.parseStatus
+  runStatus.value = run.status
+  errorMessage.value = run.errorMessage || ''
+  activeTab.value = run.status === 'success' && Array.isArray(parsed?.agentTraces) ? 'traces' : 'response'
+  if (run.status === 'success') {
+    ElMessage.success('调试完成')
+  } else if (run.status === 'cancelled') {
+    ElMessage.warning('调试已取消')
+  } else {
+    ElMessage.error(run.errorMessage || '调试失败')
+  }
+  await Promise.all([loadRuns(), loadUsageStats()])
+}
+
+/** 取消当前运行中的调试 */
+async function handleCancel() {
+  if (!currentRunId.value || cancelling.value) return
+  cancelling.value = true
+  try {
+    await cancelAiModeRun(currentRunId.value)
+    ElMessage.info('已请求取消，等待任务停止…')
+    // 最终状态由轮询确认
+  } catch (e: any) {
+    ElMessage.error(e?.message || '取消失败')
   } finally {
-    running.value = false
+    cancelling.value = false
   }
 }
 
@@ -569,8 +687,27 @@ const runColumns: ColumnConfig[] = [
   { prop: 'status', label: '状态', width: 80, align: 'center' },
   { prop: 'parseStatus', label: '解析', width: 90, align: 'center' },
   { prop: 'durationMs', label: '耗时(ms)', width: 100, align: 'right' },
+  { prop: 'promptTokens', label: '输入tok', width: 90, align: 'right' },
+  { prop: 'completionTokens', label: '输出tok', width: 90, align: 'right' },
+  { prop: 'costYuan', label: '成本', width: 100, align: 'right' },
   { prop: 'inputContent', label: '测试输入', minWidth: 200, ellipsis: true },
 ]
+
+/** 状态标签（running|success|error|cancelled|interrupted） */
+function statusText(status: string) {
+  if (status === 'success') return '成功'
+  if (status === 'running') return '运行中'
+  if (status === 'cancelled') return '已取消'
+  if (status === 'interrupted') return '已中断'
+  return '失败'
+}
+
+function statusTagType(status: string): 'success' | 'warning' | 'info' | 'danger' {
+  if (status === 'success') return 'success'
+  if (status === 'running') return 'warning'
+  if (status === 'cancelled' || status === 'interrupted') return 'info'
+  return 'danger'
+}
 
 async function loadRuns() {
   runsLoading.value = true
@@ -594,6 +731,33 @@ function handleSizeChange(size: number) {
   runsPageSize.value = size
   runsPage.value = 1
   loadRuns()
+}
+
+/** 用量统计（近 30 天，按模型分组） */
+const usageStats = ref<AiModeUsageStats | null>(null)
+const usageLoading = ref(false)
+
+const usageColumns: ColumnConfig[] = [
+  { prop: 'modelName', label: '模型', minWidth: 140 },
+  { prop: 'runs', label: '运行次数', width: 90, align: 'right' },
+  { prop: 'successRuns', label: '成功', width: 70, align: 'right' },
+  { prop: 'promptTokens', label: '输入 tokens', width: 110, align: 'right' },
+  { prop: 'completionTokens', label: '输出 tokens', width: 110, align: 'right' },
+  { prop: 'totalTokens', label: '总 tokens', width: 110, align: 'right' },
+  { prop: 'costYuan', label: '成本', width: 110, align: 'right' },
+  { prop: 'avgDurationMs', label: '平均耗时', width: 100, align: 'right' },
+]
+
+async function loadUsageStats() {
+  usageLoading.value = true
+  try {
+    const res = await getAiModeUsageStats(modeId.value, { days: 30 })
+    usageStats.value = res.data || null
+  } catch {
+    usageStats.value = null
+  } finally {
+    usageLoading.value = false
+  }
 }
 
 /** 查看运行记录详情 */
@@ -637,7 +801,11 @@ onMounted(async () => {
     return
   }
   await Promise.all([loadMode({ applyDefaultInput: true }), loadModels(), loadSkills()])
-  await loadRuns()
+  await Promise.all([loadRuns(), loadUsageStats()])
+})
+
+onUnmounted(() => {
+  stopPolling()
 })
 </script>
 

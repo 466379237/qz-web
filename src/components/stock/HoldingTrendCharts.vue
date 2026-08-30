@@ -195,7 +195,7 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 /* ===== 自定义折叠卡片（与 PersonalReview 视觉一致） ===== */
 .collapse-card {
   margin-top: 8px;
-  border: 1px solid var(--border, #ebeef5);
+  border: 1px solid var(--border, var(--border));
   border-radius: 6px;
   overflow: hidden;
 }
@@ -260,17 +260,17 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
   gap: 8px 8px;
   margin-bottom: 6px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--border, #ebeef5);
+  border-bottom: 1px solid var(--border, var(--border));
 }
 
 .chart-toolbar__label {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-primary, #303133);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .chart-toolbar__hint {
   font-size: 12px;
-  color: var(--text-secondary, #909399);
+  color: var(--text-secondary, var(--text-tertiary));
 }
 </style>

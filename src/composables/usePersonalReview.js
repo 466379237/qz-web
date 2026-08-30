@@ -510,7 +510,6 @@ export function usePersonalReview() {
           stockLock: data.stockLock,
           amountLock: data.amountLock,
           // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数，切换股票回填依赖此映射）
-          stopProfitLoss: data.stopProfitLoss || '',
           pullbackSellPeak: data.pullbackSellPeak,
           pullbackSellCumulative: data.pullbackSellCumulative,
           bounceBuyLow: data.bounceBuyLow,
@@ -905,9 +904,28 @@ export function usePersonalReview() {
     }
   }
 
+  // 止损条件必填强提示：每只股票必须有撤离条件（以止损价 > 0 判定，止盈止损开关已废弃）
+  const showStopLossRequired = (actionText) => {
+    const holding = currentHolding.value
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」未配置止损价，无法${actionText}。\n每只股票都必须有撤离条件，请在「条件交易」的「止盈止损」页签中填写「止损价」。`,
+      '止损条件未配置',
+      { type: 'error', confirmButtonText: '去填写', distinguishCancelAndClose: true }
+    ).then(() => {}).catch(() => {})
+  }
+
+  // 止损是否已配置：止损价 > 0（止盈止损开关字段已废弃，不再参考）
+  const hasStopLossCondition = () => Number(strategyForm.stopLossPrice) > 0
+
   const handleNext = async () => {
     // 如果没有未编辑的持股，不执行
     if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
+
+    // 止损条件必填校验：每只股票必须有撤离条件，未配置止损价则拦截
+    if (!hasStopLossCondition()) {
+      await showStopLossRequired('进入下一只')
+      return
+    }
 
     // 保存前必填校验：股票来源、DK状态、复盘笔记
     const isValid = await validateBeforeSave()
@@ -925,17 +943,23 @@ export function usePersonalReview() {
       console.error('保存评估条件失败:', e)
     }
 
-    // note 必填校验已通过，直接保存笔记和策略
-    const tasks = [
-      saveCurrentStrategy().catch(() => {}),
-      saveCurrentHoldingReview().catch(() => {}),
-    ]
-    await Promise.all(tasks)
+    // note 必填校验已通过，直接保存笔记和策略；任一失败都不标 DRAFT、不跳下一只，防止笔记静默丢失
+    const saveResults = await Promise.allSettled([
+      saveCurrentStrategy(),
+      saveCurrentHoldingReview(),
+    ])
+    const failedSaves = saveResults.filter((r) => r.status === 'rejected')
+    if (failedSaves.length > 0) {
+      console.error('保存笔记/策略失败:', failedSaves.map((r) => r.reason))
+      ElMessage.error(`当前股票数据保存失败（${failedSaves.length} 项），请重试，未保存成功前不会跳转下一只`)
+      return
+    }
 
     if (assessmentSaved) {
       ElMessage.success('已保存')
     } else {
       ElMessage.warning('部分数据保存失败，请检查评估条件')
+      return
     }
 
     // 检查当前股票是否有风险，有则弹出确认
@@ -1056,6 +1080,17 @@ export function usePersonalReview() {
       return
     }
 
+    // 止损条件必填校验：每只股票都必须有撤离条件（止损价 > 0，止盈止损开关已废弃）
+    const missingStopLoss = holdings.value.filter(h => {
+      const map = stockPoolDataMap.value[h.stockCode]
+      return !(Number(map?.stopLossPrice) > 0)
+    })
+    if (missingStopLoss.length > 0) {
+      const names = missingStopLoss.map(h => `${h.stockName}(${h.stockCode})`).join('、')
+      ElMessage.error(`以下股票未配置止损价（撤离条件），提交前请先逐只填写「止损价」：${names}`)
+      return
+    }
+
     if (!purchaseCheckLoaded.value) {
       await loadWatchlistPurchaseCheck()
     }
@@ -1146,7 +1181,6 @@ export function usePersonalReview() {
             stockLock: data.stockLock,
             amountLock: data.amountLock,
             // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数）
-            stopProfitLoss: data.stopProfitLoss || undefined,
             // 止盈止损扩展字段（与 getSaveData 一致）
             stopLossBasePrice: data.stopLossBasePrice ?? undefined,
             takeProfitPrice: data.takeProfitPrice ?? undefined,
