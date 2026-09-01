@@ -108,6 +108,7 @@ const routes: RouteRecordRaw[] = [
           { path: 'channels/detail', name: 'InvestmentChannelDetail', component: () => import('@/views/investment/ChannelDetail.vue'), meta: { title: '渠道商股票管理', noCache: true } },
           { path: 'stocks/evaluate', name: 'InvestmentStockEvaluate', component: () => import('@/views/investment/StockEvaluate.vue'), meta: { title: '股票测评' } },
           { path: 'stocks', name: 'InvestmentStocks', component: () => import('@/views/investment/Stocks.vue'), meta: { title: '关注股票' } },
+          { path: 'strategies', name: 'InvestmentStrategies', component: () => import('@/views/investment/Strategies.vue'), meta: { title: '战法管理' } },
         ],
       },
       { path: 'reviews', name: 'Reviews', component: () => import('@/views/reviews/index.vue'), meta: { title: '复盘管理' } },

@@ -24,11 +24,7 @@
       <el-table :data="reviewList" v-loading="loading" style="width: 100%;">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="title" label="复盘标题" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="reviewTime" label="复盘时间" width="170">
-          <template #default="{ row }">
-            {{ formatDateTime(row.reviewTime) }}
-          </template>
-        </el-table-column>
+        <el-table-column prop="overallFeeling" label="总体感受" min-width="250" show-overflow-tooltip />
         <el-table-column prop="positionPercent" label="今日持仓(%)" width="120" align="center">
           <template #default="{ row }">
             <span v-if="row.positionPercent !== null && row.positionPercent !== undefined" class="position-percent">
@@ -73,7 +69,6 @@
             <span v-else class="empty-value">-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="overallFeeling" label="总体感受" min-width="250" show-overflow-tooltip />
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button

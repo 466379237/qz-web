@@ -35,7 +35,7 @@
           />
         </el-form-item>
 
-        <el-form-item label="今日持仓(%)" prop="positionPercent">
+        <el-form-item label="今日持仓" prop="positionPercent">
           <el-input-number
             v-model="form.positionPercent"
             :min="0"
@@ -130,10 +130,6 @@
             </el-form-item>
           </el-tab-pane>
         </el-tabs>
-
-        <el-form-item label="备注">
-          <el-input v-model="form.note" type="textarea" :rows="3" placeholder="可选，填写复盘备注" />
-        </el-form-item>
 
         <el-form-item>
           <el-button type="primary" @click="handleSubmit" :loading="submitting">

@@ -138,6 +138,10 @@ const CB_AI_MODE_CONFIG_KEY = 'cb_ai_mode_id'
 const EVENT_AI_MODE_CONFIG_KEY = 'event_ai_mode_id'
 /** 关注事件选用的大模型配置键（空=全局默认） */
 const EVENT_AI_MODEL_CONFIG_KEY = 'event_ai_model_id'
+/** 渠道商持仓检查选用的 AI 模式配置键（空则回退股票AI模式） */
+const CHANNEL_HOLDING_AI_MODE_CONFIG_KEY = 'channel_holding_ai_mode_id'
+/** 渠道商持仓检查选用的大模型配置键（空=全局默认） */
+const CHANNEL_HOLDING_AI_MODEL_CONFIG_KEY = 'channel_holding_ai_model_id'
 
 const configs = ref<any[]>([])
 const loading = ref(false)
@@ -253,6 +257,14 @@ function isEventAiModelKey(key?: string) {
   return key === EVENT_AI_MODEL_CONFIG_KEY
 }
 
+function isChannelHoldingAiModeKey(key?: string) {
+  return key === CHANNEL_HOLDING_AI_MODE_CONFIG_KEY
+}
+
+function isChannelHoldingAiModelKey(key?: string) {
+  return key === CHANNEL_HOLDING_AI_MODEL_CONFIG_KEY
+}
+
 function isHotspotAiModelKey(key?: string) {
   return key === HOTSPOT_AI_MODEL_CONFIG_KEY
 }
@@ -269,10 +281,14 @@ function isAiModeSelectKey(key?: string) {
     || isEtfAiModeKey(key)
     || isCbAiModeKey(key)
     || isEventAiModeKey(key)
+    || isChannelHoldingAiModeKey(key)
 }
 
 function isOptionalAiModelKey(key?: string) {
-  return isHotspotAiModelKey(key) || isStockEvalAiModelKey(key) || isEventAiModelKey(key)
+  return isHotspotAiModelKey(key)
+    || isStockEvalAiModelKey(key)
+    || isEventAiModelKey(key)
+    || isChannelHoldingAiModelKey(key)
 }
 
 function isProtectedAiConfigKey(key?: string) {

@@ -8,9 +8,14 @@ import type {
   RunAiModeDto,
 } from '@/types'
 
-/** 查询 AI 模式列表（支持按名称关键词过滤） */
+/** 查询 AI 模式列表（支持按名称关键词过滤，全量返回） */
 export function getAiModes(params?: { keyword?: string }) {
   return get<AiModeRecord[]>('/ai-modes', params)
+}
+
+/** 分页查询 AI 模式列表（带 page 时服务端分页返回 {list,total,page,pageSize}） */
+export function getAiModesPage(params?: { page?: number; pageSize?: number; keyword?: string }) {
+  return get<{ list: AiModeRecord[]; total: number; page: number; pageSize: number }>('/ai-modes', params)
 }
 
 /** 创建 AI 模式 */

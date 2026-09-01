@@ -11,11 +11,13 @@ import {
   getReviewDetail,
   saveHoldingReview,
   batchCompleteHoldings,
+  runSingleHoldingAi,
 } from '@/api/review'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { getChannelList, getChannelStocks } from '@/api/channel'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
+import { sortReviewHoldingsBySuggestion } from '@/utils/reviewHoldingSort'
 import { useStockIndicator } from '@/composables/useStockIndicator'
 import { loadDictOptions } from '@/composables/useDataDict'
 import { getSysConfigByKey } from '@/api/sysConfig'
@@ -650,18 +652,64 @@ export function usePersonalReview() {
   /* recalcWarningPrices / 调整最高盈利（preview/handle/loadAdjustPreludeConfigs）
      已抽离至 personalReview/useReviewRisk.js */
 
-  /** 将服务端持股 AI 字段合并到本地列表（保留笔记与排序） */
+  /** 将服务端持股 AI 字段合并到本地列表（保留笔记与排序现场） */
   function mergeHoldingsAiFields(serverHoldings = []) {
     const byId = new Map((serverHoldings || []).map((h) => [h.id, h]))
-    holdings.value = holdings.value.map((h) => {
-      const updated = byId.get(h.id)
-      if (!updated) return h
-      return {
-        ...h,
-        aiAnalysis: updated.aiAnalysis,
-        aiSuggestion: updated.aiSuggestion,
+    // 记录当前展示的股票代码，AI 轮询合并（可能触发重排）后恢复，避免审查中的股票被跳转
+    const prevCode = holdings.value[currentIndex.value]?.stockCode
+    holdings.value = sortReviewHoldingsBySuggestion(
+      holdings.value.map((h) => {
+        const updated = byId.get(h.id)
+        if (!updated) return h
+        return {
+          ...h,
+          aiAnalysis: updated.aiAnalysis,
+          aiSuggestion: updated.aiSuggestion,
+        }
+      })
+    )
+    if (prevCode) {
+      const idx = holdings.value.findIndex((h) => h.stockCode === prevCode)
+      if (idx >= 0) currentIndex.value = idx
+    }
+  }
+
+  /* ===== 单只个股手动 AI 分析（按钮触发，同步等待） ===== */
+
+  /** 单股 AI 分析 loading（按钮态，供 StockAssessmentCard 展示） */
+  const holdingAiLoading = ref(false)
+
+  /**
+   * 手动对当前选中个股执行一次 AI 分析
+   * 后端同步执行并回填该股 aiAnalysis/aiSuggestion（aiReviewResult.stocks upsert），
+   * 成功后合并返回值到 review.aiReviewResult 并按 id 合并持股 AI 字段，刷新单股 AI 复盘展示。
+   */
+  async function runHoldingAi() {
+    const h = currentHolding.value
+    if (!h?.id || holdingAiLoading.value) return
+    holdingAiLoading.value = true
+    try {
+      const res = await runSingleHoldingAi(reviewId.value, h.id)
+      if (res.code !== 0 || !res.data) {
+        throw new Error(res.message || '该股AI分析启动失败')
       }
-    })
+      review.value = {
+        ...(review.value || {}),
+        ...res.data,
+        holdings: holdings.value,
+        aiReviewResult: res.data.aiReviewResult,
+      }
+      mergeHoldingsAiFields(res.data.holdings)
+      ElMessage.success('该股AI分析已完成')
+    } catch (error) {
+      const msg = error?.response?.data?.message || error?.message || '该股AI分析失败，请重试'
+      if (!error?.response || error?.response?.status === 200) {
+        ElMessage.error(msg)
+      }
+      console.error('单股AI分析失败', error)
+    } finally {
+      holdingAiLoading.value = false
+    }
   }
 
   /* retryAiAnalysis / AI 进度轮询（refreshAiProgress/start/stopAiPolling）
@@ -698,15 +746,8 @@ export function usePersonalReview() {
       const res = await getReviewDetail(reviewId.value)
       if (res.code === 0) {
         review.value = res.data
-        // 排序：未编辑（NULL）排前面，草稿（DRAFT）次之，已完成（COMPLETED）最后
-        const rawHoldings = res.data.holdings || []
-        rawHoldings.sort((a, b) => {
-          const order = { 'COMPLETED': 2, 'DRAFT': 1 }
-          const aOrder = a.personalReviewStatus ? (order[a.personalReviewStatus] ?? 0) : 0
-          const bOrder = b.personalReviewStatus ? (order[b.personalReviewStatus] ?? 0) : 0
-          return aOrder - bOrder
-        })
-        holdings.value = rawHoldings
+        // 排序：按渠道商分组优先，非渠道商保持原顺序排最前，渠道商组内按 AI 建议优先级（继续持有优先）
+        holdings.value = sortReviewHoldingsBySuggestion(res.data.holdings || [])
 
         // 初始化笔记：已有笔记直接使用，空笔记自动填入格式模板
         // 同时解析笔记中已保存的【预计明日】【股票方案】，并在 textarea 中移除对应行
@@ -1325,6 +1366,7 @@ export function usePersonalReview() {
     handleSwitchPreviousRecord,
     saveCurrentStrategy, saveCurrentHoldingReview, saveCurrentAssessment,
     validateBeforeSave,
+    holdingAiLoading, runHoldingAi,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
     runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
     runChannelHoldingCheckAiMethod, updateChannelHoldingCheckItem, confirmChannelHoldingCheck,

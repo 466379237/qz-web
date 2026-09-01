@@ -23,11 +23,15 @@
     <BaseCard>
       <BaseTable
         :columns="columns"
-        :data="filteredList"
+        :data="list"
         :loading="loading"
-        :show-pagination="false"
         show-actions
         :action-width="180"
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @page-change="handlePageChange"
+        @size-change="handleSizeChange"
       >
         <!-- 模式名称列：多 Agent 标签 -->
         <template #col-modeName="{ row }">
@@ -171,7 +175,7 @@ defineOptions({ name: 'AiModes' })
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getAiModes, createAiMode, updateAiMode, toggleAiMode, deleteAiMode } from '@/api/aiMode'
+import { getAiModesPage, createAiMode, updateAiMode, toggleAiMode, deleteAiMode } from '@/api/aiMode'
 import { getAiSkills } from '@/api/aiSkills'
 import { getAiModels } from '@/api/aiModel'
 import { SearchBar, BaseCard, BaseTable, EditDialog } from '@/components/base'
@@ -197,22 +201,39 @@ const columns: ColumnConfig[] = [
   { prop: 'enabled', label: '状态', width: 90, align: 'center' },
 ]
 
-/** 搜索过滤（前端按名称关键词） */
-const filters = ref({ searchQuery: '', keyword: '' })
+/** 分页状态 */
+const page = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
 
-const filteredList = computed(() => {
-  if (!filters.value.keyword) return list.value
-  const q = filters.value.keyword.toLowerCase()
-  return list.value.filter((item) => item.modeName?.toLowerCase().includes(q))
-})
+/** 搜索过滤状态（keyword 交给后端过滤） */
+const filters = ref({ searchQuery: '' })
+const keywordRef = ref('')
 
 function handleSearch() {
-  filters.value.keyword = filters.value.searchQuery
+  keywordRef.value = filters.value.searchQuery
+  page.value = 1
+  loadModes()
 }
 
 function handleReset() {
   filters.value.searchQuery = ''
-  filters.value.keyword = ''
+  keywordRef.value = ''
+  page.value = 1
+  loadModes()
+}
+
+/** 页码切换：更新当前页并重新加载 */
+function handlePageChange(p: number) {
+  page.value = p
+  loadModes()
+}
+
+/** 每页条数变化：回到第一页并重新加载 */
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  page.value = 1
+  loadModes()
 }
 
 /** 表单校验规则 */
@@ -303,12 +324,17 @@ function addRole() {
   if (form.value.agentRoles.length < 8) form.value.agentRoles.push(emptyRole())
 }
 
-/** 加载模式列表 */
+/** 加载模式列表（后端分页＋关键词过滤） */
 async function loadModes() {
   loading.value = true
   try {
-    const res = await getAiModes()
-    list.value = res.data || []
+    const res = await getAiModesPage({
+      page: page.value,
+      pageSize: pageSize.value,
+      keyword: keywordRef.value || undefined,
+    })
+    list.value = res.data.list || []
+    total.value = res.data.total || 0
   } catch (e: any) {
     ElMessage.error(e?.message || '加载数据失败')
   } finally {

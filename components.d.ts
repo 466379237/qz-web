@@ -83,6 +83,7 @@ declare module 'vue' {
     EventBatchImportDialog: typeof import('./src/components/investment/EventBatchImportDialog.vue')['default']
     EventDetailDrawer: typeof import('./src/components/investment/EventDetailDrawer.vue')['default']
     EventDialog: typeof import('./src/components/EventDialog.vue')['default']
+    EventFollowExpireDialog: typeof import('./src/components/investment/EventFollowExpireDialog.vue')['default']
     EventFormDialog: typeof import('./src/components/EventFormDialog.vue')['default']
     FloatingToc: typeof import('./src/components/FloatingToc.vue')['default']
     HoldingTrendCharts: typeof import('./src/components/stock/HoldingTrendCharts.vue')['default']

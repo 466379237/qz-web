@@ -162,6 +162,8 @@ export interface TradingRound {
   closeDate?: string
   /** 本轮次总盈亏 */
   totalProfit?: number
+  /** 归因战法 ID（绩效统计按此归因；null=未归因） */
+  strategyId?: number | null
   createdAt: string
   updatedAt: string
 }

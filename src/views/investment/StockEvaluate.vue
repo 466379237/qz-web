@@ -151,7 +151,10 @@ async function handleAiQuery() {
       aiQueryError.value = run.errorMessage || 'AI 调用失败'
       return
     }
-    aiQueryText.value = result?.responseLog
+    // aiRaw 优先保存 bundle（AI 输出 + 行情/股东户数/融资融券权威覆盖），
+    // 保证关注详情抽屉能展示权威快照字段；bundle 缺失时回退 AI 原文
+    aiQueryText.value = (data.bundle?.stocks?.length ? JSON.stringify(data.bundle, null, 2) : '')
+      || result?.responseLog
       || (result?.parseResult ? JSON.stringify(result.parseResult, null, 2) : '')
     parsed.value = data.parsed || null
     parseOk.value = !!data.parseOk

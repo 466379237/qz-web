@@ -211,7 +211,6 @@ import PlanReviewCard from './components/PlanReviewCard.vue'
 import EventReviewCard from './components/EventReviewCard.vue'
 import AdjustProfitDialog from './components/AdjustProfitDialog.vue'
 import { providePersonalReview } from './composables/usePersonalReviewContext'
-import { buildCurrentAiAssessment } from './reviewFormatters'
 
 /**
  * core composable 组装结果：
@@ -226,7 +225,7 @@ const {
   sectionCollapseMap, showPlanDialog, planSubmitting, planDefaultContent,
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   strategyForm,
-  currentHolding, currentReviewDate, aiReviewResult, officialQuote,
+  currentHolding, currentReviewDate,
   canPersonalReview, completedCount, uneditedHoldings, allDraft, progress,
   watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
   purchaseCheckConfirmed,
@@ -272,10 +271,8 @@ const tocItems = computed(() => {
     { key: 'planReview', label: '关联计划' },
     { key: 'eventTracking', label: '关联事件' },
   ]
-  const hasAiAssessment = !!buildCurrentAiAssessment(currentHolding.value, aiReviewResult.value, officialQuote.value)
   return items.filter((i) => {
     if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
-    if (i.key === 'stockAiReview') return hasAiAssessment
     return true
   })
 })

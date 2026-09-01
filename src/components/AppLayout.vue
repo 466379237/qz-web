@@ -46,6 +46,7 @@
             <el-menu-item index="/investment/events"><span>关注事件</span></el-menu-item>
             <el-menu-item index="/investment/channels"><span>渠道商管理</span></el-menu-item>
             <el-menu-item index="/investment/stocks"><span>关注股票</span></el-menu-item>
+            <el-menu-item index="/investment/strategies"><span>战法管理</span></el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="/settings">
             <template #title><el-icon><Setting /></el-icon><span>系统设置</span></template>

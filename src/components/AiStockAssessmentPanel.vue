@@ -207,7 +207,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { LineChart } from 'echarts/charts'
@@ -218,6 +218,7 @@ import { ElMessage } from 'element-plus'
 import { DataAnalysis } from '@element-plus/icons-vue'
 import type { StockAiAssessmentStock } from '@/types/stockAi'
 import { getMaDiffHistory } from '@/api/review'
+import { useStrategyStore } from '@/stores/strategy'
 
 use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, MarkLineComponent])
 
@@ -247,11 +248,29 @@ const DIMENSION_META = [
   { key: 'divergence' as const, label: '背离判断', indicators: ['RSI', 'MACD', 'Volume', 'KDJ'] },
 ]
 
-/** 战法维度 2 个固定项（固定键 + 中文标签 + 对应指标） */
-const STRATEGY_META = [
+/** 内置战法兜底元数据（战法 store 拉取失败/为空时回退，保证历史数据仍可渲染） */
+const FALLBACK_STRATEGY_META = [
   { key: 'pullbackLine' as const, label: '回跌线套餐（默认）', indicators: ['警戒线', '撤离线'] },
   { key: 'ma3ma8' as const, label: '38战法', indicators: ['3日平均价', '8日平均价'] },
 ]
+
+/**
+ * 战法维度元数据（动态）：由「战法管理」启用战法驱动（维度联动）
+ * 战法管理新增/停用后 store invalidate，本面板下次渲染自动拉新
+ */
+const strategyStore = useStrategyStore()
+const strategyMeta = computed(() => {
+  const list = strategyStore.strategiesRef
+  if (!list.length) return FALLBACK_STRATEGY_META
+  return list.map((s) => ({
+    key: s.strategyKey,
+    label: s.strategyName,
+    indicators: s.indicators || [],
+  }))
+})
+onMounted(() => {
+  strategyStore.fetchEnabled()
+})
 
 /** 战法维度关键数值胶囊（彩色区分；相差胶囊可点击弹出曲线图） */
 export interface StrategyCapsule {
@@ -308,8 +327,9 @@ const indicatorItems = computed(() => {
 })
 
 /**
- * 战法维度列表行（固定输出 2 行：回跌线套餐 + 38战法）
- * 数值由服务端权威回写，前端仅格式化展示并推导「关键数值（彩色胶囊）」「信号」
+ * 战法维度列表行（动态：输出「战法管理」启用战法对应的维度行）
+ * 数值由服务端权威回写，前端仅格式化展示并推导「关键数值（彩色胶囊）」「信号」；
+ * 内置战法（pullbackLine/ma3ma8）有胶囊计算，自建战法仅展示指标标签与分析文本
  */
 const strategyItems = computed(() => {
   const analysis = props.stock?.strategyAnalysis
@@ -317,7 +337,7 @@ const strategyItems = computed(() => {
   const map = new Map<string, any>(
     analysis.map((it) => [String(it?.dimension || ''), it]),
   )
-  return STRATEGY_META.map((m) => {
+  return strategyMeta.value.map((m) => {
     const item = map.get(m.key)
     const text = (v: any) => (v === null || v === undefined || v === '' ? null : String(v))
     const num = (v: any) => {
@@ -328,33 +348,39 @@ const strategyItems = computed(() => {
     const capsules: StrategyCapsule[] = []
     let signal = ''
     if (item) {
+      // 统一信号契约读取：优先 item.values（键 = 输出字段 name），回退旧扁平字段（历史数据兼容）
+      const getVal = (key: string) =>
+        item.values && typeof item.values === 'object' ? item.values[key] : item[key]
       if (m.key === 'pullbackLine') {
         // 回跌线套餐：警戒价 / 撤离价 / 现价 + 触发状态（彩色胶囊）
-        const close = num(item.close)
-        const warning = num(item.warningPrice)
-        const withdrawal = num(item.withdrawalPrice)
+        const closeRaw = getVal('close')
+        const close = num(closeRaw)
+        const warning = num(getVal('warningPrice'))
+        const withdrawal = num(getVal('withdrawalPrice'))
         if (warning) capsules.push({ label: '警戒', value: warning, type: 'warning' })
         if (withdrawal) capsules.push({ label: '撤离', value: withdrawal, type: 'danger' })
         if (close) capsules.push({ label: '现价', value: close, type: 'info' })
-        signal = '数据不足'
-        if (close && warning) {
-          if (withdrawal && Number(item.close) <= Number(item.withdrawalPrice)) signal = '触发撤离'
-          else if (Number(item.close) <= Number(item.warningPrice)) signal = '触发警戒'
+        // signal 由后端统一契约回写；旧数据无 signal 时本地推导（口径与后端一致）
+        const contractSignal = text(item.signal)
+        signal = contractSignal || '数据不足'
+        if (!contractSignal && close && warning) {
+          if (withdrawal && Number(closeRaw) <= Number(getVal('withdrawalPrice'))) signal = '触发撤离'
+          else if (Number(closeRaw) <= Number(getVal('warningPrice'))) signal = '触发警戒'
           else signal = '高于警戒线'
         }
       } else if (m.key === 'ma3ma8') {
         // 38战法：MA3 / MA8 / 现价 / 相差（相差可点击弹出历史曲线）
-        const ma3 = num(item.ma3)
-        const ma8 = num(item.ma8)
-        const close = num(item.close)
+        const ma3 = num(getVal('ma3'))
+        const ma8 = num(getVal('ma8'))
+        const close = num(getVal('close'))
         if (ma3) capsules.push({ label: 'MA3', value: ma3, type: 'primary' })
         if (ma8) capsules.push({ label: 'MA8', value: ma8, type: 'warning' })
         if (close) capsules.push({ label: '现价', value: close, type: 'info' })
         // 相差：带符号百分比 + 较昨日放大/缩小；A股配色（正=红/多头，负=绿/空头）
-        const rawDiff = item.diffPct != null && !Number.isNaN(Number(item.diffPct)) ? Number(item.diffPct) : null
+        const rawDiff = getVal('diffPct') != null && !Number.isNaN(Number(getVal('diffPct'))) ? Number(getVal('diffPct')) : null
         if (rawDiff != null) {
           const diffText = `${rawDiff.toFixed(2)}%`
-          const diffChange = text(item.diffChange)
+          const diffChange = text(getVal('diffChange'))
           const suffix = diffChange === '放大' ? ' ↑放大' : diffChange === '缩小' ? ' ↓缩小' : diffChange === '持平' ? ' 持平' : ''
           capsules.push({
             label: '相差',
@@ -364,7 +390,8 @@ const strategyItems = computed(() => {
             diffPct: rawDiff,
           })
         }
-        signal = [text(item.state), text(item.cross)].filter(Boolean).join('；') || '数据不足'
+        // signal 由后端统一契约回写（state+cross 拼接）；旧数据回退本地拼接
+        signal = text(item.signal) || [text(getVal('state')), text(getVal('cross'))].filter(Boolean).join('；') || '数据不足'
       }
     }
     return {

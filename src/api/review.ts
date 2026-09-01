@@ -74,6 +74,14 @@ export function completeReview(id: number | string) {
   return post<ReviewRecord>(url, {}, config)
 }
 
+/** 手动对单只持股执行 AI 分析（支持 uuid 或数字 id；同步等待，前端按钮 loading） */
+export function runSingleHoldingAi(id: number | string, holdingId: number) {
+  const { url, params } = buildReviewUrl(id, `/holdings/${holdingId}/run-ai`)
+  const config: AxiosRequestConfig = { timeout: 900000 }
+  if (params) config.params = params
+  return post<ReviewRecord>(url, {}, config)
+}
+
 /** 更新持股明细笔记 */
 export function updateHoldingNote(holdingId: number, data: UpdateHoldingNoteDto) {
   return putReq<ReviewRecord>(`/reviews/holdings/${holdingId}/note`, data)

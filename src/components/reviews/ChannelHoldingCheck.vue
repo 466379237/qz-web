@@ -25,6 +25,8 @@ const emit = defineEmits<{
 
 /** AI 建议标签颜色映射 */
 const AI_SUGGEST_TAG: Record<string, string> = { 继续持有: 'success', 减仓: 'warning', 卖出: 'danger' }
+/** AI 建议优先级：越小越靠前（继续持有 > 减仓 > 卖出 > 未分析/其他） */
+const AI_SUGGEST_PRIORITY: Record<string, number> = { 继续持有: 0, 减仓: 1, 卖出: 2 }
 /** 人工决策选项 */
 const DECISION_OPTIONS = ['继续持有', '不再持有']
 
@@ -37,7 +39,24 @@ const allDecided = computed(() =>
 )
 const confirmed = computed(() => status.value === 'CONFIRMED')
 
-/** 按渠道商分组展示（items 平铺，前端按 channelId 聚合） */
+/** 获取 AI 建议优先级（未分析/未知建议统一按最低优先级 3 处理） */
+function suggestPriority(suggest: string | null | undefined) {
+  const s = String(suggest || '').trim() as ChannelHoldingSuggest
+  return AI_SUGGEST_PRIORITY[s] ?? 3
+}
+
+/** 单只股票安全得分（安全优先：继续持有 2 分 > 减仓 1 分 > 卖出 0 分 > 未分析 0 分） */
+function safetyScore(suggest: string | null | undefined) {
+  const s = String(suggest || '').trim()
+  if (s === '继续持有') return 2
+  if (s === '减仓') return 1
+  return 0
+}
+
+/**
+ * 按渠道商分组展示；组内按 AI 建议优先级排序（继续持有 > 减仓 > 卖出 > 未分析），
+ * 渠道商间按安全均分降序（安全优先：继续持有占比越高的渠道商排越前；均分相同保持原顺序）
+ */
 const groups = computed(() => {
   const map = new Map<number, { channelId: number; channelName: string; items: ChannelHoldingCheckItem[] }>()
   for (const it of items.value) {
@@ -48,7 +67,17 @@ const groups = computed(() => {
     }
     group.items.push(it)
   }
-  return Array.from(map.values())
+  const list = Array.from(map.values())
+  // 组内按 AI 建议优先级排序（Array.prototype.sort 稳定，同级保持原顺序）
+  for (const g of list) {
+    g.items.sort((a, b) => suggestPriority(a.aiSuggest) - suggestPriority(b.aiSuggest))
+  }
+  // 渠道商间按安全均分降序（安全优先；均分相同保持原顺序）
+  return list.sort((a, b) => {
+    const scoreA = a.items.reduce((s, it) => s + safetyScore(it.aiSuggest), 0) / a.items.length
+    const scoreB = b.items.reduce((s, it) => s + safetyScore(it.aiSuggest), 0) / b.items.length
+    return scoreB - scoreA
+  })
 })
 
 function formatPrice(val: number | null | undefined) {
@@ -65,6 +94,27 @@ function formatChange(val: number | null | undefined) {
 
 function suggestTagType(suggest: string | null | undefined) {
   return (suggest && AI_SUGGEST_TAG[suggest]) || 'info'
+}
+
+/** 战法匹配度标签颜色（高=success/中=warning/低=info/danger） */
+function matchTagType(match: string | null | undefined) {
+  const m = String(match || '').trim()
+  if (m === '高') return 'success'
+  if (m === '中') return 'warning'
+  if (m === '低') return 'danger'
+  return 'info'
+}
+
+/** 判断该股票是否携带多维智库三维度结构（任一命中即渲染维度卡片），用于新旧模式兼容 */
+function hasDimensions(item: ChannelHoldingCheckItem) {
+  const a = item?.aiAssessment
+  return Boolean(
+    a &&
+    (a.volumeAnalysis ||
+      (Array.isArray(a.strategyMatch) && a.strategyMatch.length) ||
+      a.sectorHeat ||
+      (Array.isArray(a.missingInfo) && a.missingInfo.length)),
+  )
 }
 
 function onDecisionChange(item: { stockId: number; manualDecision?: string | null; manualNote?: string | null }) {
@@ -185,6 +235,54 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
               >{{ item.aiSuggest }}</el-tag>
               <span v-else class="chc-muted">{{ aiLoading || status === 'AI_RUNNING' ? '分析中…' : '尚未分析' }}</span>
               <p v-if="item.aiReason" class="chc-reason">{{ item.aiReason }}</p>
+
+              <!-- 多维智库模式：三维度卡片（量能/战法/板块热度 + 缺失标注） -->
+              <div
+                v-if="hasDimensions(item)"
+                class="chc-dims"
+              >
+                <div v-if="item.aiAssessment?.volumeAnalysis" class="chc-dim">
+                  <span class="chc-dim-title">量能指标</span>
+                  <div class="chc-dim-body">
+                    <p v-if="item.aiAssessment.volumeAnalysis.trend" class="chc-dim-row"><span class="chc-dim-key">趋势</span>{{ item.aiAssessment.volumeAnalysis.trend }}</p>
+                    <p v-if="item.aiAssessment.volumeAnalysis.priceVolumeRelation" class="chc-dim-row"><span class="chc-dim-key">量价</span>{{ item.aiAssessment.volumeAnalysis.priceVolumeRelation }}</p>
+                    <p v-if="item.aiAssessment.volumeAnalysis.fundFlow" class="chc-dim-row"><span class="chc-dim-key">资金</span>{{ item.aiAssessment.volumeAnalysis.fundFlow }}</p>
+                    <p v-if="item.aiAssessment.volumeAnalysis.evidence" class="chc-dim-evidence">{{ item.aiAssessment.volumeAnalysis.evidence }}</p>
+                  </div>
+                </div>
+
+                <div v-if="item.aiAssessment?.strategyMatch?.length" class="chc-dim">
+                  <span class="chc-dim-title">启动战法匹配度</span>
+                  <div class="chc-dim-body">
+                    <div v-for="(s, i) in item.aiAssessment.strategyMatch" :key="i" class="chc-dim-strategy">
+                      <div class="chc-dim-shead">
+                        <span class="chc-dim-sname">{{ s.strategy }}</span>
+                        <el-tag v-if="s.match" size="small" :type="matchTagType(s.match)" effect="light">{{ s.match }}</el-tag>
+                      </div>
+                      <p v-if="s.relationship" class="chc-dim-row">{{ s.relationship }}</p>
+                      <p v-if="s.reason" class="chc-dim-row">{{ s.reason }}</p>
+                      <span v-if="s.dataState" class="chc-dim-state">{{ s.dataState }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-if="item.aiAssessment?.sectorHeat" class="chc-dim">
+                  <span class="chc-dim-title">板块热度</span>
+                  <div class="chc-dim-body">
+                    <p v-if="item.aiAssessment.sectorHeat.sector" class="chc-dim-row"><span class="chc-dim-key">板块</span>{{ item.aiAssessment.sectorHeat.sector }}</p>
+                    <p v-if="item.aiAssessment.sectorHeat.heat" class="chc-dim-row"><span class="chc-dim-key">热度</span>{{ item.aiAssessment.sectorHeat.heat }}</p>
+                    <p v-if="item.aiAssessment.sectorHeat.rotation" class="chc-dim-row"><span class="chc-dim-key">轮动</span>{{ item.aiAssessment.sectorHeat.rotation }}</p>
+                    <p v-if="item.aiAssessment.sectorHeat.evidence" class="chc-dim-evidence">{{ item.aiAssessment.sectorHeat.evidence }}</p>
+                  </div>
+                </div>
+
+                <div v-if="item.aiAssessment?.missingInfo?.length" class="chc-dim chc-dim--missing">
+                  <span class="chc-dim-title">数据缺失标注</span>
+                  <div class="chc-dim-body">
+                    <p v-for="(m, i) in item.aiAssessment.missingInfo" :key="i" class="chc-dim-missing">{{ m }}</p>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="chc-manual">
@@ -358,6 +456,72 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
 .chc-muted {
   font-size: 13px;
   color: var(--el-text-color-placeholder);
+}
+.chc-dims {
+  margin: 8px 0 0 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chc-dim {
+  padding: 7px;
+  border: 1px solid var(--el-border-color-extra-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-blank, #fff);
+}
+.chc-dim--missing {
+  border-color: var(--el-color-warning-light-7);
+  background: var(--el-color-warning-light-9);
+}
+.chc-dim-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.chc-dim-body {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  line-height: 1.6;
+}
+.chc-dim-row {
+  margin: 0 0 3px;
+}
+.chc-dim-key {
+  display: inline-block;
+  min-width: 44px;
+  color: var(--el-text-color-secondary);
+  margin-right: 6px;
+}
+.chc-dim-evidence {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.chc-dim-strategy {
+  margin-bottom: 4px;
+}
+.chc-dim-strategy:last-child {
+  margin-bottom: 0;
+}
+.chc-dim-shead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.chc-dim-sname {
+  font-weight: 600;
+  font-size: 13px;
+}
+.chc-dim-state {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.chc-dim-missing {
+  margin: 0;
+  color: var(--el-color-warning, #e6a23c);
+  font-size: 12px;
 }
 .chc-manual {
   display: flex;

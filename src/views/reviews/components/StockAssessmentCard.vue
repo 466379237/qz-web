@@ -1,11 +1,32 @@
 <template>
   <div>
-    <!-- AI 复盘结果（与股票测评共用 AiStockAssessmentPanel） -->
-    <div v-if="currentAiAssessment" data-toc-key="stockAiReview">
-      <AiStockAssessmentPanel
-        title="AI 复盘"
-        :stock="currentAiAssessment"
-      />
+    <!-- AI 复盘结果（与股票测评共用 AiStockAssessmentPanel）；恒定展示区块 + 手动「AI 分析」入口 -->
+    <div class="collapse-card" data-toc-key="stockAiReview">
+      <div class="collapse-card__header">
+        <span class="collapse-card__title">AI 复盘</span>
+        <div class="collapse-card__actions">
+          <el-button
+            size="small"
+            type="primary"
+            :loading="holdingAiLoading"
+            @click="runHoldingAi"
+          >
+            {{ currentAiAssessment ? '重新 AI 分析' : 'AI 分析' }}
+          </el-button>
+        </div>
+      </div>
+      <div class="collapse-card__body">
+        <AiStockAssessmentPanel
+          v-if="currentAiAssessment"
+          title="AI 复盘"
+          :stock="currentAiAssessment"
+        />
+        <el-empty
+          v-else
+          description="该股暂无 AI 复盘，点击上方「AI 分析」按钮手动生成"
+          :image-size="72"
+        />
+      </div>
     </div>
 
     <!-- 股票评估 -->
@@ -53,6 +74,7 @@ import { buildCurrentAiAssessment } from '../reviewFormatters'
 const {
   sectionCollapseMap, currentHolding, assessmentConditions, assessmentRef,
   aiReviewResult, officialQuote, toggleSection,
+  holdingAiLoading, runHoldingAi,
 } = usePersonalReviewContext()
 
 /** 把 StockAssessment 实例注册回 core 的 assessmentRef（供保存/校验命令式调用） */
