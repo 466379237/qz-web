@@ -11,7 +11,6 @@ import {
   saveWatchlistPurchaseCheck,
   getChannelHoldingCheck,
   runChannelHoldingCheckAi,
-  saveChannelHoldingCheck,
 } from '@/api/review'
 
 /**
@@ -99,8 +98,12 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
     }
   }
 
+  /**
+   * 确认关注股购入检查：持久化人工决策与确认状态
+   * @returns {Promise<boolean>} 是否确认成功（供页面判断是否跳转独立渠道商持仓检查页）
+   */
   async function confirmWatchlistPurchaseCheck() {
-    if (!reviewId.value || !watchlistPurchaseCheck.value) return
+    if (!reviewId.value || !watchlistPurchaseCheck.value) return false
     const items = (watchlistPurchaseCheck.value.items || []).map((it) => ({
       watchlistId: it.watchlistId,
       stockCode: it.stockCode,
@@ -113,12 +116,15 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
       if (res.code === 0) {
         watchlistPurchaseCheck.value = res.data
         ElMessage.success('关注股购入检查已确认')
+        return true
       } else {
         ElMessage.error(res.message || '确认失败')
+        return false
       }
     } catch (e) {
       console.error('确认关注股购入检查失败:', e)
       ElMessage.error(e?.message || '确认失败')
+      return false
     } finally {
       purchaseCheckSaving.value = false
     }
@@ -136,21 +142,11 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
   const channelHoldingCheck = ref(null)
   const channelHoldingCheckLoading = ref(false)
   const channelHoldingCheckAiLoading = ref(false)
-  const channelHoldingCheckSaving = ref(false)
   const channelHoldingCheckLoaded = ref(false)
 
   /** 关注股购入检查已确认（无候选或 CONFIRMED）——渠道商持仓检查的前置条件 */
   const purchaseCheckConfirmed = computed(() => {
     const check = watchlistPurchaseCheck.value
-    if (!check) return false
-    if (!Array.isArray(check.items) || check.items.length === 0) return true
-    return check.status === 'CONFIRMED'
-      && check.items.every((it) => Boolean(String(it.manualDecision || '').trim()))
-  })
-
-  /** 无候选或已确认 → 允许完成个人复盘 */
-  const channelHoldingCheckReady = computed(() => {
-    const check = channelHoldingCheck.value
     if (!check) return false
     if (!Array.isArray(check.items) || check.items.length === 0) return true
     return check.status === 'CONFIRMED'
@@ -200,48 +196,6 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
       await loadChannelHoldingCheck().catch(() => {})
     } finally {
       channelHoldingCheckAiLoading.value = false
-    }
-  }
-
-  /** 本地更新单条人工决策 */
-  function updateChannelHoldingCheckItem({ stockId, manualDecision, manualNote }) {
-    const check = channelHoldingCheck.value
-    if (!check?.items) return
-    const idx = check.items.findIndex((it) => Number(it.stockId) === Number(stockId))
-    if (idx < 0) return
-    check.items[idx] = {
-      ...check.items[idx],
-      manualDecision: manualDecision || '',
-      manualNote: manualNote || '',
-    }
-    if (check.status === 'CONFIRMED') {
-      check.status = 'AI_DONE'
-    }
-  }
-
-  async function confirmChannelHoldingCheck() {
-    if (!reviewId.value || !channelHoldingCheck.value) return
-    const items = (channelHoldingCheck.value.items || []).map((it) => ({
-      stockId: it.stockId,
-      channelId: it.channelId,
-      stockCode: it.stockCode,
-      manualDecision: it.manualDecision || '',
-      manualNote: it.manualNote || '',
-    }))
-    channelHoldingCheckSaving.value = true
-    try {
-      const res = await saveChannelHoldingCheck(reviewId.value, { items, confirm: true })
-      if (res.code === 0) {
-        channelHoldingCheck.value = res.data
-        ElMessage.success('渠道商持仓检查已确认')
-      } else {
-        ElMessage.error(res.message || '确认失败')
-      }
-    } catch (e) {
-      console.error('确认渠道商持仓检查失败:', e)
-      ElMessage.error(e?.message || '确认失败')
-    } finally {
-      channelHoldingCheckSaving.value = false
     }
   }
 
@@ -401,10 +355,9 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
     watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
     purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
     loadWatchlistPurchaseCheck, runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
-    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading, channelHoldingCheckSaving,
-    channelHoldingCheckLoaded, channelHoldingCheckReady,
-    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, updateChannelHoldingCheckItem,
-    confirmChannelHoldingCheck, refreshChannelHoldingCheck,
+    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
+    channelHoldingCheckLoaded,
+    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
     startCheckAiTask, maybeStartCheckPolling, stopCheckPolling, resumeCheckPollingIfNeeded,
     resetCheckState,
   }

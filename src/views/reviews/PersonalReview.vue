@@ -71,20 +71,18 @@
               :saving="purchaseCheckSaving"
               @run-ai="runWatchlistPurchaseAi"
               @update:item="updatePurchaseCheckItem"
-              @confirm="confirmWatchlistPurchaseCheck"
+              @confirm="handleConfirmWatchlistPurchase"
+              @add-plan="handleAddPlanForStock"
             />
-            <!-- 渠道商持仓检查：关注股购入检查确认后展示 -->
+            <!-- 渠道商持仓检查：关注股购入检查确认后展示（仅展示 AI 分析，无需人工确认） -->
             <ChannelHoldingCheck
               v-if="purchaseCheckConfirmed"
               data-toc-key="channelHoldingCheck"
               :check="channelHoldingCheck"
               :loading="channelHoldingCheckLoading"
               :ai-loading="channelHoldingCheckAiLoading"
-              :saving="channelHoldingCheckSaving"
               @run-ai="runChannelHoldingCheckAiMethod"
-              @update:item="updateChannelHoldingCheckItem"
-              @confirm="confirmChannelHoldingCheck"
-              @add-stock="handleAddChannelStock"
+              @add-plan="handleAddPlanForStock"
             />
             <div class="wizard-actions">
               <el-button @click="handleBack">
@@ -104,17 +102,19 @@
             </div>
           </div>
 
-          <!-- 个股复盘：持仓信息 / AI复盘+评估 / 策略配置 / 条件交易 / 渠道商参考 / 股票指标 / 复盘笔记 / 关联计划 / 关联事件 -->
+          <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 渠道商参考 / 复盘笔记 -->
           <div v-else-if="currentHolding" class="holding-card">
             <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
+            <EventReviewCard />
+            <PlanReviewCard />
             <StockAssessmentCard />
             <StrategyConfigCard />
+            <KlineChartCard />
+            <AiReviewCard />
+            <IndicatorCard />
             <ConditionTradingCard />
             <ChannelRefCard />
-            <IndicatorCard />
             <ReviewNotesCard />
-            <PlanReviewCard />
-            <EventReviewCard />
 
             <div class="wizard-actions">
               <el-button @click="handlePrev" :disabled="currentIndex === 0">
@@ -149,8 +149,8 @@
   <!-- 添加计划弹框 -->
   <PlanFormDialog
     v-model="showPlanDialog"
-    :stock-code="currentHolding?.stockCode || ''"
-    :stock-name="currentHolding?.stockName || ''"
+    :stock-code="planStock?.stockCode || currentHolding?.stockCode || ''"
+    :stock-name="planStock?.stockName || currentHolding?.stockName || ''"
     :default-date="defaultPlanDate"
     :default-content="planDefaultContent"
     :loading="planSubmitting"
@@ -181,6 +181,7 @@
 defineOptions({ name: 'ReviewPersonal' })
 
 import { ref, computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Plus } from '@element-plus/icons-vue'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
@@ -201,6 +202,8 @@ import { getNextWorkingDay } from '@/utils/holidays'
 // 页面拆分子组件（拆分计划步骤 6）
 import AiReviewOverview from './components/AiReviewOverview.vue'
 import HoldingInfoPanel from './components/HoldingInfoPanel.vue'
+import AiReviewCard from './components/AiReviewCard.vue'
+import KlineChartCard from './components/KlineChartCard.vue'
 import StockAssessmentCard from './components/StockAssessmentCard.vue'
 import StrategyConfigCard from './components/StrategyConfigCard.vue'
 import ConditionTradingCard from './components/ConditionTradingCard.vue'
@@ -220,19 +223,22 @@ import { providePersonalReview } from './composables/usePersonalReviewContext'
 const ctx = usePersonalReview()
 providePersonalReview(ctx)
 
+// 确认后跳转独立渠道商持仓检查页需要路由访问
+const route = useRoute()
+const router = useRouter()
+
 const {
   loading, submitting, aiRetryLoading, review, holdings, currentIndex,
-  sectionCollapseMap, showPlanDialog, planSubmitting, planDefaultContent,
+  sectionCollapseMap, showPlanDialog, planSubmitting, planDefaultContent, planStock,
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   strategyForm,
   currentHolding, currentReviewDate,
   canPersonalReview, completedCount, uneditedHoldings, allDraft, progress,
   watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
   purchaseCheckConfirmed,
-  channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading, channelHoldingCheckSaving,
+  channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
   runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
-  runChannelHoldingCheckAiMethod, updateChannelHoldingCheckItem, confirmChannelHoldingCheck,
-  refreshChannelHoldingCheck,
+  runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
   channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
   retryAiAnalysis,
   handleAddPlan, handlePlanConfirm, handleReviewPlanConfirm,
@@ -241,6 +247,34 @@ const {
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
 const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
+
+/**
+ * 检查面板内「添加计划」：以选中股票打开计划弹窗（目标股票写入 planStock，弹窗回填该股票）
+ * @param {{ stockCode: string, stockName?: string }} stock 选中股票
+ */
+function handleAddPlanForStock(stock: { stockCode: string; stockName?: string }) {
+  handleAddPlan(stock)
+}
+
+/**
+ * 关注股购入检查确认：保存成功后由 watch(purchaseCheckConfirmed) 自动跳转独立「渠道商持仓检查」页
+ * 保存失败则留在原页（错误已由内部提示），保证操作状态正确保存后再跳转
+ */
+async function handleConfirmWatchlistPurchase() {
+  await confirmWatchlistPurchaseCheck()
+}
+
+/**
+ * 关注股购入检查已确认 → 自动跳转独立「渠道商持仓检查」页
+ * 覆盖两种场景：① 用户刚点击「确认购入检查」；② 打开已确认复盘的 URL（刷新/继续个人复盘）
+ * skipRedirect=1（独立页返回）或 autoComplete=1（独立页触发完成）时不跳转，避免循环
+ */
+watch(purchaseCheckConfirmed, (confirmed) => {
+  if (!confirmed) return
+  if (route.query.skipRedirect === '1' || route.query.autoComplete === '1') return
+  const q = route.query.uuid ? { uuid: route.query.uuid } : (route.query.id ? { id: route.query.id } : {})
+  router.replace({ path: '/reviews/channel-holding-check', query: q })
+})
 
 /**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名
@@ -261,15 +295,16 @@ const tocItems = computed(() => {
   const items = [
     { key: 'aiReview', label: 'AI 复盘总览' },
     { key: 'holding', label: '持仓信息' },
-    { key: 'stockAiReview', label: 'AI 复盘' },
+    { key: 'eventTracking', label: '关联事件' },
+    { key: 'planReview', label: '关联计划' },
     { key: 'assessment', label: '股票评估' },
     { key: 'strategyConfig', label: '策略配置' },
+    { key: 'kline', label: 'K线图' },
+    { key: 'stockAiReview', label: 'AI 复盘' },
+    { key: 'indicator', label: '股票指标' },
     { key: 'conditionTrading', label: '条件交易' },
     { key: 'channelRef', label: '渠道商参考' },
-    { key: 'indicator', label: '股票指标' },
     { key: 'reviewNotes', label: '复盘笔记' },
-    { key: 'planReview', label: '关联计划' },
-    { key: 'eventTracking', label: '关联事件' },
   ]
   return items.filter((i) => {
     if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
@@ -283,8 +318,8 @@ const floatingTocRef = ref()
  * @param key 目录项 key（即锚点 data-toc-key）
  */
 function handleTocSelect(key: string) {
-  // 非折叠模块无需展开（持仓信息 / 单股 AI 复盘）
-  if (key === 'holding' || key === 'stockAiReview') return
+  // 持仓信息为非折叠模块，无需展开
+  if (key === 'holding') return
   if (sectionCollapseMap[key] === false) {
     sectionCollapseMap[key] = true
   }

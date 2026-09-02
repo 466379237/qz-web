@@ -73,6 +73,8 @@ export function usePersonalReview() {
   /** 各折叠卡片展开/收起状态 */
   const sectionCollapseMap = reactive({
     aiReview: true,  // AI 复盘总览卡片默认展开
+    stockAiReview: true,  // 单股 AI 复盘卡片默认展开
+    kline: true,  // K线图卡片默认展开
     assessment: true,
     strategyConfig: true,
     conditionTrading: true,  // 条件交易卡片默认展开
@@ -344,13 +346,26 @@ export function usePersonalReview() {
 
   /** 关联计划域（添加计划/计划复盘弹窗、每股计划缓存） */
   const {
-    showPlanDialog, planSubmitting, planDefaultContent,
+    showPlanDialog, planSubmitting, planDefaultContent, planStock,
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
     fetchStockPlans, handleReviewPlan, handleReviewPlanConfirm,
     handleAddPlan, handlePlanConfirm,
   } = useReviewPlans({ currentHolding, currentNote })
+
+  // 关联计划/关联事件折叠状态由数据驱动：无数据（加载完成且为空）自动收起，有数据自动展开；
+  // 切换股票后按新数据重新判定，保证模块显隐与实际数据一致
+  // （置于 useReviewPlans/useStockEvents 解构之后，避免 watch 首次求值触发 TDZ）
+  watch(
+    () => [stockPlansLoading.value, currentStockPlans.value.length,
+      eventsLoading.value, currentStockEvents.value.length,
+      newsLoading.value, currentStockRecentNews.value.length],
+    ([plansLoading, plansLen, evLoading, evLen, newsLoadingFlag, newsLen]) => {
+      if (!plansLoading) sectionCollapseMap.planReview = plansLen > 0
+      if (!evLoading && !newsLoadingFlag) sectionCollapseMap.eventTracking = evLen > 0 || newsLen > 0
+    },
+  )
 
   /** 当前股票的股票方案（与下拉框双向绑定） */
   const currentStockPlan = computed({
@@ -388,10 +403,9 @@ export function usePersonalReview() {
     watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
     purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
     loadWatchlistPurchaseCheck, runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
-    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading, channelHoldingCheckSaving,
-    channelHoldingCheckLoaded, channelHoldingCheckReady,
-    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, updateChannelHoldingCheckItem,
-    confirmChannelHoldingCheck, refreshChannelHoldingCheck,
+    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
+    channelHoldingCheckLoaded,
+    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
     startCheckAiTask, resumeCheckPollingIfNeeded, resetCheckState,
   } = useReviewChecks({ reviewId, canPersonalReview, allDraft })
 
@@ -507,6 +521,7 @@ export function usePersonalReview() {
           gridSellQty: data.gridSellQty,
           gridBuyQty: data.gridBuyQty,
           gridFrozenQty: data.gridFrozenQty,
+          gridPriceLowerLimit: data.gridPriceLowerLimit,
           // 冻结点列表（后端返回 JSON 字符串，syncFromData 内部会 JSON.parse）
           gridFreezePoints: data.gridFreezePoints || '[]',
           stockLock: data.stockLock,
@@ -534,10 +549,10 @@ export function usePersonalReview() {
           dkStatus: data.dkStatus || '',
           // BOLL指标（用户在股票指标中设置，固化到 review_holdings 作为每日历史记录）
           bollStatus: data.bollStatus || '',
-          // 止盈止损扩展字段（回显依赖，与 syncFromData 口径对齐）
-          stopLossBasePrice: data.stopLossBasePrice,
+          // 止盈止损扩展字段（回显依赖，与 syncFromData 口径对齐；基准价已从表单移除）
           takeProfitPrice: data.takeProfitPrice,
           isPullbackSell: data.isPullbackSell || '',
+          pullbackSellPercent: data.pullbackSellPercent,
           stopLossPrice: data.stopLossPrice,
           orderQuantity: data.orderQuantity,
           // 是否盈利（后端根据 highestProfit >= profit_buffer_threshold 判定，清零时重置为 false）
@@ -784,6 +799,9 @@ export function usePersonalReview() {
           holdingStore.fetchSnapshotHistory(code)
           loadOfficialQuote(code)
           fetchStockPlans(code)
+          // 近3天公告/重要资讯（妙想搜索）：首次加载同样需要拉取，
+          // 否则第 1 只股票的资讯恒为空，关联事件卡片会被数据驱动逻辑误收起
+          loadRecentNewsByStock(code)
         }
         fetchPreviousRecord()
         // 批量预载全部持股的关联事件（每股卡片 + 总览区共用缓存）
@@ -801,6 +819,17 @@ export function usePersonalReview() {
       }
       // 预载两类检查候选 + 渠道商 AI 运行中时恢复轮询（刷新页面场景；确认环节也需要候选数据）
       resumeCheckPollingIfNeeded()
+      // 独立渠道商持仓检查页点击「完成个人复盘」→ 携带 autoComplete=1 跳回个人页触发完成
+      // 注意：需等 handleComplete 结束后再清理参数，否则 completion 期间 purchaseCheckConfirmed 变为
+      // true 时，自动跳转 watch 会因看不到 autoComplete 而误跳转
+      if (route.query.autoComplete === '1') {
+        handleComplete().finally(() => {
+          // 完成成功已跳转详情页；失败/取消则清除参数，避免刷新重复触发完成弹窗
+          if (route.path === '/reviews/personal') {
+            router.replace({ path: route.path, query: { ...route.query, autoComplete: undefined } })
+          }
+        })
+      }
     }
   }
 
@@ -958,6 +987,24 @@ export function usePersonalReview() {
   // 止损是否已配置：止损价 > 0（止盈止损开关字段已废弃，不再参考）
   const hasStopLossCondition = () => Number(strategyForm.stopLossPrice) > 0
 
+  // 价格下限是否有效：网格下边界价不得低于止损价（缺任一项不拦截——止损缺失另有强提示）
+  const gridLowerLimitValid = computed(() => {
+    const limit = Number(strategyForm.gridPriceLowerLimit)
+    const stop = Number(strategyForm.stopLossPrice)
+    if (!(limit > 0) || !(stop > 0)) return true
+    return limit >= stop
+  })
+
+  // 价格下限低于止损的强提示（与 showStopLossRequired 同级）
+  const showGridLowerLimitRequired = (actionText) => {
+    const holding = currentHolding.value
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」的价格下限（${strategyForm.gridPriceLowerLimit}）低于止损价（${strategyForm.stopLossPrice}）。\n网格下边界价不得低于止损价，无法${actionText}，请先在「条件交易」的「网格交易」页签中调整「价格下限」。`,
+      '价格下限低于止损',
+      { type: 'error', confirmButtonText: '去调整', distinguishCancelAndClose: true }
+    ).then(() => {}).catch(() => {})
+  }
+
   const handleNext = async () => {
     // 如果没有未编辑的持股，不执行
     if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
@@ -965,6 +1012,12 @@ export function usePersonalReview() {
     // 止损条件必填校验：每只股票必须有撤离条件，未配置止损价则拦截
     if (!hasStopLossCondition()) {
       await showStopLossRequired('进入下一只')
+      return
+    }
+
+    // 价格下限硬性校验：网格下边界价不得低于止损价，违反则拦截
+    if (!gridLowerLimitValid.value) {
+      await showGridLowerLimitRequired('进入下一只')
       return
     }
 
@@ -1132,6 +1185,19 @@ export function usePersonalReview() {
       return
     }
 
+    // 价格下限硬性校验（全部持股）：网格下边界价不得低于止损价，违反则拦截
+    const lowerLimitErrors = holdings.value.filter(h => {
+      const map = stockPoolDataMap.value[h.stockCode]
+      const limit = Number(map?.gridPriceLowerLimit)
+      const stop = Number(map?.stopLossPrice)
+      return (limit > 0 && stop > 0) && limit < stop
+    })
+    if (lowerLimitErrors.length > 0) {
+      const names = lowerLimitErrors.map(h => `${h.stockName}(${h.stockCode})`).join('、')
+      ElMessage.error(`以下股票的价格下限低于止损价，提交前请先逐只调整「价格下限」（网格下边界价不得低于止损价）：${names}`)
+      return
+    }
+
     if (!purchaseCheckLoaded.value) {
       await loadWatchlistPurchaseCheck()
     }
@@ -1140,13 +1206,9 @@ export function usePersonalReview() {
       return
     }
 
-    // 渠道商持仓检查：关注股购入检查确认后加载，未完成则拦截
+    // 渠道商持仓检查：仅确保候选已加载（仅展示 AI 分析，不再作为完成复盘的门禁）
     if (!channelHoldingCheckLoaded.value) {
       await loadChannelHoldingCheck()
-    }
-    if (!channelHoldingCheckReady.value) {
-      ElMessage.warning('请先完成渠道商持仓检查（AI 分析并人工确认）后再提交')
-      return
     }
 
     // 保存前必填校验：当前股票的股票来源、DK状态、复盘笔记
@@ -1213,6 +1275,7 @@ export function usePersonalReview() {
             gridSellQty: data.gridSellQty ?? undefined,
             gridBuyQty: data.gridBuyQty ?? undefined,
             gridFrozenQty: data.gridFrozenQty ?? undefined,
+            gridPriceLowerLimit: data.gridPriceLowerLimit ?? undefined,
             // 冻结点列表：map 存的是后端返回的 JSON 字符串，统一序列化提交
             gridFreezePoints: typeof data.gridFreezePoints === 'string'
               ? (data.gridFreezePoints || undefined)
@@ -1222,10 +1285,10 @@ export function usePersonalReview() {
             stockLock: data.stockLock,
             amountLock: data.amountLock,
             // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数）
-            // 止盈止损扩展字段（与 getSaveData 一致）
-            stopLossBasePrice: data.stopLossBasePrice ?? undefined,
+            // 止盈止损扩展字段（与 getSaveData 一致；基准价已从表单移除）
             takeProfitPrice: data.takeProfitPrice ?? undefined,
             isPullbackSell: data.isPullbackSell || undefined,
+            pullbackSellPercent: data.pullbackSellPercent ?? undefined,
             stopLossPrice: data.stopLossPrice ?? undefined,
             orderQuantity: data.orderQuantity ?? undefined,
             pullbackSellPeak: data.pullbackSellPeak ?? undefined,
@@ -1322,7 +1385,7 @@ export function usePersonalReview() {
     previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
     stockPoolDataMap, stockPoolLoading,
     sectionCollapseMap, strategyFormRef,
-    assessmentRef, assessmentConditions, showPlanDialog, planSubmitting, planDefaultContent,
+    assessmentRef, assessmentConditions, showPlanDialog, planSubmitting, planDefaultContent, planStock,
     // 关联计划相关状态
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
@@ -1350,8 +1413,7 @@ export function usePersonalReview() {
     completedCount, uneditedHoldings, allDraft, progress,
     watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
     purchaseCheckConfirmed,
-    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading, channelHoldingCheckSaving,
-    channelHoldingCheckReady,
+    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
     currentWarningPrice, currentWithdrawalPrice,
@@ -1369,8 +1431,7 @@ export function usePersonalReview() {
     holdingAiLoading, runHoldingAi,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
     runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
-    runChannelHoldingCheckAiMethod, updateChannelHoldingCheckItem, confirmChannelHoldingCheck,
-    refreshChannelHoldingCheck,
+    runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
     // 渠道商确认前置步骤 + 检查项 AI 自动启动链
     channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
     handlePrev, handleNext, handleAddPlan, handlePlanConfirm,

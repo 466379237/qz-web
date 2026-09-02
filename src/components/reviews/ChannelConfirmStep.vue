@@ -80,29 +80,32 @@ function formatChange(val: number | null | undefined) {
           >+ 新增股票</el-button>
         </div>
 
+        <!-- 方块网格：每个股票一个卡片，悬停高亮 -->
         <div class="ccs-list">
           <div v-for="item in group.items" :key="item.stockId" class="ccs-item">
+            <el-popconfirm
+              title="确定从该渠道商移除这只股票？"
+              confirm-button-text="移除"
+              cancel-button-text="取消"
+              width="200"
+              @confirm="emit('remove-stock', group.channelId, item.stockId)"
+            >
+              <template #reference>
+                <el-button size="small" type="danger" plain class="ccs-remove-btn">移除</el-button>
+              </template>
+            </el-popconfirm>
+
             <div class="ccs-item-head">
               <span class="ccs-name">{{ item.stockName }}</span>
               <el-tag size="small" type="info">{{ item.stockCode }}</el-tag>
-              <span class="ccs-quote">
-                {{ formatPrice(item.price) }}
-                <span :class="['ccs-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
-                  {{ formatChange(item.changePct) }}
-                </span>
-                <span class="ccs-date" v-if="item.dataDate">{{ item.dataDate }}</span>
+            </div>
+
+            <div class="ccs-quote">
+              <span class="ccs-price">{{ formatPrice(item.price) }}</span>
+              <span :class="['ccs-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
+                {{ formatChange(item.changePct) }}
               </span>
-              <el-popconfirm
-                title="确定从该渠道商移除这只股票？"
-                confirm-button-text="移除"
-                cancel-button-text="取消"
-                width="200"
-                @confirm="emit('remove-stock', group.channelId, item.stockId)"
-              >
-                <template #reference>
-                  <el-button size="small" type="danger" plain class="ccs-remove-btn">移除</el-button>
-                </template>
-              </el-popconfirm>
+              <span class="ccs-date" v-if="item.dataDate">{{ item.dataDate }}</span>
             </div>
 
             <!-- 渠道商建议区间 -->
@@ -174,35 +177,52 @@ function formatChange(val: number | null | undefined) {
 .ccs-group-head .el-button {
   margin-left: auto;
 }
+/* 方块网格：自适应列数，窄屏自动降列 */
 .ccs-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
   padding: 6px;
 }
 .ccs-item {
-  padding: 10px 7px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
   border: 1px solid var(--el-border-color-extra-light);
   border-radius: 6px;
   background: var(--el-fill-color-lighter);
+  transition: all 0.2s;
+}
+/* 悬停高亮：边框 + 背景 + 阴影 */
+.ccs-item:hover {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 .ccs-item-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  /* 给右上角移除按钮留出空间 */
+  padding-right: 48px;
 }
 .ccs-name {
   font-weight: 600;
   font-size: 15px;
 }
 .ccs-quote {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.ccs-price {
+  font-weight: 600;
 }
 .ccs-chg.up { color: var(--rise); }
 .ccs-chg.down { color: var(--fall); }
@@ -210,14 +230,17 @@ function formatChange(val: number | null | undefined) {
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
+/* 移除按钮固定右上角，不占方块纵向空间 */
 .ccs-remove-btn {
-  margin-left: 8px;
+  position: absolute;
+  top: 6px;
+  right: 6px;
 }
 .ccs-ranges {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: auto;
 }
 .ccs-actions {
   display: flex;

@@ -10,13 +10,15 @@
     destroy-on-close
     @close="handleClose"
   >
-    <el-form label-width="90px">
+    <!-- 单行输入框监听回车键：回车即触发确定（textarea 备注保持回车换行不提交） -->
+    <el-form label-width="90px" @submit.prevent="handleSubmit">
       <el-form-item label="股票代码">
         <el-input
           v-model="formData.stockCode"
           placeholder="如：600519（代码/名称填其一即可）"
           maxlength="10"
           :disabled="saving"
+          @keyup.enter="handleSubmit"
         />
       </el-form-item>
       <el-form-item label="股票名称">
@@ -25,21 +27,22 @@
           placeholder="如：贵州茅台（代码/名称填其一即可）"
           maxlength="32"
           :disabled="saving"
+          @keyup.enter="handleSubmit"
         />
       </el-form-item>
       <el-form-item label="调入区间">
-        <el-input v-model="formData.buyRange" placeholder="可选，如：1500-1550" :disabled="saving" />
+        <el-input v-model="formData.buyRange" placeholder="可选，如：1500-1550" :disabled="saving" @keyup.enter="handleSubmit" />
       </el-form-item>
       <el-form-item label="止损区间">
-        <el-input v-model="formData.stopLossRange" placeholder="可选，如：1450" :disabled="saving" />
+        <el-input v-model="formData.stopLossRange" placeholder="可选，如：1450" :disabled="saving" @keyup.enter="handleSubmit" />
       </el-form-item>
       <el-form-item label="仓位">
-        <el-input v-model="formData.position" placeholder="可选，如：10%" :disabled="saving" />
+        <el-input v-model="formData.position" placeholder="可选，如：10%" :disabled="saving" @keyup.enter="handleSubmit" />
       </el-form-item>
       <el-form-item label="备注">
         <el-input v-model="formData.note" type="textarea" :rows="2" placeholder="可选" :disabled="saving" />
       </el-form-item>
-      <div class="add-stock-tip">点击「确定」后将调用妙想接口校验并自动回填正确的代码与名称</div>
+      <div class="add-stock-tip">点击「确定」或按 Enter 将调用妙想接口校验并自动回填正确的代码与名称</div>
     </el-form>
     <template #footer>
       <el-button @click="handleClose" :disabled="saving">取消</el-button>
@@ -141,6 +144,8 @@ function handleClose() {
  * 不做失焦自动补全，避免不完整输入（如"6"）被错误回填
  */
 async function handleSubmit() {
+  // 防重复提交：回车与点击确定可能连续触发，保存中直接忽略
+  if (saving.value) return
   const stockCode = formData.stockCode.trim()
   const stockName = formData.stockName.trim()
 

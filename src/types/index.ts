@@ -612,6 +612,8 @@ export interface StockPoolItem {
   gridBuyQty?: number
   /** 网格交易-冻结数量 */
   gridFrozenQty?: number
+  /** 网格交易-价格下限（网格下边界价） */
+  gridPriceLowerLimit?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
   /** 网格交易-冻结点列表（JSON 字符串数组，每项含 price/sellQty/buyQty/tier/createdAt） */
@@ -624,12 +626,12 @@ export interface StockPoolItem {
   amountLock?: number
   /** 止盈止损（数据字典：stop_profit_loss，ON=开启/OFF=关闭） */
   stopProfitLoss?: string
-  /** 止盈止损-基准价 */
-  stopLossBasePrice?: number
   /** 止盈止损-止盈价 */
   takeProfitPrice?: number
   /** 止盈止损-是否回落卖出（数据字典：yes_no，YES/NO） */
   isPullbackSell?: string
+  /** 止盈止损-回落卖出百分比(%) */
+  pullbackSellPercent?: number
   /** 止盈止损-止损价 */
   stopLossPrice?: number
   /** 止盈止损-委托数量 */
@@ -693,6 +695,8 @@ export interface StockPoolDto {
   gridBuyQty?: number
   /** 网格交易-冻结数量 */
   gridFrozenQty?: number
+  /** 网格交易-价格下限（网格下边界价） */
+  gridPriceLowerLimit?: number
   /** 网格交易推荐档位（系统自动计算，如 "3.2/3"） */
   gridTier?: string
   /** 网格交易-冻结点列表（JSON 字符串数组，每项含 price/sellQty/buyQty/tier/createdAt） */
@@ -705,12 +709,12 @@ export interface StockPoolDto {
   amountLock?: number
   /** 止盈止损（数据字典：stop_profit_loss，ON=开启/OFF=关闭） */
   stopProfitLoss?: string
-  /** 止盈止损-基准价 */
-  stopLossBasePrice?: number
   /** 止盈止损-止盈价 */
   takeProfitPrice?: number
   /** 止盈止损-是否回落卖出（数据字典：yes_no，YES/NO） */
   isPullbackSell?: string
+  /** 止盈止损-回落卖出百分比(%) */
+  pullbackSellPercent?: number
   /** 止盈止损-止损价 */
   stopLossPrice?: number
   /** 止盈止损-委托数量 */

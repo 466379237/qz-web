@@ -1,5 +1,5 @@
 <template>
-  <!-- 持仓信息锚点：股票头图 / 指标网格 / K线，不含 AI 复盘与后续折叠模块 -->
+  <!-- 持仓信息锚点：股票头图 / 指标网格（K线图已拆分至 KlineChartCard.vue 独立卡片） -->
   <div data-toc-key="holding">
     <div class="stock-info">
       <div class="stock-info-left">
@@ -47,22 +47,6 @@
 
     <!-- 指标网格（收盘价/成本/警戒撤离价/最高盈利/档位/趋势等） -->
     <HoldingMetricsGrid @adjust-profit="emit('adjust-profit')" />
-
-    <!-- K线图 + 盈亏趋势图（共享组件，与 holding-detail 页面共用） -->
-    <HoldingTrendCharts
-      :snapshots="holdingStore.snapshotHistory"
-      :stock-code="currentHolding?.stockCode"
-      :cost-price="currentHolding?.costPrice"
-      :quantity="currentHolding?.quantity"
-      :warning-price="currentWarningPrice"
-      :withdrawal-price="currentWithdrawalPrice"
-      :is-profit="currentRiskStatus?.isProfit"
-      :chart-display-days="chartDisplayDays"
-      :channel-buy-range="currentRiskStatus?.channelBuyRange"
-      :channel-stop-loss-range="currentRiskStatus?.channelStopLossRange"
-      :channel-position="currentRiskStatus?.channelPosition"
-      :start-date="holdingStore.snapshotRoundStartDate || ''"
-    />
   </div>
 </template>
 
@@ -71,7 +55,6 @@ defineOptions({ name: 'HoldingInfoPanel' })
 
 import { computed } from 'vue'
 import { ChatDotRound } from '@element-plus/icons-vue'
-import { HoldingTrendCharts } from '@/components/stock'
 import { getSecurityTypeMeta } from '@/utils/securityType'
 import HoldingMetricsGrid from './HoldingMetricsGrid.vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
@@ -79,11 +62,9 @@ import { usePersonalReviewContext } from '../composables/usePersonalReviewContex
 /** 点击「调整」按钮：由父页面打开调整最高盈利弹窗 */
 const emit = defineEmits(['adjust-profit'])
 
-/** 个人复盘共享上下文 */
+/** 个人复盘共享上下文（K线图相关字段已迁移至 KlineChartCard） */
 const {
-  currentHolding, holdingStore, chartDisplayDays,
-  currentRiskStatus, dangerReasonText, pnlInfo,
-  currentWarningPrice, currentWithdrawalPrice,
+  currentHolding, currentRiskStatus, dangerReasonText, pnlInfo,
 } = usePersonalReviewContext()
 
 /** 当前持股的证券类型元信息（股票/ETF/债券，含标签与关注点提示） */

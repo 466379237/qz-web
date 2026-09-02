@@ -148,15 +148,16 @@ export function useStrategyConfig() {
     form.gridSellQty = data.gridSellQty
     form.gridBuyQty = data.gridBuyQty
     form.gridFrozenQty = data.gridFrozenQty
+    form.gridPriceLowerLimit = data.gridPriceLowerLimit
     // 冻结点列表：后端存 JSON 字符串，解析为数组回显，容错兜底为空数组
     let freezePoints = []
     try { freezePoints = data.gridFreezePoints ? JSON.parse(data.gridFreezePoints) : [] } catch { freezePoints = [] }
     form.gridFreezePoints = freezePoints
     // 条件交易字段同步（止盈止损 + 回落卖出/反弹买入 参数）
-    // 止盈止损扩展字段
-    form.stopLossBasePrice = data.stopLossBasePrice
+    // 止盈止损扩展字段（基准价已从表单移除，不再同步）
     form.takeProfitPrice = data.takeProfitPrice
     form.isPullbackSell = data.isPullbackSell || ''
+    form.pullbackSellPercent = data.pullbackSellPercent
     form.stopLossPrice = data.stopLossPrice
     form.orderQuantity = data.orderQuantity
     form.pullbackSellPeak = data.pullbackSellPeak
@@ -245,15 +246,16 @@ export function useStrategyConfig() {
       gridSellQty: form.gridSellQty ?? undefined,
       gridBuyQty: form.gridBuyQty ?? undefined,
       gridFrozenQty: form.gridFrozenQty ?? undefined,
+      gridPriceLowerLimit: form.gridPriceLowerLimit ?? undefined,
       // 冻结点列表序列化为 JSON 字符串提交（空数组不提交，避免覆盖）
       gridFreezePoints: Array.isArray(form.gridFreezePoints) && form.gridFreezePoints.length
         ? JSON.stringify(form.gridFreezePoints)
         : undefined,
       // 条件交易字段（空串/空值不提交，避免覆盖已有数据）
-      // 止盈止损扩展字段
-      stopLossBasePrice: form.stopLossBasePrice ?? undefined,
+      // 止盈止损扩展字段（基准价已从表单移除，不再提交）
       takeProfitPrice: form.takeProfitPrice ?? undefined,
       isPullbackSell: form.isPullbackSell || undefined,
+      pullbackSellPercent: form.pullbackSellPercent ?? undefined,
       stopLossPrice: form.stopLossPrice ?? undefined,
       orderQuantity: form.orderQuantity ?? undefined,
       pullbackSellPeak: form.pullbackSellPeak ?? undefined,

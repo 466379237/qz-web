@@ -40,6 +40,8 @@
             :name="group.key"
             :label="group.label"
           >
+            <!-- 网格交易：推荐参数条（档位/警戒价/38战法/推荐数量，一键填充表单）置于最上方 -->
+            <GridRecommendBar v-if="group.key === 'gridTrading'" />
             <!-- 网格交易：冻结当前记录按钮置于表单上方，便于无记录时也能快速记录 -->
             <div v-if="group.key === 'gridTrading'" class="grid-freeze-actions">
               <el-button
@@ -51,6 +53,16 @@
                 冻结当前记录
               </el-button>
             </div>
+            <!-- 网格交易-价格下限低于止损的即时告警（硬性校验的可见反馈） -->
+            <el-alert
+              v-if="group.key === 'gridTrading' && gridLowerLimitWarning"
+              type="error"
+              :closable="false"
+              show-icon
+              class="condition-trading__grid-limit-warning"
+              title="价格下限低于止损价"
+              description="网格下边界价不得低于止损价，请调整「价格下限」（需 ≥ 止损价格），否则无法进入下一只/完成复盘。"
+            />
             <BaseForm
               :fields="group.fields"
               :model="strategyForm"
@@ -123,6 +135,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { BaseForm } from '@/components/base'
+import GridRecommendBar from './GridRecommendBar.vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 
 /** 个人复盘共享上下文 */
@@ -131,13 +144,47 @@ const {
   currentGridTier, toggleSection,
 } = usePersonalReviewContext()
 
-/** 启动中的条件交易类型分组（页签渲染用，仅展示多选栏勾选的类型） */
+/**
+ * 条件交易字段联动显隐（止盈止损组内）：
+ * 「止盈」有值（>0）才显示「是否回落卖出」；「是否回落卖出」=是 才显示「回落百分比」。
+ * 隐藏字段值由下方 watch 同步清空，避免残留旧值落库。
+ */
+function isConditionFieldVisible(prop) {
+  const hasTakeProfit = Number(strategyForm.takeProfitPrice) > 0
+  if (prop === 'isPullbackSell') return hasTakeProfit
+  if (prop === 'pullbackSellPercent') return hasTakeProfit && strategyForm.isPullbackSell === 'YES'
+  return true
+}
+
+/** 启动中的条件交易类型分组（页签渲染用，仅展示多选栏勾选的类型 + 联动可见字段） */
 const activeConditionGroups = computed(() =>
-  conditionTypeGroups.filter((g) => conditionActiveTypes.value.includes(g.key))
+  conditionTypeGroups
+    .filter((g) => conditionActiveTypes.value.includes(g.key))
+    .map((g) => ({ ...g, fields: g.fields.filter((f) => isConditionFieldVisible(f.prop)) }))
 )
+
+// 止盈清空时联动清空「是否回落卖出」及其下游「回落百分比」（上游隐藏即视为未启用，不应残留值）
+watch(() => strategyForm.takeProfitPrice, (val) => {
+  if (!(Number(val) > 0)) {
+    strategyForm.isPullbackSell = ''
+    strategyForm.pullbackSellPercent = undefined
+  }
+})
+
+// 「是否回落卖出」非「是」时清空回落百分比
+watch(() => strategyForm.isPullbackSell, (val) => {
+  if (val !== 'YES') strategyForm.pullbackSellPercent = undefined
+})
 
 // 止损是否已配置：止损价 > 0（止盈止损开关已废弃，据此判定撤离条件是否具备）
 const hasStopLossCondition = computed(() => Number(strategyForm.stopLossPrice) > 0)
+
+/** 价格下限低于止损的即时告警：网格下边界价不得低于止损价（缺任一项不提示） */
+const gridLowerLimitWarning = computed(() => {
+  const limit = Number(strategyForm.gridPriceLowerLimit)
+  const stop = Number(strategyForm.stopLossPrice)
+  return (limit > 0 && stop > 0) && limit < stop
+})
 
 /** 当前激活的条件交易页签（默认第一个启动类型） */
 const activeConditionTab = ref('')
@@ -247,6 +294,11 @@ async function removeGridFreezePoint(index) {
 
 /* 止损条件强提示条：醒目红色告警 */
 .condition-trading__stoploss-warning {
+  margin-bottom: 8px;
+}
+
+/* 网格价格下限低于止损即时告警：与止损告警同级醒目程度 */
+.condition-trading__grid-limit-warning {
   margin-bottom: 8px;
 }
 

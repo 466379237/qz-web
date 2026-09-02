@@ -2,16 +2,20 @@
  * 个人复盘 - 关联计划域
  * 从 usePersonalReview.js 抽离（拆分计划步骤 2）：
  * 每股关联计划查询/缓存、添加计划弹窗、计划复盘弹窗。
+ *
+ * 同时服务于两类场景：
+ * 1) 个股复盘（依赖 currentHolding/currentNote：handleAddPlan() 无参调用，从当前持股笔记提取默认内容）
+ * 2) 检查面板 / 独立渠道商持仓检查页（handleAddPlan(stock) 显式传入目标股票，默认内容留空）
  */
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
 import { extractTomorrowPlanContent } from './noteParser'
 
 /**
  * @param {object} deps
- * @param {import('vue').ComputedRef} deps.currentHolding 当前股票
- * @param {import('vue').ComputedRef<string>} deps.currentNote 当前股票复盘笔记（提取明天计划默认值）
+ * @param {import('vue').ComputedRef} deps.currentHolding 当前股票（独立页可传 null）
+ * @param {import('vue').ComputedRef<string>} deps.currentNote 当前股票复盘笔记（提取明天计划默认值；独立页可传 null）
  */
 export function useReviewPlans({ currentHolding, currentNote }) {
   /** 添加计划弹框显隐 */
@@ -20,6 +24,11 @@ export function useReviewPlans({ currentHolding, currentNote }) {
   const planSubmitting = ref(false)
   /** 添加计划弹窗的默认计划内容（取自复盘笔记【明天计划】段落） */
   const planDefaultContent = ref('')
+  /**
+   * 本次「添加计划」的目标股票（{ stockCode, stockName } | null）
+   * 检查面板/独立页显式传入；个股复盘场景为 null（回退 currentHolding）
+   */
+  const planStock = ref(null)
 
   /** 当前股票的关联计划列表（按股票代码缓存，避免重复查询） */
   const stockPlansMap = ref({})
@@ -140,11 +149,26 @@ export function useReviewPlans({ currentHolding, currentNote }) {
     }
   }
 
-  /** 打开添加计划弹框：默认预填复盘笔记中的【明天计划】段落作为计划内容 */
-  const handleAddPlan = () => {
-    planDefaultContent.value = extractTomorrowPlanContent(currentNote.value)
+  /**
+   * 打开添加计划弹框
+   * - 传入 stock（检查面板/独立页场景）：以该股票为目标，默认内容留空（无复盘笔记）
+   * - 无参（个股复盘场景）：目标股票为当前持股，默认预填复盘笔记中的【明天计划】段落
+   */
+  const handleAddPlan = (stock = null) => {
+    if (stock?.stockCode) {
+      planStock.value = { stockCode: stock.stockCode, stockName: stock.stockName || '' }
+      planDefaultContent.value = ''
+    } else {
+      planStock.value = null
+      planDefaultContent.value = extractTomorrowPlanContent(currentNote.value)
+    }
     showPlanDialog.value = true
   }
+
+  /** 弹窗关闭时清空目标股票，避免下次打开残留 */
+  watch(showPlanDialog, (v) => {
+    if (!v) planStock.value = null
+  })
 
   /** 计划表单确认提交 */
   const handlePlanConfirm = async (data) => {
@@ -159,7 +183,8 @@ export function useReviewPlans({ currentHolding, currentNote }) {
       }
       showPlanDialog.value = false
       ElMessage.success('计划已创建')
-      const code = currentHolding.value?.stockCode || data.stockCode
+      // 计划归属股票：优先显式传入的目标股票，其次当前持股，最后表单自带的 stockCode
+      const code = planStock.value?.stockCode || currentHolding.value?.stockCode || data.stockCode
       if (code) {
         await fetchStockPlans(code, { force: true })
       }
@@ -171,7 +196,7 @@ export function useReviewPlans({ currentHolding, currentNote }) {
   }
 
   return {
-    showPlanDialog, planSubmitting, planDefaultContent,
+    showPlanDialog, planSubmitting, planDefaultContent, planStock,
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,

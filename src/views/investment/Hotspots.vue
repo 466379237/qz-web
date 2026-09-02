@@ -50,6 +50,35 @@
         <el-button size="small" :loading="aiRunsLoading" @click="loadAiRuns">刷新</el-button>
       </div>
 
+      <!-- 大盘广度数据条：与 AI 结论对照验证；无 market 快照时不渲染（红涨绿跌） -->
+      <div v-if="marketBreadth" class="ai-monitor__breadth">
+        <div v-if="hasBreadth" class="ai-monitor__breadth-item">
+          <span class="ai-monitor__breadth-label">涨跌家数</span>
+          <span class="ai-monitor__breadth-up">{{ fmtNum(marketBreadth.breadth.up) }} 涨</span>
+          <span class="ai-monitor__breadth-down">{{ fmtNum(marketBreadth.breadth.down) }} 跌</span>
+          <span v-if="marketBreadth.breadth.flat != null" class="ai-monitor__breadth-flat">{{ fmtNum(marketBreadth.breadth.flat) }} 平</span>
+        </div>
+        <div v-if="hasLimit" class="ai-monitor__breadth-item">
+          <span class="ai-monitor__breadth-label">涨停/跌停</span>
+          <span class="ai-monitor__breadth-up">{{ fmtNum(marketBreadth.breadth.limitUp) }} 涨停</span>
+          <span class="ai-monitor__breadth-down">{{ fmtNum(marketBreadth.breadth.limitDown) }} 跌停</span>
+        </div>
+        <div v-if="breadthIndices.length" class="ai-monitor__breadth-item">
+          <span class="ai-monitor__breadth-label">主要指数</span>
+          <span
+            v-for="idx in breadthIndices"
+            :key="idx.name"
+            class="ai-monitor__breadth-index"
+            :class="marketClass(idx.changePct)"
+          >
+            {{ idx.name }} {{ fmtPct(idx.changePct) }}
+          </span>
+        </div>
+        <span class="ai-monitor__breadth-time">
+          数据时间：{{ marketBreadth.fetchedAt || marketBreadth.dataTime || '-' }}
+        </span>
+      </div>
+
       <div v-if="aiRuns.length" class="ai-monitor__grid">
         <div v-for="run in aiRuns" :key="run.id" class="ai-monitor__item">
           <div class="ai-monitor__header">
@@ -335,7 +364,7 @@ import {
   type SectorRecommend,
   type HotspotsRecommendBundle,
 } from './hotspotsRecommendData'
-import { aiQueryHotspots, getHotspotSnapshot, weeklyAnalysisHotspots, type HotspotAiQueryResult, type WeeklyAnalysisReportData } from '@/api/hotspot'
+import { aiQueryHotspots, getHotspotSnapshot, weeklyAnalysisHotspots, type HotspotAiQueryResult, type HotspotMarketBreadth, type WeeklyAnalysisReportData } from '@/api/hotspot'
 import { getScheduledAiRuns } from '@/api/scheduledPlan'
 import type { ScheduledAiRun } from '@/types'
 import type { RecommendStock } from './hotspotsRecommendData'
@@ -429,6 +458,46 @@ const monthPlan = computed(() => getMonthSectorPlan(new Date().getMonth() + 1))
 /** 今日盯盘 AI 分析结果（定时计划 4 条盘中AI分析规则落库 scheduled_ai_runs） */
 const aiRuns = ref<ScheduledAiRun[]>([])
 const aiRunsLoading = ref(false)
+
+/** 大盘广度快照（东财盘中实时：涨跌家数/涨停跌停/指数），来自 /investment/hotspots/snapshot 的 market 字段 */
+const marketBreadth = ref<HotspotMarketBreadth | null>(null)
+
+/** 涨跌家数是否有可用值 */
+const hasBreadth = computed(() => {
+  const b = marketBreadth.value?.breadth
+  return !!(b && (b.up != null || b.down != null || b.flat != null))
+})
+
+/** 涨停/跌停是否有可用值 */
+const hasLimit = computed(() => {
+  const b = marketBreadth.value?.breadth
+  return !!(b && (b.limitUp != null || b.limitDown != null))
+})
+
+/** 主要指数列表（无则空数组，不渲染） */
+const breadthIndices = computed(() => marketBreadth.value?.indices || [])
+
+/** 数值格式化：null/NaN 显示 '-' */
+function fmtNum(v: number | null | undefined): string {
+  if (v == null || Number.isNaN(Number(v))) return '-'
+  return String(v)
+}
+
+/** 涨跌幅格式化：保留两位，正数带 + */
+function fmtPct(v: number | null | undefined): string {
+  if (v == null || Number.isNaN(Number(v))) return '-'
+  const num = Number(v)
+  return `${num > 0 ? '+' : ''}${num.toFixed(2)}%`
+}
+
+/** 红涨绿跌：>0 红，<0 绿 */
+function marketClass(v: number | null | undefined): string {
+  if (v == null || Number.isNaN(Number(v))) return ''
+  const num = Number(v)
+  if (num > 0) return 'is-up'
+  if (num < 0) return 'is-down'
+  return ''
+}
 
 async function loadAiRuns() {
   aiRunsLoading.value = true
@@ -558,7 +627,9 @@ async function loadSnapshot() {
   try {
     const res = await getHotspotSnapshot()
     if (res.code !== 0 || !res.data) return
-    if (!res.data.chart && !res.data.recommend) return
+    if (!res.data.chart && !res.data.recommend && !res.data.market) return
+    // 大盘广度快照（无数据时置 null，前端隐藏数据条）
+    marketBreadth.value = res.data.market || null
     applySnapshot(res.data.chart, res.data.recommend)
   } catch {
     /* 无快照时保留静态 TS，静默回退 */
@@ -1108,6 +1179,63 @@ onMounted(() => {
   margin: 2px 0 0;
   flex: 1;
   min-width: 0;
+}
+
+/* 大盘广度数据条（红涨绿跌：涨/涨停红、跌/跌停绿、平灰） */
+.ai-monitor__breadth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+}
+
+.ai-monitor__breadth-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ai-monitor__breadth-label {
+  margin-right: 2px;
+  color: var(--el-text-color-secondary);
+}
+
+.ai-monitor__breadth-up {
+  color: var(--el-color-danger);
+}
+
+.ai-monitor__breadth-down {
+  color: var(--el-color-success);
+}
+
+.ai-monitor__breadth-flat {
+  color: var(--el-text-color-secondary);
+}
+
+.ai-monitor__breadth-index {
+  color: var(--el-text-color-regular);
+}
+
+.ai-monitor__breadth-index.is-up {
+  color: var(--el-color-danger);
+}
+
+.ai-monitor__breadth-index.is-down {
+  color: var(--el-color-success);
+}
+
+.ai-monitor__breadth-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .ai-monitor__grid {

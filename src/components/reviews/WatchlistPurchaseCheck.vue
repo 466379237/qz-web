@@ -4,6 +4,7 @@
  * 个人复盘末尾：先 AI 建议，再人工确认是否有购入必要
  */
 import { computed } from 'vue'
+import { Plus } from '@element-plus/icons-vue'
 import type { WatchlistPurchaseCheck, WatchlistPurchaseSuggest } from '@/types'
 
 const props = defineProps<{
@@ -17,6 +18,8 @@ const emit = defineEmits<{
   'run-ai': []
   'update:item': [payload: { watchlistId: number; manualDecision: string; manualNote: string }]
   confirm: []
+  /** 添加计划：以选中股票打开计划表单弹窗 */
+  'add-plan': [payload: { stockCode: string; stockName: string }]
 }>()
 
 const DECISION_OPTIONS: WatchlistPurchaseSuggest[] = ['建议购入', '观望', '不购入']
@@ -128,6 +131,18 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
               </span>
               <span class="wpc-date" v-if="item.dataDate">{{ item.dataDate }}</span>
             </span>
+            <!-- 添加计划：以该股票打开计划表单弹窗 -->
+            <el-button
+              v-if="item.stockCode"
+              size="small"
+              type="primary"
+              plain
+              class="wpc-add-plan"
+              @click="emit('add-plan', { stockCode: item.stockCode, stockName: item.stockName || '' })"
+            >
+              <el-icon style="margin-right: 2px;"><Plus /></el-icon>
+              添加计划
+            </el-button>
           </div>
 
           <div class="wpc-ai">
@@ -241,6 +256,10 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
 .wpc-date {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+/* 添加计划按钮：行尾展示，与行情信息保持间距 */
+.wpc-add-plan {
+  margin-left: 4px;
 }
 .wpc-ai,
 .wpc-manual,

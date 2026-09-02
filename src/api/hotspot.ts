@@ -46,10 +46,40 @@ export interface HotspotAiQueryResult {
   result: AiModeRunResult
 }
 
+/** 大盘指数实时行情（东财 push2 盘中数据） */
+export interface HotspotMarketIndexQuote {
+  name: string
+  /** 最新点位 */
+  point: number | null
+  /** 涨跌幅 % */
+  changePct: number | null
+  /** 成交额（元），取不到为 null */
+  amount: number | null
+}
+
+/** 大盘广度快照（东财盘中实时：指数 + 涨跌家数 + 涨停跌停） */
+export interface HotspotMarketBreadth {
+  fetchedAt?: string
+  source?: string
+  /** 行情日期 YYYY-MM-DD */
+  dataDate?: string
+  /** 行情时间 HH:mm:ss */
+  dataTime?: string
+  indices: HotspotMarketIndexQuote[]
+  breadth: {
+    up: number | null
+    down: number | null
+    flat: number | null
+    limitUp: number | null
+    limitDown: number | null
+  }
+}
+
 /** 服务端热点快照 */
 export interface HotspotSnapshotResult {
   chart: HotspotsChartBundle | null
   recommend: HotspotsRecommendBundle | null
+  market?: HotspotMarketBreadth | null
   chartFetchedAt?: string | null
   recommendFetchedAt?: string | null
 }

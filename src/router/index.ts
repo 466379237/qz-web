@@ -115,6 +115,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'reviews/create', name: 'ReviewCreate', component: () => import('@/views/reviews/Create.vue'), meta: { title: '新建复盘' } },
       { path: 'reviews/personal', name: 'ReviewPersonal', component: () => import('@/views/reviews/PersonalReview.vue'), meta: { title: '个人复盘', noCache: true } },
       { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情', noCache: true } },
+      { path: 'reviews/channel-holding-check', name: 'ReviewChannelHoldingCheck', component: () => import('@/views/reviews/ChannelHoldingCheckPage.vue'), meta: { title: '渠道商持仓检查', noCache: true } },
       {
         path: 'settings',
         name: 'SettingsLayout',

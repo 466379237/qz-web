@@ -1,43 +1,34 @@
 <script setup lang="ts">
 /**
  * 渠道商持仓检查面板
- * 个人复盘末尾（关注股购入检查之后）：对渠道商股票 AI 分析是否继续持有 + 人工确认
- * 「不再持有」的股票在确认时从渠道商清单移除（软删）
+ * 个人复盘末尾（关注股购入检查之后）：仅展示渠道商股票 AI 分析结果（继续持有/减仓/卖出 + 三维度分析）
+ * 是否持有已在创建复盘时的第一轮「渠道商股票确认」确定，此处不再需要人工确认与确认按钮
  */
 import { computed } from 'vue'
-import { ElMessage } from 'element-plus'
-import { createWatchlist } from '@/api/watchlist'
+import { Plus } from '@element-plus/icons-vue'
 import type { ChannelHoldingCheck, ChannelHoldingSuggest, ChannelHoldingCheckItem } from '@/types'
 
 const props = defineProps<{
   check: ChannelHoldingCheck | null
   loading?: boolean
   aiLoading?: boolean
-  saving?: boolean
 }>()
 
 const emit = defineEmits<{
   'run-ai': []
-  'update:item': [payload: { stockId: number; manualDecision: string; manualNote: string }]
-  confirm: []
-  'add-stock': [channelId: number, channelName: string]
+  /** 添加计划：以选中股票打开计划表单弹窗 */
+  'add-plan': [payload: { stockCode: string; stockName: string }]
 }>()
 
 /** AI 建议标签颜色映射 */
 const AI_SUGGEST_TAG: Record<string, string> = { 继续持有: 'success', 减仓: 'warning', 卖出: 'danger' }
 /** AI 建议优先级：越小越靠前（继续持有 > 减仓 > 卖出 > 未分析/其他） */
 const AI_SUGGEST_PRIORITY: Record<string, number> = { 继续持有: 0, 减仓: 1, 卖出: 2 }
-/** 人工决策选项 */
-const DECISION_OPTIONS = ['继续持有', '不再持有']
 
 const items = computed(() => props.check?.items || [])
 const status = computed(() => props.check?.status || 'PENDING')
 const isEmpty = computed(() => !props.loading && items.value.length === 0)
 const aiDone = computed(() => status.value === 'AI_DONE' || status.value === 'CONFIRMED')
-const allDecided = computed(() =>
-  items.value.length > 0 && items.value.every((it) => Boolean(String(it.manualDecision || '').trim())),
-)
-const confirmed = computed(() => status.value === 'CONFIRMED')
 
 /** 获取 AI 建议优先级（未分析/未知建议统一按最低优先级 3 处理） */
 function suggestPriority(suggest: string | null | undefined) {
@@ -116,41 +107,6 @@ function hasDimensions(item: ChannelHoldingCheckItem) {
       (Array.isArray(a.missingInfo) && a.missingInfo.length)),
   )
 }
-
-function onDecisionChange(item: { stockId: number; manualDecision?: string | null; manualNote?: string | null }) {
-  emit('update:item', {
-    stockId: item.stockId,
-    manualDecision: String(item.manualDecision || ''),
-    manualNote: String(item.manualNote || ''),
-  })
-}
-
-/** 选择「不再持有」后点击「是」加入关注股票列表 */
-async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
-  if (!item?.stockCode) return
-  try {
-    const res = await createWatchlist({
-      stockCode: item.stockCode,
-      stockName: item.stockName,
-      source: 'MANUAL',
-      sourceChannel: item.channelName,
-    })
-    if (res.code === 0) {
-      item.watchRequested = true
-      ElMessage.success(`已加入关注：${item.stockName || item.stockCode}`)
-    } else {
-      // 已在关注列表时按「已加入」处理，避免把幂等场景提示为错误
-      if (String(res.message || '').includes('已在关注列表')) {
-        item.watchRequested = true
-        ElMessage.info('该股票已在关注列表中')
-      } else {
-        ElMessage.error(res.message || '加入关注失败')
-      }
-    }
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加入关注失败')
-  }
-}
 </script>
 
 <template>
@@ -158,13 +114,12 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
     <div class="chc-header">
       <div class="chc-title-row">
         <span class="chc-title">渠道商持仓检查</span>
-        <el-tag v-if="confirmed" type="success" size="small">已确认</el-tag>
-        <el-tag v-else-if="status === 'AI_RUNNING'" type="warning" size="small">AI 分析中</el-tag>
-        <el-tag v-else-if="aiDone" type="primary" size="small">待人工确认</el-tag>
+        <el-tag v-if="status === 'AI_RUNNING'" type="warning" size="small">AI 分析中</el-tag>
+        <el-tag v-else-if="aiDone" type="primary" size="small">AI 分析完成</el-tag>
         <el-tag v-else type="info" size="small">待 AI 分析</el-tag>
       </div>
       <p class="chc-desc">
-        对渠道商推荐的股票分析是否继续持有；标记「不再持有」的股票确认后将自动从渠道商清单移除，亦可为渠道商新增股票
+        展示渠道商推荐股票是否继续持有的 AI 分析结果（是否持有已在渠道商股票确认环节确定）
       </p>
     </div>
 
@@ -180,15 +135,6 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
         >
           {{ aiDone ? '重新跑 AI' : '开始 AI 分析' }}
         </el-button>
-        <el-button
-          type="success"
-          plain
-          :loading="saving"
-          :disabled="!aiDone || !allDecided || confirmed"
-          @click="emit('confirm')"
-        >
-          {{ confirmed ? '已确认' : '确认渠道商检查' }}
-        </el-button>
       </div>
 
       <!-- 按渠道商分组 -->
@@ -196,12 +142,6 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
         <div class="chc-group-head">
           <span class="chc-group-name">{{ group.channelName }}</span>
           <span class="chc-group-count">{{ group.items.length }} 只股票</span>
-          <el-button
-            size="small"
-            type="primary"
-            plain
-            @click="emit('add-stock', group.channelId, group.channelName)"
-          >+ 新增股票</el-button>
         </div>
 
         <div class="chc-list">
@@ -216,6 +156,18 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
                 </span>
                 <span class="chc-date" v-if="item.dataDate">{{ item.dataDate }}</span>
               </span>
+              <!-- 添加计划：以该股票打开计划表单弹窗 -->
+              <el-button
+                v-if="item.stockCode"
+                size="small"
+                type="primary"
+                plain
+                class="chc-add-plan"
+                @click="emit('add-plan', { stockCode: item.stockCode, stockName: item.stockName || '' })"
+              >
+                <el-icon style="margin-right: 2px;"><Plus /></el-icon>
+                添加计划
+              </el-button>
             </div>
 
             <!-- 渠道商建议区间 -->
@@ -284,52 +236,6 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
                 </div>
               </div>
             </div>
-
-            <div class="chc-manual">
-              <span class="chc-label">人工确认</span>
-              <el-radio-group
-                v-model="item.manualDecision"
-                :disabled="!aiDone"
-                @change="onDecisionChange(item)"
-              >
-                <el-radio-button
-                  v-for="opt in DECISION_OPTIONS"
-                  :key="opt"
-                  :label="opt"
-                />
-              </el-radio-group>
-              <span v-if="item.manualDecision === '不再持有'" class="chc-remove-tip">
-                确认后将从此渠道商移除
-              </span>
-              <template v-if="item.manualDecision === '不再持有'">
-                <el-tag v-if="item.watchRequested" type="success" size="small">已加入关注</el-tag>
-                <el-popconfirm
-                  v-else
-                  title="是否加入关注股票？"
-                  confirm-button-text="是"
-                  cancel-button-text="否"
-                  width="180"
-                  @confirm="handleAddToWatchlist(item)"
-                >
-                  <template #reference>
-                    <el-button size="small" type="primary" plain class="chc-watch-btn">加入关注</el-button>
-                  </template>
-                </el-popconfirm>
-              </template>
-            </div>
-
-            <div class="chc-note">
-              <el-input
-                v-model="item.manualNote"
-                type="textarea"
-                :rows="2"
-                maxlength="200"
-                show-word-limit
-                placeholder="备注（可选）"
-                :disabled="!aiDone"
-                @change="onDecisionChange(item)"
-              />
-            </div>
           </div>
         </div>
       </div>
@@ -389,9 +295,6 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }
-.chc-group-head .el-button {
-  margin-left: auto;
-}
 .chc-list {
   display: flex;
   flex-direction: column;
@@ -429,15 +332,17 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
+/* 添加计划按钮：行尾展示，与行情信息保持间距 */
+.chc-add-plan {
+  margin-left: 4px;
+}
 .chc-ranges {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
 }
-.chc-ai,
-.chc-manual,
-.chc-note {
+.chc-ai {
   margin-top: 8px;
 }
 .chc-label {
@@ -522,18 +427,5 @@ async function handleAddToWatchlist(item: ChannelHoldingCheckItem) {
   margin: 0;
   color: var(--el-color-warning, #e6a23c);
   font-size: 12px;
-}
-.chc-manual {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.chc-remove-tip {
-  font-size: 12px;
-  color: var(--el-color-danger);
-}
-.chc-watch-btn {
-  margin-left: 4px;
 }
 </style>

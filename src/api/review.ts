@@ -1,5 +1,5 @@
 import { get, post, put as putReq, del } from './request'
-import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData } from '@/types'
+import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData, ChannelHoldingCheck } from '@/types'
 import type { AxiosRequestConfig } from 'axios'
 
 /**
@@ -151,7 +151,7 @@ export function saveWatchlistPurchaseCheck(
 /** 获取渠道商持仓检查（自动生成候选骨架；refresh=true 时重建候选并合并保留已有 AI/人工结果） */
 export function getChannelHoldingCheck(reviewId: number | string, refresh = false) {
   const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check')
-  return get(url, { ...params, ...(refresh ? { refresh: 1 } : {}) })
+  return get<ChannelHoldingCheck>(url, { ...params, ...(refresh ? { refresh: 1 } : {}) })
 }
 
 /** 启动渠道商股票 AI 持仓建议（异步启动器，立即返回 AI_RUNNING；进度通过 getChannelHoldingCheck 轮询） */
@@ -159,23 +159,5 @@ export function runChannelHoldingCheckAi(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check/run-ai')
   const config: AxiosRequestConfig = { timeout: 900000 }
   if (params) config.params = params
-  return post(url, {}, config)
-}
-
-/** 保存渠道商持仓检查人工决策（confirm=true 时确认，并移除"不再持有"股票） */
-export function saveChannelHoldingCheck(
-  reviewId: number | string,
-  data: {
-    items: Array<{
-      stockId: number
-      channelId?: number
-      stockCode?: string
-      manualDecision?: string
-      manualNote?: string
-    }>
-    confirm?: boolean
-  },
-) {
-  const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check')
-  return putReq(url, data, params ? { params } as AxiosRequestConfig : undefined)
+  return post<ChannelHoldingCheck>(url, {}, config)
 }
