@@ -1,14 +1,15 @@
 <!--
  * HoldingTrendCharts 持仓趋势图表共享组件
- * 包含「K线图（股价趋势）」和「盈亏趋势图」两个折叠卡片
+ * 包含「K线图（股价趋势+技术指标）」「筹码峰」「盈亏趋势图」三个折叠卡片
  * 供 holding-detail 页面和 PersonalReview 页面共用，实现"改一处两边同步"
+ * 注意：复盘页外层 KlineChartCard 卡片标题为「指标图」，本组件内部标题保持「K线图」，避免同名重复
 -->
 <template>
-  <!-- K线图（默认仅日K+参考线，指标按需展开） -->
+  <!-- K线图（蜡烛图+参考线，BOLL/MACD/KDJ/SKDJ/成交量按需展开） -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('stockPriceChart')">
       <div class="collapse-card__title-group">
-        <span class="collapse-card__title">K 线图</span>
+        <span class="collapse-card__title">K线图</span>
         <el-tag size="small" type="info" effect="plain" @click.stop>技术指标仅供参考</el-tag>
         <!-- 渠道商参考信息：调入区间 / 止损区间 / 仓位（有值才展示，渠道商来源股票由策略配置录入） -->
         <div v-if="channelInfoTags.length" class="channel-info" @click.stop>
@@ -40,6 +41,12 @@
     </el-collapse-transition>
   </div>
 
+  <!-- 筹码峰（后端估算分布 + 阶段判断标签），默认展开 -->
+  <ChipDistributionCard
+    :stock-code="stockCode"
+    :default-expanded="true"
+  />
+
   <!-- 盈亏趋势图 -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('drawdownChart')">
@@ -65,6 +72,7 @@ import { ArrowDown } from '@element-plus/icons-vue'
 import VChart from 'vue-echarts'
 import 'echarts'
 import { useHoldingTrendCharts } from '@/composables/useHoldingTrendCharts'
+import ChipDistributionCard from './ChipDistributionCard.vue'
 
 const props = defineProps({
   /** 快照历史数组（holding_snapshots 原始数据，盈亏趋势图使用） */

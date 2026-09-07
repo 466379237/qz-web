@@ -10,8 +10,9 @@ export const STRATEGY_CONFIG_FIELDS = [
   { prop: 'warningLine', label: '警戒线(%)', type: 'display' },
   { prop: 'withdrawalLine', label: '撤离线(%)', type: 'display' },
   { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态', width: '120px' },
-  // 第2行：行业(dict，多选) | 股票来源 | 交易策略
-  { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, placeholder: '选择行业（可多选）', width: '160px' },
+  { prop: 'stockType', label: '类型', type: 'select', dictKey: 'stock_type', placeholder: '选择股票类型', width: '120px' },
+  // 第2行：板块(tagsSelect，多选可自由输入) | 股票来源 | 交易策略
+  { prop: 'industry', label: '板块', type: 'tagsSelect', placeholder: '选择/输入板块（可多选）', width: '220px' },
   { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源', width: '120px' },
   { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略', width: '120px' },
   // 第3行：备注(占2列)
@@ -37,9 +38,10 @@ export const CONDITION_TRADING_FIELDS = [
   // 反弹买入：低点价 + 累计反弹百分比
   { prop: 'bounceBuyLow', label: '反弹低点', type: 'number', min: 0, precision: 3, placeholder: '反弹买入低点价', width: '120px' },
   { prop: 'bounceBuyCumulative', label: '累计反弹', type: 'number', min: 0, precision: 2, placeholder: '从低点累计反弹%', width: '120px' },
-  // 移入字段：网格交易 / 股票锁定 / 金额锁定（原策略配置）
-  // 网格交易字典键由运行时根据证券类型动态设置（见 useStrategyConfig.setGridTradingDictKey）
-  { prop: 'gridTrading', label: '网格交易', type: 'select', dictKey: '', placeholder: '选择网格交易策略', width: '120px' },
+  // 移入字段：网格交易档位由固定下拉改为 涨(%)/跌(%) 自由输入（旧数据 "涨/跌" 字符串按斜杠拆开回显，保存时合并回字符串落库）
+  // 展示顺序：跌(%) 在前、涨(%) 在后（先定买入档，失焦联动按 跌×1.1 补填卖出档）
+  { prop: 'gridTradingDown', label: '跌(%)', type: 'number', min: 0, precision: 2, placeholder: '下跌买入%', width: '120px' },
+  { prop: 'gridTradingUp', label: '涨(%)', type: 'number', min: 0, precision: 2, placeholder: '上涨卖出%', width: '120px' },
   // 网格交易扩展字段
   { prop: 'gridBasePrice', label: '基准价', type: 'number', min: 0, precision: 3, placeholder: '基准价', width: '120px' },
   { prop: 'gridSellQty', label: '卖出数量', type: 'number', min: 0, placeholder: '卖出数量', width: '120px' },
@@ -64,19 +66,19 @@ export const CONDITION_TRADING_GROUPS = [
   { key: 'stopProfitLoss', label: '止盈止损', props: ['takeProfitPrice', 'isPullbackSell', 'pullbackSellPercent', 'stopLossPrice', 'orderQuantity'] },
   { key: 'pullbackSell', label: '回落卖出', props: ['pullbackSellPeak', 'pullbackSellCumulative'] },
   { key: 'bounceBuy', label: '反弹买入', props: ['bounceBuyLow', 'bounceBuyCumulative'] },
-  { key: 'gridTrading', label: '网格交易', props: ['gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty', 'gridFrozenQty', 'gridPriceLowerLimit', 'gridFreezePoints'] },
+  { key: 'gridTrading', label: '网格交易', props: ['gridTradingDown', 'gridTradingUp', 'gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty', 'gridFrozenQty', 'gridPriceLowerLimit', 'gridFreezePoints'] },
   { key: 'lock', label: '锁定', props: ['stockLock', 'amountLock'] },
 ]
 
 /**
- * 渠道商参考字段配置（调入区间/止损区间/仓位）
+ * 渠道商参考字段配置（调入区间/止损区间）
  * 独立折叠卡片展示（个人复盘页「渠道商参考」），仅北向大师/乘风而上/早盘之星时显示
  * 自选、可转债池、ETF池不显示；也供股池新增弹窗拼接在策略字段后使用（弹窗内用 visible 显隐）
+ * 注：仓位字段已按需求从卡片移除，但数据/标签/保存链路仍保留（见 CHANNEL_FIELD_PROPS）
  */
 export const CHANNEL_CONFIG_FIELDS = [
   { prop: 'channelBuyRange', label: '调入区间', type: 'input', placeholder: '如 10.50-12.80', width: '150px' },
   { prop: 'channelStopLossRange', label: '止损区间', type: 'input', placeholder: '如 9.50-10.00', width: '150px' },
-  { prop: 'channelPosition', label: '仓位', type: 'input', placeholder: '如 30%', width: '100px' },
 ]
 
 /** 策略配置表单默认值 */
@@ -85,7 +87,8 @@ export const STRATEGY_CONFIG_DEFAULTS = {
   warningLine: 40,
   withdrawalLine: 70,
   stockStatus: '持有',
-  industry: [],  // 行业（多选，数组形式；保存时以英文逗号拼接）
+  stockType: 'NORMAL',
+  industry: [],  // 板块（多选，数组形式；保存时以英文逗号拼接）
   stockSource: '',
   note: '',
   remark: '',
@@ -104,11 +107,13 @@ export const CONDITION_TRADING_DEFAULTS = {
   pullbackSellPercent: undefined,  // 止盈止损-回落卖出百分比(%)（仅 isPullbackSell=YES 时展示）
   stopLossPrice: undefined,        // 止盈止损-止损价
   orderQuantity: undefined,        // 止盈止损-委托数量
+  stopLossSource: '',              // 止盈止损-止损价来源（WARNING/WITHDRAWAL/MA8/CUSTOM，一键填充记忆用；不由 BaseForm 渲染）
   pullbackSellPeak: undefined,     // 回落卖出-顶点价
   pullbackSellCumulative: undefined, // 回落卖出-累计回落(%)
   bounceBuyLow: undefined,         // 反弹买入-低点价
   bounceBuyCumulative: undefined,  // 反弹买入-累计反弹(%)
-  gridTrading: '',                 // 网格交易（数据字典：grid_trading）
+  gridTradingUp: undefined,            // 网格交易-涨(%):档位前段（旧字符串数据按斜杠拆分注入，保存时与跌(%)合并回 "涨/跌" 字符串）
+  gridTradingDown: undefined,          // 网格交易-跌(%):档位后段
   // 网格交易扩展字段
   gridBasePrice: undefined,        // 网格交易-基准价
   gridSellQty: undefined,          // 网格交易-卖出数量

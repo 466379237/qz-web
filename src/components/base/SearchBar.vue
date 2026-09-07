@@ -54,6 +54,25 @@
             :clearable="field.clearable !== false"
             :width="field.width"
           />
+          <!-- tagsSelect - 多选标签（可自由创建，如板块） -->
+          <el-select
+            v-else-if="field.type === 'tagsSelect'"
+            v-model="model[field.prop]"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            :placeholder="field.placeholder || '选择或输入（可多选）'"
+            :clearable="field.clearable !== false"
+            :style="field.width ? { width: field.width } : {}"
+          >
+            <el-option
+              v-for="opt in field.options || []"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
           <!-- date -->
           <el-date-picker
             v-else-if="field.type === 'date'"

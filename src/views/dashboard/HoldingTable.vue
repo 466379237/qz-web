@@ -111,9 +111,12 @@
       @page-change="handlePageChange"
       @size-change="handleSizeChange"
     >
-      <!-- 名称列：加粗显示 -->
+      <!-- 名称列：可点击直达股池详情 -->
       <template #col-stockName="{ row }">
-        <strong>{{ row.stockName }}</strong>
+        <span class="stock-cell">
+          <el-link type="primary" :underline="false" @click="goStockDetail(row.stockCode)">{{ row.stockName }}</el-link>
+          <span class="stock-code">{{ row.stockCode }}</span>
+        </span>
       </template>
       <!-- 盈亏列：金额 + 百分比，涨跌样式 -->
       <template #col-unrealizedPnl="{ row }">
@@ -291,10 +294,14 @@ import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
+import { useGoStockDetail } from '@/utils/stockLink'
 import { uploadSnapshot, checkSnapshotDate, batchAiAssessment, updateStockSource, updateStockTags, syncStockPrices } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
 import EditStockSourceDialog from './EditStockSourceDialog.vue'
 import WatchlistQueryDialog from '@/components/WatchlistQueryDialog.vue'
+
+/** 点击股票名称直达股池详情 */
+const goStockDetail = useGoStockDetail()
 
 const props = defineProps<{
   holdings: HoldingItem[]
@@ -623,8 +630,7 @@ function handleSizeChange(size: number) {
 
 /* 表格列配置 */
 const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '股票代码', width: 90 },
-  { prop: 'stockName', label: '股票名称', width: 100 },
+  { prop: 'stockName', label: '股票名称', width: 120 },
   { prop: 'holdingQuantity', label: '数量', width: 70, align: 'right' },
   { prop: 'avgCostPrice', label: '成本价', width: 90, align: 'right', formatter: (row) => formatMoney(row.avgCostPrice) },
   { prop: 'roundHoldingCost', label: '本轮持有成本', width: 110, align: 'right', formatter: (row) => formatMoney(row.roundHoldingCost || 0) },

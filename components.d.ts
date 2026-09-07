@@ -8,6 +8,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AiAnalysisDialog: typeof import('./src/components/PlanReminder/AiAnalysisDialog.vue')['default']
+    AiStockAnalyzer: typeof import('./src/components/AiStockAnalyzer.vue')['default']
     AiStockAssessmentPanel: typeof import('./src/components/AiStockAssessmentPanel.vue')['default']
     AppLayout: typeof import('./src/components/AppLayout.vue')['default']
     BaseCard: typeof import('./src/components/base/BaseCard.vue')['default']
@@ -17,6 +18,7 @@ declare module 'vue' {
     ChannelConfirmStep: typeof import('./src/components/reviews/ChannelConfirmStep.vue')['default']
     ChannelHoldingCheck: typeof import('./src/components/reviews/ChannelHoldingCheck.vue')['default']
     ChannelStockDialog: typeof import('./src/components/investment/ChannelStockDialog.vue')['default']
+    ChipDistributionCard: typeof import('./src/components/stock/ChipDistributionCard.vue')['default']
     ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
     DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
     DictPickerInput: typeof import('./src/components/base/DictPickerInput.vue')['default']
@@ -76,10 +78,8 @@ declare module 'vue' {
     ElTabs: typeof import('element-plus/es')['ElTabs']
     ElTag: typeof import('element-plus/es')['ElTag']
     ElText: typeof import('element-plus/es')['ElText']
-    ElTimeSelect: typeof import('element-plus/es')['ElTimeSelect']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTransfer: typeof import('element-plus/es')['ElTransfer']
-    ElUpload: typeof import('element-plus/es')['ElUpload']
     EventBatchImportDialog: typeof import('./src/components/investment/EventBatchImportDialog.vue')['default']
     EventDetailDrawer: typeof import('./src/components/investment/EventDetailDrawer.vue')['default']
     EventDialog: typeof import('./src/components/EventDialog.vue')['default']

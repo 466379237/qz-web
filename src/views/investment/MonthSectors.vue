@@ -20,6 +20,9 @@
       <div class="month-sectors__count">
         已选 <span class="month-sectors__count-num">{{ selectedIds.length }}</span> / {{ MAX_SELECTIONS }} 个板块
       </div>
+      <div class="month-sectors__sort">
+        <el-switch v-model="sortByHeat" size="small" active-text="按热度排序" />
+      </div>
       <div class="month-sectors__actions">
         <el-button :loading="saving" type="primary" @click="handleSave">保存本月选择</el-button>
       </div>
@@ -38,7 +41,7 @@
     <!-- 概念板块多选列表 -->
     <div v-loading="loading" class="month-sectors__grid">
       <div
-        v-for="concept in concepts"
+        v-for="concept in sortedConcepts"
         :key="concept.id"
         class="sector-card"
         :class="{
@@ -54,6 +57,11 @@
         <div class="sector-card__meta">
           <span v-if="concept.boardCode" class="sector-card__code">{{ concept.boardCode }}</span>
           <span class="sector-card__count">{{ concept.stockCount }} 只成分</span>
+          <span
+            class="sector-card__heat"
+            :class="heatClass(heatMap.get(concept.id))"
+            :title="heatTitle(heatMap.get(concept.id))"
+          >{{ formatHeat(heatMap.get(concept.id)) }}</span>
         </div>
       </div>
     </div>
@@ -68,12 +76,12 @@
 <script setup lang="ts">
 defineOptions({ name: 'InvestmentMonthSectors' })
 
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Check } from '@element-plus/icons-vue'
 import { getConceptBoardList } from '@/api/conceptBoard'
-import { getMonthlySectorSelections, saveMonthlySectorSelections } from '@/api/monthlySector'
+import { getMonthlySectorSelections, saveMonthlySectorSelections, getMonthlySectorHeat } from '@/api/monthlySector'
 import type { ConceptBoardItem } from '@/types'
 
 /** 每月最多可选板块数 */
@@ -93,8 +101,50 @@ const loading = ref(false)
 const saving = ref(false)
 /** 是否恢复了草稿 */
 const draftRestored = ref(false)
+/** 板块热度映射（conceptId -> 有效期内积分，可为负） */
+const heatMap = ref<Map<number, number>>(new Map())
+/** 是否按热度降序排序（默认开启，按积分从大到小） */
+const sortByHeat = ref(true)
 
 const router = useRouter()
+
+/** 排序后的概念板块列表：开启热度排序时按热度降序（无热度排末位），否则保持原序 */
+const sortedConcepts = computed(() => {
+  if (!sortByHeat.value) return concepts.value
+  return [...concepts.value].sort((a, b) => (heatMap.value.get(b.id) ?? -Infinity) - (heatMap.value.get(a.id) ?? -Infinity))
+})
+
+/** 热度显示：正值红、负值绿（A股红涨绿跌），保留1位小数带符号；无匹配显示 - */
+function formatHeat(heat?: number) {
+  if (heat == null) return '-'
+  const v = heat.toFixed(1)
+  return heat > 0 ? `+${v}` : v
+}
+
+function heatClass(heat?: number) {
+  if (heat == null) return 'heat-none'
+  if (heat > 0) return 'heat-up'
+  if (heat < 0) return 'heat-down'
+  return 'heat-flat'
+}
+
+function heatTitle(heat?: number) {
+  return heat == null ? '暂无热度数据' : `有效期内热度积分 ${heat.toFixed(2)}`
+}
+
+/** 拉取板块热度（失败不阻断页面，仅无热度展示） */
+async function fetchHeat() {
+  try {
+    const res = await getMonthlySectorHeat()
+    const map = new Map<number, number>()
+    for (const item of res.data || []) {
+      if (item.heat != null) map.set(item.conceptId, item.heat)
+    }
+    heatMap.value = map
+  } catch {
+    heatMap.value = new Map()
+  }
+}
 
 /** 解析当前年月 */
 function getYm() {
@@ -205,6 +255,7 @@ onMounted(() => {
   monthValue.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   fetchConcepts()
   loadSelection()
+  fetchHeat()
 })
 </script>
 
@@ -235,6 +286,11 @@ onMounted(() => {
 
 .month-sectors__actions {
   margin-left: auto;
+}
+
+.month-sectors__sort {
+  display: flex;
+  align-items: center;
 }
 
 .month-sectors__draft-alert {
@@ -315,5 +371,29 @@ onMounted(() => {
   border-radius: 4px;
   background: var(--bg-fill, #f5f7fa);
   font-family: monospace;
+}
+
+/* 板块热度：A股红涨绿跌，有效期内积分（可为负） */
+.sector-card__heat {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sector-card__heat.heat-up {
+  color: var(--danger, #f56c6c);
+}
+
+.sector-card__heat.heat-down {
+  color: var(--success, #67c23a);
+}
+
+.sector-card__heat.heat-flat {
+  color: var(--text-secondary);
+}
+
+.sector-card__heat.heat-none {
+  color: var(--text-placeholder, #c0c4cc);
+  font-weight: 400;
 }
 </style>

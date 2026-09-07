@@ -74,12 +74,15 @@ export function completeReview(id: number | string) {
   return post<ReviewRecord>(url, {}, config)
 }
 
-/** 手动对单只持股执行 AI 分析（支持 uuid 或数字 id；同步等待，前端按钮 loading） */
-export function runSingleHoldingAi(id: number | string, holdingId: number) {
-  const { url, params } = buildReviewUrl(id, `/holdings/${holdingId}/run-ai`)
-  const config: AxiosRequestConfig = { timeout: 900000 }
+/**
+ * 保存单股 AI 分析结果到复盘记录（aiReviewResult.stocks 按 code upsert）
+ * 统一 AI 分析走测评接口 ai-query（只读），此接口负责把结果写回复盘供详情页等展示
+ */
+export function saveHoldingAiResult(id: number | string, holdingId: number, stock: Record<string, any>) {
+  const { url, params } = buildReviewUrl(id, `/holdings/${holdingId}/save-ai-result`)
+  const config: AxiosRequestConfig = { timeout: 60000 }
   if (params) config.params = params
-  return post<ReviewRecord>(url, {}, config)
+  return post<ReviewRecord>(url, { stock }, config)
 }
 
 /** 更新持股明细笔记 */

@@ -1,8 +1,10 @@
 <!--
- * 系统首页
- * 统一展示各业务模块关键信息：待办计划 / 热点风向（今天·周分析·本月）/
- * 哪些股票需要关注 / 持有中 / 自选·渠道商占比
- * 数据来源：GET /api/v1/home/overview（聚合）+ GET /api/v1/investment/hotspots/snapshot（热点快照）
+ * 系统首页（版本 A · 平铺全览型）
+ * 信息优先级：① 大盘风向 → ② 待办事件 → ③ 临近止损风险（L1 三栏等宽）
+ * L2 两栏：热点风向·今天 / 周分析；L3 两栏：来源占比 / 关注股票+本月板块计划
+ * 数据来源：GET /api/v1/home/overview（聚合，含 riskStocks）
+ *          + GET /api/v1/investment/hotspots/snapshot（热点快照）
+ *          + GET /api/v1/investment/market/breadth（大盘广度，风向卡自取）
 -->
 <template>
   <div class="home-page">
@@ -21,25 +23,32 @@
       />
 
       <div class="home-toolbar">
-        <span class="home-toolbar__hint">各业务模块关键信息统一展示</span>
+        <span class="home-toolbar__hint">风向 · 待办 · 临近止损 —— 按决策优先级展示</span>
         <el-button size="small" :loading="loading" @click="refresh">刷新</el-button>
       </div>
 
-      <!-- 顶部 KPI 统计条 -->
-      <KpiOverview :holdings="overview.holdings" />
+      <!-- 顶部 KPI 统计条（含今日待办数） -->
+      <KpiOverview :holdings="overview.holdings" :plans="overview.pendingPlans" />
 
-      <!-- 模块卡片栅格：左列待办/占比/关注，右列热点/周分析/本月/持有 -->
-      <div class="home-grid">
-        <div class="home-grid__left">
-          <PendingPlansCard :plans="overview.pendingPlans" />
-          <SourceRatioCard :ratios="overview.sourceRatios" />
+      <!-- L1 三栏等宽：风向 | 待办 | 临近止损（DOM 顺序即优先级） -->
+      <div class="home-l1">
+        <MarketBreadthCard ref="breadthCardRef" />
+        <PendingPlansCard :plans="overview.pendingPlans" />
+        <StopLossRiskCard :risk-stocks="overview.riskStocks" />
+      </div>
+
+      <!-- L2 两栏：热点风向·今天 | 周分析 -->
+      <div class="home-l2">
+        <HotspotTodayCard :chart="snapshotChart" />
+        <WeekAnalysisCard :chart="snapshotChart" />
+      </div>
+
+      <!-- L3 两栏：来源占比 | 关注股票+本月板块计划（右列上下叠） -->
+      <div class="home-l3">
+        <SourceRatioCard :ratios="overview.sourceRatios" />
+        <div class="home-l3__stack">
           <WatchStocksCard :stocks="overview.watchStocks" />
-        </div>
-        <div class="home-grid__right">
-          <HotspotTodayCard :chart="snapshotChart" />
-          <WeekAnalysisCard :chart="snapshotChart" />
-          <MonthSectorPlanCard :chart="snapshotChart" />
-          <HoldingCard :holdings="overview.holdings" />
+          <MonthSectorPlanCard />
         </div>
       </div>
     </div>
@@ -55,13 +64,14 @@ import { getHotspotSnapshot } from '@/api/hotspot'
 import type { HomeOverview } from '@/types'
 import type { HotspotsChartBundle } from '@/views/investment/hotspotsChartData'
 import KpiOverview from './components/KpiOverview.vue'
+import MarketBreadthCard from './components/MarketBreadthCard.vue'
 import PendingPlansCard from './components/PendingPlansCard.vue'
+import StopLossRiskCard from './components/StopLossRiskCard.vue'
 import SourceRatioCard from './components/SourceRatioCard.vue'
 import WatchStocksCard from './components/WatchStocksCard.vue'
 import HotspotTodayCard from './components/HotspotTodayCard.vue'
 import WeekAnalysisCard from './components/WeekAnalysisCard.vue'
 import MonthSectorPlanCard from './components/MonthSectorPlanCard.vue'
-import HoldingCard from './components/HoldingCard.vue'
 
 /** 加载状态 */
 const loading = ref(true)
@@ -73,11 +83,14 @@ const overview = ref<HomeOverview>({
   holdings: { count: 0, totalMarketValue: 0, totalPnl: 0, totalPnlRatio: 0, list: [] },
   sourceRatios: { selfSelectRatio: 0, channelRatio: 0, sourceStats: [] },
   watchStocks: [],
+  riskStocks: [],
 })
 /** 热点快照（chart.today / week / month；无快照时各卡片回退静态数据） */
 const snapshotChart = ref<HotspotsChartBundle | null>(null)
+/** 风向卡实例（刷新按钮联动其内部 load） */
+const breadthCardRef = ref<InstanceType<typeof MarketBreadthCard> | null>(null)
 
-/** 并行拉取首页聚合 + 热点快照 */
+/** 并行拉取首页聚合 + 热点快照（风向卡内部自取 breadth 接口） */
 async function loadData() {
   loading.value = true
   error.value = ''
@@ -102,9 +115,10 @@ async function loadData() {
   }
 }
 
-/** 手动刷新 */
+/** 手动刷新：聚合数据 + 风向卡一并重载 */
 async function refresh() {
   await loadData()
+  breadthCardRef.value?.refresh()
 }
 
 onMounted(loadData)
@@ -131,24 +145,37 @@ onMounted(loadData)
   color: var(--text-secondary);
 }
 
-.home-grid {
+/* L1 三栏等宽（风向/待办/风险）；L2/L3 两栏 */
+.home-l1,
+.home-l2,
+.home-l3 {
   display: grid;
-  grid-template-columns: 5fr 9fr;
   gap: 8px;
   align-items: start;
+  margin-bottom: 8px;
 }
 
-.home-grid__left,
-.home-grid__right {
+.home-l1 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.home-l2,
+.home-l3 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.home-l3__stack {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-/* 小屏降为单列 */
+/* 小屏降为单列（DOM 顺序即优先级顺序） */
 @media (max-width: 1200px) {
-  .home-grid {
+  .home-l1,
+  .home-l2,
+  .home-l3 {
     grid-template-columns: 1fr;
   }
 }

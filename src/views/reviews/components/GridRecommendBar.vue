@@ -34,6 +34,7 @@ import { ElMessage } from 'element-plus'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { buildCurrentAiAssessment } from '../reviewFormatters'
 import { getSysConfigByKey } from '@/api/sysConfig'
+import { splitGridTradingValue } from '@/utils/gridTradingDict'
 
 /** 网格金额配置键（常用设置「网格交易」分组） */
 const GRID_AMOUNT_CONFIG_KEY = 'grid_trading_amount'
@@ -130,7 +131,12 @@ function handleFillRecommend() {
     ElMessage.warning('现价缺失，无法计算推荐数量')
     return
   }
-  if (currentGridTier.value) strategyForm.gridTrading = currentGridTier.value
+  if (currentGridTier.value) {
+    // 推荐档位为 "涨/跌" 字符串（如 "3.2/3"），按斜杠拆分写入 涨/跌 两个输入框
+    const tier = splitGridTradingValue(currentGridTier.value)
+    strategyForm.gridTradingUp = tier ? tier.up : undefined
+    strategyForm.gridTradingDown = tier ? tier.down : undefined
+  }
   strategyForm.gridBasePrice = currentClose.value
   const qty = calcRecommendQty()
   strategyForm.gridSellQty = qty

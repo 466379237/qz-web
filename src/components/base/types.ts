@@ -3,7 +3,7 @@
  */
 
 /** 字段类型枚举 */
-export type FieldType = 'input' | 'select' | 'date' | 'dateRange' | 'number' | 'textarea' | 'switch' | 'display' | 'dictPicker'
+export type FieldType = 'input' | 'select' | 'date' | 'dateRange' | 'number' | 'textarea' | 'switch' | 'display' | 'dictPicker' | 'tagsSelect'
 
 /** 下拉选项 */
 export interface SelectOption {
@@ -45,7 +45,7 @@ export interface FieldConfig {
   propKey?: string
   /** 数据字典 key：当 type='select' 时，自动从此 key 加载选项列表 */
   dictKey?: string
-  /** 是否多选（dictPicker 使用，单选时 modelValue 为 string，多选时为 string[]） */
+  /** 是否多选（dictPicker 使用，单选时 modelValue 为 string，多选时为 string[]；tagsSelect 恒为 string[]） */
   multiple?: boolean
   /** 跨列数（默认 1） */
   span?: number

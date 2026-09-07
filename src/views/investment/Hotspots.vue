@@ -52,11 +52,12 @@
 
       <!-- 大盘广度数据条：与 AI 结论对照验证；无 market 快照时不渲染（红涨绿跌） -->
       <div v-if="marketBreadth" class="ai-monitor__breadth">
-        <div v-if="hasBreadth" class="ai-monitor__breadth-item">
+        <!-- 涨跌家数始终展示（缺失显示 -，不隐藏、不编造），满足「不只显示涨停/跌停」 -->
+        <div class="ai-monitor__breadth-item">
           <span class="ai-monitor__breadth-label">涨跌家数</span>
-          <span class="ai-monitor__breadth-up">{{ fmtNum(marketBreadth.breadth.up) }} 涨</span>
-          <span class="ai-monitor__breadth-down">{{ fmtNum(marketBreadth.breadth.down) }} 跌</span>
-          <span v-if="marketBreadth.breadth.flat != null" class="ai-monitor__breadth-flat">{{ fmtNum(marketBreadth.breadth.flat) }} 平</span>
+          <span class="ai-monitor__breadth-up">{{ fmtNum(marketBreadth.breadth?.up) }} 涨</span>
+          <span class="ai-monitor__breadth-down">{{ fmtNum(marketBreadth.breadth?.down) }} 跌</span>
+          <span v-if="marketBreadth.breadth?.flat != null" class="ai-monitor__breadth-flat">{{ fmtNum(marketBreadth.breadth?.flat) }} 平</span>
         </div>
         <div v-if="hasLimit" class="ai-monitor__breadth-item">
           <span class="ai-monitor__breadth-label">涨停/跌停</span>
@@ -73,6 +74,20 @@
           >
             {{ idx.name }} {{ fmtPct(idx.changePct) }}
           </span>
+        </div>
+        <!-- 板块升温/降温：来自概念板块热度积分（与 month-sectors 页同源），升温红、降温绿 -->
+        <div v-if="heatUp.length || heatDown.length" class="ai-monitor__heat">
+          <span class="ai-monitor__heat-label">热度板块</span>
+          <span v-if="heatUp.length" class="ai-monitor__breadth-up">
+            升温：
+            <span v-for="h in heatUp" :key="h.conceptId">{{ h.name }} {{ fmtHeat(h.heat) }}</span>
+          </span>
+          <span v-if="heatDown.length" class="ai-monitor__breadth-down">
+            降温：
+            <span v-for="h in heatDown" :key="h.conceptId">{{ h.name }} {{ fmtHeat(h.heat) }}</span>
+          </span>
+          <!-- 热度为定时任务打分快照（非实时），标注打分时间与上方实时数据时间区分 -->
+          <span class="ai-monitor__heat-time">打分时间：{{ heatScoredAtText }}</span>
         </div>
         <span class="ai-monitor__breadth-time">
           数据时间：{{ marketBreadth.fetchedAt || marketBreadth.dataTime || '-' }}
@@ -366,7 +381,8 @@ import {
 } from './hotspotsRecommendData'
 import { aiQueryHotspots, getHotspotSnapshot, weeklyAnalysisHotspots, type HotspotAiQueryResult, type HotspotMarketBreadth, type WeeklyAnalysisReportData } from '@/api/hotspot'
 import { getScheduledAiRuns } from '@/api/scheduledPlan'
-import type { ScheduledAiRun } from '@/types'
+import { getMonthlySectorHeat } from '@/api/monthlySector'
+import type { ScheduledAiRun, SectorHeatItem } from '@/types'
 import type { RecommendStock } from './hotspotsRecommendData'
 import { getMonthSectorPlan } from './monthSectorPlan'
 import WeeklyAnalysisReport from './WeeklyAnalysisReport.vue'
@@ -462,12 +478,6 @@ const aiRunsLoading = ref(false)
 /** 大盘广度快照（东财盘中实时：涨跌家数/涨停跌停/指数），来自 /investment/hotspots/snapshot 的 market 字段 */
 const marketBreadth = ref<HotspotMarketBreadth | null>(null)
 
-/** 涨跌家数是否有可用值 */
-const hasBreadth = computed(() => {
-  const b = marketBreadth.value?.breadth
-  return !!(b && (b.up != null || b.down != null || b.flat != null))
-})
-
 /** 涨停/跌停是否有可用值 */
 const hasLimit = computed(() => {
   const b = marketBreadth.value?.breadth
@@ -477,10 +487,47 @@ const hasLimit = computed(() => {
 /** 主要指数列表（无则空数组，不渲染） */
 const breadthIndices = computed(() => marketBreadth.value?.indices || [])
 
+/** 升温/降温板块各展示条数 */
+const HEAT_TOP_N = 3
+/** 用户概念板块热度（与 month-sectors 页同源，有效期内积分可为负） */
+const sectorHeat = ref<SectorHeatItem[]>([])
+
+/** 最近一次热度打分时间（定时任务落盘时间，非实时；缺失显示 -） */
+const heatScoredAt = ref<string | null>(null)
+/** 打分时间展示文本：仅保留 MM-DD HH:mm，缩短占位 */
+const heatScoredAtText = computed(() => {
+  const s = String(heatScoredAt.value || '')
+  const m = s.match(/^\d{4}-(\d{2}-\d{2}) (\d{2}:\d{2})/)
+  return m ? `${m[1]} ${m[2]}` : s || '-'
+})
+
+/** 升温板块：热度 > 0，按热度降序取前 N（红） */
+const heatUp = computed(() =>
+  [...sectorHeat.value]
+    .filter((it) => (it.heat ?? 0) > 0)
+    .sort((a, b) => (b.heat ?? 0) - (a.heat ?? 0))
+    .slice(0, HEAT_TOP_N),
+)
+
+/** 降温板块：热度 < 0，按热度升序（最负在前）取前 N（绿） */
+const heatDown = computed(() =>
+  [...sectorHeat.value]
+    .filter((it) => (it.heat ?? 0) < 0)
+    .sort((a, b) => (a.heat ?? 0) - (b.heat ?? 0))
+    .slice(0, HEAT_TOP_N),
+)
+
 /** 数值格式化：null/NaN 显示 '-' */
 function fmtNum(v: number | null | undefined): string {
   if (v == null || Number.isNaN(Number(v))) return '-'
   return String(v)
+}
+
+/** 热度格式化：与 month-sectors 一致，保留 1 位小数带符号；null 显示 '-' */
+function fmtHeat(v: number | null | undefined): string {
+  if (v == null || Number.isNaN(Number(v))) return '-'
+  const n = Number(v)
+  return `${n > 0 ? '+' : ''}${n.toFixed(1)}`
 }
 
 /** 涨跌幅格式化：保留两位，正数带 + */
@@ -497,6 +544,18 @@ function marketClass(v: number | null | undefined): string {
   if (num > 0) return 'is-up'
   if (num < 0) return 'is-down'
   return ''
+}
+
+/** 拉取概念板块热度（升温/降温数据源）；失败清空，不阻断页面 */
+async function loadSectorHeat() {
+  try {
+    const res = await getMonthlySectorHeat()
+    sectorHeat.value = (res.data || []).filter((it) => it.heat != null)
+    heatScoredAt.value = res.lastScoredAt ?? null
+  } catch {
+    sectorHeat.value = []
+    heatScoredAt.value = null
+  }
 }
 
 async function loadAiRuns() {
@@ -663,9 +722,10 @@ async function handleAiQuery() {
         })),
       }
     }
-    // AI 查询会写盘，再拉快照刷新图表；同时刷新今日盯盘 AI 分析
+    // AI 查询会写盘，再拉快照刷新图表；同时刷新今日盯盘 AI 分析与板块热度
     await loadSnapshot()
     await loadAiRuns()
+    await loadSectorHeat()
     aiQueryMeta.value = {
       period: data.period,
       dataFetchedAt: data.dataFetchedAt,
@@ -980,6 +1040,7 @@ watch(activePeriod, async () => {
 onMounted(() => {
   void loadSnapshot()
   void loadAiRuns()
+  void loadSectorHeat()
 })
 </script>
 
@@ -1234,6 +1295,33 @@ onMounted(() => {
 
 .ai-monitor__breadth-time {
   margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 板块升温/降温条：仿 breadth-item，升温红、降温绿（A股红涨绿跌） */
+.ai-monitor__heat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ai-monitor__heat-label {
+  margin-right: 2px;
+  color: var(--el-text-color-secondary);
+}
+
+.ai-monitor__heat .ai-monitor__breadth-up,
+.ai-monitor__heat .ai-monitor__breadth-down {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 热度打分时间：灰色小字，与实时"数据时间"区分 */
+.ai-monitor__heat-time {
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }

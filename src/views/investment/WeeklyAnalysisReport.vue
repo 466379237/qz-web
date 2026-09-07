@@ -5,38 +5,8 @@
 -->
 <template>
   <div class="weekly-report">
-    <!-- ① 决策摘要 -->
-    <section v-if="report.decisionSummary" class="weekly-report__section">
-      <h3 class="weekly-report__title">① 决策摘要</h3>
-      <div class="summary-grid">
-        <div class="summary-item">
-          <div class="summary-item__label">下周方向</div>
-          <span :class="['direction-badge', directionClass(summary.direction)]">
-            {{ ua(summary.direction) }}
-          </span>
-        </div>
-        <div class="summary-item">
-          <div class="summary-item__label">风险等级</div>
-          <span :class="['risk-badge', riskClass(summary.riskLevel)]">{{ ua(summary.riskLevel) }}</span>
-        </div>
-        <div class="summary-item">
-          <div class="summary-item__label">建议仓位</div>
-          <span class="summary-item__value">{{ ua(summary.suggestedPosition) }}</span>
-        </div>
-        <div class="summary-item">
-          <div class="summary-item__label">核心区间</div>
-          <span class="summary-item__value">{{ ua(summary.coreRange) }}</span>
-        </div>
-        <div class="summary-item">
-          <div class="summary-item__label">领涨方向</div>
-          <span class="summary-item__value">{{ ua(summary.leadingSector) }}</span>
-        </div>
-        <div class="summary-item">
-          <div class="summary-item__label">回避方向</div>
-          <span class="summary-item__value">{{ ua(summary.avoidSector) }}</span>
-        </div>
-      </div>
-    </section>
+    <!-- ① 决策摘要（抽离为独立组件，与首页周分析卡片共用） -->
+    <WeeklyDecisionSummary :report="report" />
 
     <!-- ② 五维数据速览 -->
     <section v-if="fiveDimItems.length" class="weekly-report__section">
@@ -195,6 +165,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { WeeklyAnalysisReportData } from '@/api/hotspot'
+import WeeklyDecisionSummary from './WeeklyDecisionSummary.vue'
 
 defineOptions({ name: 'WeeklyAnalysisReport' })
 
@@ -215,24 +186,6 @@ function numText(value?: number, digits = 1): string {
   return Number(value).toFixed(digits)
 }
 
-/** 方向徽章：看多红 / 看空绿 / 震荡黄（遵循 A 股红涨绿跌习惯） */
-function directionClass(dir?: string): string {
-  const d = String(dir || '').trim()
-  if (d.includes('看多') || d.includes('多')) return 'direction--up'
-  if (d.includes('看空') || d.includes('空')) return 'direction--down'
-  if (d.includes('震荡')) return 'direction--flat'
-  return ''
-}
-
-/** 风险等级徽章：高红 / 中黄 / 低绿 */
-function riskClass(level?: string): string {
-  const l = String(level || '').trim()
-  if (l.includes('高')) return 'risk--high'
-  if (l.includes('低')) return 'risk--low'
-  if (l.includes('中')) return 'risk--mid'
-  return ''
-}
-
 /** 评分颜色：≥ 合格线 6.0 红（强），< 6.0 绿（弱） */
 function scoreClass(total?: number): string {
   if (total == null || Number.isNaN(Number(total))) return ''
@@ -245,7 +198,6 @@ function listText(list?: string[] | null): string[] {
   return list.map((x) => String(x).trim()).filter(Boolean)
 }
 
-const summary = computed(() => props.report.decisionSummary ?? {})
 const debateVerdict = computed(() => props.report.bullBearDebate?.verdict ?? '')
 const bullList = computed(() => listText(props.report.bullBearDebate?.bullReasons))
 const bearList = computed(() => listText(props.report.bullBearDebate?.bearReasons))
@@ -316,32 +268,6 @@ const riskItems = computed(() => {
 
 .summary-item__value {
   font-weight: 600;
-}
-
-/* 方向 / 风险徽章 */
-.direction-badge,
-.risk-badge {
-  display: inline-block;
-  padding: 1px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #fff;
-}
-
-.direction--up,
-.risk--high {
-  background: var(--rise);
-}
-
-.direction--down,
-.risk--low {
-  background: var(--fall);
-}
-
-.direction--flat,
-.risk--mid {
-  background: #f59e0b;
 }
 
 /* 五维 / 风险卡片 */

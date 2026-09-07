@@ -589,7 +589,10 @@ export interface StockPoolItem {
   /** 撤离价格（highestPrice * (100 - withdrawalLine) / 100） */
   withdrawalPrice?: number
   stockStatus?: string
+  /** 股票类型（数据字典：stock_type，NORMAL普通股票/MAIN主力股票） */
+  stockType?: string
   dangerLevel?: string
+  /** 板块（多选，英文逗号分隔板块名；来源：东财个股所属板块/用户手填） */
   industry?: string
   note?: string
   /** 本轮次数（持有轮次版本号，每次归零时自增） */
@@ -636,6 +639,8 @@ export interface StockPoolItem {
   stopLossPrice?: number
   /** 止盈止损-委托数量 */
   orderQuantity?: number
+  /** 止盈止损-止损价来源（WARNING/WITHDRAWAL/MA8/CUSTOM） */
+  stopLossSource?: string
   /** 回落卖出-顶点价 */
   pullbackSellPeak?: number
   /** 回落卖出-累计回落百分比 */
@@ -675,6 +680,8 @@ export interface StockPoolDto {
   warningLine?: number
   withdrawalLine?: number
   stockStatus?: string
+  /** 股票类型（数据字典：stock_type，NORMAL普通股票/MAIN主力股票） */
+  stockType?: string
   industry?: string
   note?: string
   /** 股票来源（数据字典：stock_source） */
@@ -719,6 +726,8 @@ export interface StockPoolDto {
   stopLossPrice?: number
   /** 止盈止损-委托数量 */
   orderQuantity?: number
+  /** 止盈止损-止损价来源（WARNING/WITHDRAWAL/MA8/CUSTOM） */
+  stopLossSource?: string
   /** 回落卖出-顶点价 */
   pullbackSellPeak?: number
   /** 回落卖出-累计回落百分比 */
@@ -759,6 +768,12 @@ export interface WatchlistItem {
   /** 测评时间 */
   evaluatedAt?: string | null
   status: string
+  /** 关注股累计积分（随每日复盘购入检查人工决策增减） */
+  watchScore?: number | null
+  /** 派生关注级别：ACTIVE积极关注/ NORMAL普通关注/ CAUTION谨慎观察 */
+  watchLevel?: string | null
+  /** 该股「符合」的评估条件（关注/持有原因）：value 为字典值、label 为字典标签 */
+  assessmentMet?: Array<{ value: string; label: string }>
   createdAt: string
   updatedAt: string
 }
@@ -880,6 +895,10 @@ export interface WatchlistPurchaseCheckItem {
   aiAssessment?: Record<string, any> | null
   manualDecision?: WatchlistPurchaseSuggest | '' | null
   manualNote?: string | null
+  /** 关注股当前累计积分（展示当前级别/积分用） */
+  watchScore?: number | null
+  /** 关注股当前派生级别（ACTIVE/NORMAL/CAUTION） */
+  watchLevel?: string | null
 }
 
 /** 关注股购入检查整体 */
@@ -887,6 +906,10 @@ export interface WatchlistPurchaseCheck {
   status: WatchlistPurchaseCheckStatus
   updatedAt: string
   items: WatchlistPurchaseCheckItem[]
+  /** 已累计过积分标志（后端幂等防重，前端仅透出） */
+  scoreApplied?: boolean
+  /** 本次确认后达标被自动退出的关注股（仅确认响应返回） */
+  exitedStocks?: Array<{ stockCode: string; stockName: string; score: number }>
   /** 今日清零提醒（由后端 cleared_holdings_history 动态生成，仅当天有效；次日自动消失为空数组）
    *  用于在「关注股票购入检查」面板顶部以绿色横幅告知用户：
    *  今日清仓转入关注的股票中，条件交易（止盈止损/回落卖出等）已自动清空 */
@@ -1386,6 +1409,14 @@ export interface MonthlySectorSelectionItem {
   updatedAt: string
 }
 
+/** 概念板块热度项（有效期窗口内积分，可为负；未命中为 null） */
+export interface SectorHeatItem {
+  conceptId: number
+  name: string
+  boardCode: string | null
+  heat: number | null
+}
+
 /** 保存本月投资板块（替换式：conceptIds 为该月完整选择，1~5 个） */
 export interface SaveMonthlySectorSelectionDto {
   year: number
@@ -1587,6 +1618,38 @@ export interface HomeHoldingItem {
   latestPrice: number
   unrealizedPnl: number
   pnlRatio: number
+  /** 止损价（止盈止损设置，未设为 null） */
+  stopLossPrice?: number | null
+  /** 警戒价格 */
+  warningPrice?: number | null
+  /** 撤离价格 */
+  withdrawalPrice?: number | null
+  /** 危险等级（safe/warning/danger） */
+  dangerLevel?: string | null
+  /** 趋势类型（连涨/连跌/横盘/无） */
+  trendType?: string | null
+  /** 趋势持续天数 */
+  trendDays?: number | null
+}
+
+/** 首页-临近止损风险项（亏损持仓中设置了止损价的股票） */
+export interface HomeRiskStock {
+  stockCode: string
+  stockName: string
+  /** 证券类型（STOCK/ETF/CB） */
+  securityType: string
+  latestPrice: number
+  /** 止损价（>0 才会进入风险清单） */
+  stopLossPrice: number
+  warningPrice: number | null
+  withdrawalPrice: number | null
+  unrealizedPnl: number
+  pnlRatio: number
+  dangerLevel: string | null
+  trendType: string | null
+  trendDays: number | null
+  /** 距止损% =（最新价 − 止损价）/ 最新价 × 100，后端已保留 2 位 */
+  distanceToStopLossPct: number
 }
 
 /** 首页-来源占比明细（各来源只数） */
@@ -1639,4 +1702,6 @@ export interface HomeOverview {
   sourceRatios: HomeSourceRatios
   /** 关注股票（WATCHING） */
   watchStocks: HomeWatchStock[]
+  /** 临近止损风险清单（亏损且设置了止损价，按距止损升序） */
+  riskStocks: HomeRiskStock[]
 }

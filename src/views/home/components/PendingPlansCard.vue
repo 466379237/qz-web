@@ -1,6 +1,7 @@
 <!--
- * 首页-待办计划模块
+ * 首页-待办计划模块（L1②）
  * 展示本周 status=PENDING 的周计划（操作方向/股票/目标价/优先级）
+ * 今日到期条目置顶于浅红底分组（与风险卡紧急档视觉呼应，提醒当天必须处理）
 -->
 <template>
   <BaseCard title="待办计划" body-padding="0">
@@ -10,7 +11,32 @@
     </template>
 
     <div v-if="plans.length" class="plan-list">
-      <div v-for="plan in plans" :key="plan.id" class="plan-item">
+      <!-- 今日到期分组：浅红底置顶展示 -->
+      <div v-if="todayPlans.length" class="plan-group plan-group--today">
+        <div class="plan-group__title">今日到期 {{ todayPlans.length }} 项</div>
+        <div v-for="plan in todayPlans" :key="plan.id" class="plan-item">
+          <el-tag size="small" :type="actionTagType(plan.action)" effect="light">
+            {{ actionLabel(plan.action) }}
+          </el-tag>
+          <div class="plan-item__info">
+            <div class="plan-item__name">
+              <span class="plan-item__stock">{{ plan.title || plan.stockName || '-' }}</span>
+              <span v-if="plan.stockCode && plan.stockCode !== 'POS_CTRL'" class="plan-item__code">{{ plan.stockCode }}</span>
+            </div>
+            <div class="plan-item__content" v-if="plan.content || plan.note">
+              {{ plan.content || plan.note }}
+            </div>
+            <div class="plan-item__meta">
+              <span v-if="plan.targetPrice != null">目标价 {{ plan.targetPrice }}</span>
+              <span v-if="plan.planDate">{{ formatDate(plan.planDate) }}</span>
+            </div>
+          </div>
+          <span class="plan-item__priority" :class="priorityClass(plan.priority)">{{ priorityLabel(plan.priority) }}</span>
+        </div>
+      </div>
+
+      <!-- 后续待办（非今日） -->
+      <div v-for="plan in upcomingPlans" :key="plan.id" class="plan-item">
         <el-tag size="small" :type="actionTagType(plan.action)" effect="light">
           {{ actionLabel(plan.action) }}
         </el-tag>
@@ -40,6 +66,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'PendingPlansCard' })
 
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { BaseCard } from '@/components/base'
 import { formatDate } from '@/utils/format'
@@ -51,6 +78,33 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+
+/** planDate 归一化为本地 YYYY-MM-DD（date 列可能返回 Date 对象或 ISO 串） */
+function normalizeDate(v: unknown): string {
+  if (!v) return ''
+  if (v instanceof Date) {
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`
+  }
+  const s = String(v)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const d = new Date(s)
+  if (isNaN(d.getTime())) return s
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** 今日到期计划（置顶分组） */
+const todayPlans = computed(() => {
+  const today = normalizeDate(new Date())
+  return props.plans.filter((p) => normalizeDate(p.planDate) === today)
+})
+
+/** 非今日的后续计划（保持后端优先级/日期排序） */
+const upcomingPlans = computed(() => {
+  const today = normalizeDate(new Date())
+  return props.plans.filter((p) => normalizeDate(p.planDate) !== today)
+})
 
 /** 操作方向文案 */
 function actionLabel(action: WeeklyPlan['action']): string {
@@ -86,6 +140,30 @@ function goCalendar() {
 <style scoped>
 .plan-list {
   padding: 4px 0;
+}
+
+/* 今日到期分组：浅红底置顶（与风险卡紧急档视觉呼应） */
+.plan-group--today {
+  margin: 0 6px 4px;
+  padding: 2px 0 4px;
+  background: var(--danger-light);
+  border-left: 4px solid var(--danger);
+  border-radius: var(--radius);
+}
+
+.plan-group__title {
+  padding: 4px 10px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.plan-group--today .plan-item {
+  border-bottom: none;
+}
+
+.plan-group--today .plan-item:last-child {
+  padding-bottom: 4px;
 }
 
 .plan-item {

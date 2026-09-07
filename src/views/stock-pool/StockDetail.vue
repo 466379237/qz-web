@@ -7,7 +7,11 @@
     <!-- 顶部操作栏 -->
     <div class="page-header">
       <el-button @click="goBack" :icon="ArrowLeft">返回</el-button>
-      <h2 class="page-title">{{ stockName }} ({{ stockCode }})</h2>
+      <div class="page-title-group">
+        <h2 class="page-title">{{ stockName }} ({{ stockCode }})</h2>
+        <el-tag size="small" :type="holdingTagType" effect="plain">{{ holdingLabel }}</el-tag>
+        <el-tag size="small" :type="watchTagType" effect="plain">{{ watchLabel }}</el-tag>
+      </div>
       <div class="header-actions">
         <el-button v-if="!isEditing" type="primary" @click="enterEditMode">编辑</el-button>
         <template v-else>
@@ -123,16 +127,20 @@
                 <span class="value">{{ item?.stockStatus || '持有' }}</span>
               </div>
               <div class="detail-item">
-                <span class="label">行业</span>
+                <span class="label">类型</span>
+                <span class="value">{{ stockTypeLabel }}</span>
+              </div>
+              <div class="detail-item">
+                <span class="label">板块</span>
                 <span class="value">
-                  <template v-if="industryList.length">
+                  <template v-if="sectorList.length">
                     <el-tag
-                      v-for="code in industryList"
-                      :key="code"
+                      v-for="name in sectorList"
+                      :key="name"
                       size="small"
                       style="margin-right: 4px;"
                     >
-                      {{ industryLabel(code) }}
+                      {{ name }}
                     </el-tag>
                   </template>
                   <template v-else>-</template>
@@ -293,6 +301,27 @@
           </div>
         </div>
 
+        <!-- AI 评估：展示该股已保存的 AI 测评（数据源与关注股票「查看」弹窗一致） -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('ai')">
+            <span class="section-title">AI 评估</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.ai" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.ai" class="section-content">
+            <AiStockAssessmentPanel
+              v-if="viewAssessment"
+              title="AI 评估"
+              :stock="viewAssessment"
+              :raw-json="viewRawJson"
+            />
+            <el-empty v-else description="暂无 AI 测评数据" :image-size="80">
+              <el-button size="small" type="primary" @click="goEvaluate">去测评</el-button>
+            </el-empty>
+          </div>
+        </div>
+
         <!-- 历史记录：交易轮次 + 复盘数据 -->
         <div class="panel-section">
           <div class="section-header" @click="toggleSection('history')">
@@ -338,8 +367,8 @@ import { BaseCard, BaseForm, ConfirmDialog } from '@/components/base'
 import { formatMoney, formatPercent } from '@/utils/format'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { useStockIndicator } from '@/composables/useStockIndicator'
-import { getCachedDictOptions, useDictOptions } from '@/composables/useDataDict'
-import type { StockPoolItem, StockRoundRecord } from '@/types'
+import { getCachedDictOptions } from '@/composables/useDataDict'
+import type { StockPoolItem, StockRoundRecord, WatchlistItem } from '@/types'
 import {
   getStockPoolByCode,
   updateStockPool,
@@ -347,6 +376,9 @@ import {
   updateRoundRecord,
   deleteRoundRecord,
 } from '@/api/stockPool'
+import { getWatchlist } from '@/api/watchlist'
+import { mapToStockAiAssessment, type StockAiAssessmentStock } from '@/types/stockAi'
+import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
 import TradeHistorySection from './TradeHistorySection.vue'
 import { StockAssessment, StockScorePanel } from '@/components/stock'
@@ -361,6 +393,9 @@ const loading = ref(true)
 const item = ref<StockPoolItem | null>(null)
 const stockName = ref('')
 
+/** 关注列表中的该股记录（用于顶部「是否关注」状态与 AI 评估数据源） */
+const watchEntry = ref<WatchlistItem | null>(null)
+
 /** 编辑模式：false=查看模式（默认），true=编辑模式 */
 const isEditing = ref(false)
 
@@ -371,6 +406,7 @@ const expandedSections = ref({
   indicator: true,
   round: true,
   assessment: true,
+  ai: true,
   history: false, // 历史记录默认收起，避免初始加载请求轮次数据
 })
 
@@ -390,13 +426,16 @@ const assessmentConditions = ref<{ met: string[]; unmatched: string[] }>({ met: 
 async function loadData() {
   loading.value = true
   try {
-    const [poolRes, recordsRes] = await Promise.all([
+    const [poolRes, recordsRes, watchRes] = await Promise.all([
       getStockPoolByCode(stockCode),
       getRoundRecords(stockCode),
+      getWatchlist({ stockCode }),
     ])
     item.value = poolRes.data
     stockName.value = poolRes.data.stockName || ''
     roundRecords.value = recordsRes.data || []
+    // 取关注列表中该股的首条记录（供顶部「是否关注」状态与 AI 评估）
+    watchEntry.value = (watchRes.data || []).find(w => w.stockCode === stockCode) || null
     // 同步编辑表单
     await syncFromData(poolRes.data)
     // 根据证券类型设置网格交易字典键
@@ -417,6 +456,16 @@ const pnlClass = computed(() => {
   if (pnl == null) return ''
   return pnl >= 0 ? 'up' : 'down'
 })
+
+/* ========== 顶部状态标签（当前是否持有 / 是否关注） ========== */
+
+/** 是否持有：股池持仓数量 > 0 视为持有中 */
+const holdingLabel = computed(() => (Number(item.value?.quantity) > 0 ? '持有中' : '未持有'))
+const holdingTagType = computed(() => (Number(item.value?.quantity) > 0 ? 'success' : 'info'))
+
+/** 是否关注：关注列表中存在该股记录 */
+const watchLabel = computed(() => (watchEntry.value ? '关注中' : '未关注'))
+const watchTagType = computed(() => (watchEntry.value ? 'warning' : 'info'))
 
 const dangerTagType = computed(() => {
   if (item.value?.dangerLevel === 'danger') return 'danger'
@@ -440,26 +489,25 @@ function trendValueClass(trendType?: string) {
 
 /* ========== 查看模式字典标签 ========== */
 
-/** 行业（多选）：逗号分隔串拆分为字典值数组 */
-const industryList = computed(() => {
+/** 板块（多选）：逗号分隔串拆分为板块名数组，直接展示（不再查字典） */
+const sectorList = computed(() => {
   const val = item.value?.industry
   return val ? String(val).split(',').map(s => s.trim()).filter(Boolean) : []
 })
-
-/** 行业字典选项（挂载时自动加载，保证标签响应式回显） */
-const { options: industryOptions } = useDictOptions('industry')
-
-/** 行业：字典值 → 字典标签（未匹配时显示原值） */
-function industryLabel(code: string): string {
-  const found = industryOptions.value.find(o => o.value === code)
-  return found ? found.label : code
-}
 
 const stockSourceLabel = computed(() => {
   if (!item.value?.stockSource) return '-'
   const opts = getCachedDictOptions('stock_source')
   const found = opts.find(o => o.value === item.value!.stockSource)
   return found ? found.label : item.value!.stockSource
+})
+
+/** 股票类型标签（数据字典：stock_type，普通股票/主力股票） */
+const stockTypeLabel = computed(() => {
+  if (!item.value?.stockType) return '-'
+  const opts = getCachedDictOptions('stock_type')
+  const found = opts.find(o => o.value === item.value!.stockType)
+  return found ? found.label : item.value!.stockType
 })
 
 const gridTradingLabel = computed(() => {
@@ -653,6 +701,70 @@ async function handleDeleteRoundConfirm() {
   }
 }
 
+/* ========== AI 评估数据解析 ========== */
+
+/** 从 aiRaw 文本中提取 JSON 对象 */
+function extractJsonObject(text: string): Record<string, any> | null {
+  const t = String(text || '').trim()
+  if (!t) return null
+  try {
+    const direct = JSON.parse(t)
+    if (direct && typeof direct === 'object' && !Array.isArray(direct)) return direct
+  } catch { /* continue */ }
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fence?.[1]) {
+    try {
+      const block = JSON.parse(fence[1].trim())
+      if (block && typeof block === 'object' && !Array.isArray(block)) return block
+    } catch { /* continue */ }
+  }
+  const first = t.indexOf('{')
+  const last = t.lastIndexOf('}')
+  if (first !== -1 && last > first) {
+    try {
+      const sliced = JSON.parse(t.slice(first, last + 1))
+      if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) return sliced
+    } catch { /* continue */ }
+  }
+  return null
+}
+
+/** AI 评估原始回复（关注列表 aiRaw，供面板下方折叠查看） */
+const viewRawJson = computed(() => watchEntry.value?.aiRaw || '')
+
+/** AI 评估结构化对象：从关注列表 aiRaw 提取映射；无结构化字段时不强制展示 */
+const viewAssessment = computed<StockAiAssessmentStock | null>(() => {
+  const w = watchEntry.value
+  if (!w) return null
+  const root = extractJsonObject(w.aiRaw || '')
+  let stockRaw: Record<string, any> | null = null
+  if (root) {
+    if (Array.isArray(root.stocks) && root.stocks.length) {
+      stockRaw = root.stocks.find((s: any) => String(s.code) === String(w.stockCode)) || root.stocks[0]
+    } else if (root.code || root.name || root.suggest || root.assessment) {
+      stockRaw = root
+    }
+  }
+  const mapped = mapToStockAiAssessment(stockRaw, {
+    stockCode: w.stockCode,
+    stockName: w.stockName,
+    aiAnalysis: w.aiSummary,
+    aiSuggestion: w.note,
+  })
+  const hasBody = !!(
+    mapped
+    && (mapped.suggest || mapped.assessment || mapped.advice || mapped.roleViews
+      || mapped.sectorAnalysis || mapped.trendAnalysis || mapped.mainForceAnalysis
+      || mapped.volumeChange || mapped.priceStabilized)
+  )
+  return hasBody ? mapped : null
+})
+
+/** 跳转股票测评页，路由携带关键词自动触发分析 */
+function goEvaluate() {
+  router.push({ name: 'InvestmentStockEvaluate', query: { keyword: stockName.value } })
+}
+
 /* ========== 导航 ========== */
 
 function goBack() {
@@ -673,11 +785,19 @@ function goBack() {
   border-bottom: 2px solid var(--el-border-color-lighter);
 }
 
+.page-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
 .page-title {
   font-size: 24px;
   font-weight: 700;
   margin: 0;
-  flex: 1;
+  flex: 0 0 auto;
   color: var(--el-text-color-primary);
 }
 

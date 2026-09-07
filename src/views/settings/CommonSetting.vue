@@ -165,10 +165,11 @@ const GROUP_MAP: Record<string, string> = {
   grid_trading: '网格交易',
   ai: 'AI 设置',
   holding: '持仓成本',
+  hotspot: '热点风向',
 }
 
 /** 已知分组展示顺序 */
-const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding']
+const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot']
 
 function groupLabel(key: string) {
   return GROUP_MAP[key] || key

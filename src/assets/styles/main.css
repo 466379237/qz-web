@@ -223,3 +223,20 @@ body {
   --el-box-shadow-dark: 0 5px 15px rgba(12, 13, 14, 0.08);
 }
 
+/* ========== 股票名称单元格 ========== */
+/* 列表页合并「股票代码」列：名称 + 代码小字并排展示 */
+.stock-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.stock-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+.stock-code {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+

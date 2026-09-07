@@ -174,7 +174,6 @@
             <span v-else>{{ row.signal || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="analysis" label="分析" min-width="200" show-overflow-tooltip />
       </el-table>
     </div>
     <div v-if="stock.mainForceAnalysis" class="ai-assess-panel__block">
@@ -392,6 +391,18 @@ const strategyItems = computed(() => {
         }
         // signal 由后端统一契约回写（state+cross 拼接）；旧数据回退本地拼接
         signal = text(item.signal) || [text(getVal('state')), text(getVal('cross'))].filter(Boolean).join('；') || '数据不足'
+      } else if (m.key === 'macd' || m.key === 'macdFast') {
+        // MACD战法 / MACD快速战法：现价 / DIF / DEA / MACD柱（数字胶囊，后端权威回写 values）
+        const close = num(getVal('close'))
+        const dif = num(getVal('dif'))
+        const dea = num(getVal('dea'))
+        const macdBar = num(getVal('macdBar'))
+        if (dif) capsules.push({ label: 'DIF', value: dif, type: 'primary' })
+        if (dea) capsules.push({ label: 'DEA', value: dea, type: 'warning' })
+        if (macdBar) capsules.push({ label: 'MACD柱', value: macdBar, type: 'info' })
+        if (close) capsules.push({ label: '现价', value: close, type: 'info' })
+        // signal 由后端统一契约回写（零轴档位 + 交叉位置 + 柱变化拼接）；缺失时回退 '数据不足'
+        signal = text(item.signal) || '数据不足'
       }
     }
     return {

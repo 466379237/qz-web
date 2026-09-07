@@ -36,6 +36,13 @@
         @page-change="handlePageChange"
         @size-change="handleSizeChange"
       >
+        <!-- 股票名称：名称 + 代码小字 -->
+        <template #col-stockName="{ row }">
+          <span class="stock-cell">
+            <span class="stock-name">{{ row.stockName }}</span>
+            <span class="stock-code">{{ row.stockCode }}</span>
+          </span>
+        </template>
         <template #action="{ row }">
           <el-button size="small" type="primary" link @click="handleViewDetail(row)">详情</el-button>
           <el-button size="small" type="danger" link @click="handleDeleteRow(row)">删除</el-button>
@@ -152,8 +159,7 @@ const searchFields: FieldConfig[] = [
 const columns: ColumnConfig[] = [
   { prop: 'tradeDate', label: '成交日期', width: 110 },
   { prop: 'tradeTime', label: '成交时间', width: 100 },
-  { prop: 'stockCode', label: '代码', width: 90 },
-  { prop: 'stockName', label: '名称', width: 110 },
+  { prop: 'stockName', label: '名称', width: 120 },
   {
     prop: 'direction',
     label: '方向',

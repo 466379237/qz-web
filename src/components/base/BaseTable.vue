@@ -9,6 +9,7 @@
 <template>
   <div>
     <el-table
+      ref="tableRef"
       :data="data"
       v-loading="loading"
       :stripe="stripe"
@@ -148,9 +149,18 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { Setting, Rank } from '@element-plus/icons-vue'
+import type { TableInstance } from 'element-plus'
 import Sortable from 'sortablejs'
 import type { ColumnConfig } from './types'
 import { useDictData, getDictLabelByValue } from '@/composables/useDataDict'
+
+/** 表格实例引用，用于向父组件暴露清空选择等方法 */
+const tableRef = ref<TableInstance | null>(null)
+
+/** 暴露实例方法（向后兼容，不影响现有页面），供批量操作成功后清空勾选 */
+defineExpose({
+  clearSelection: () => tableRef.value?.clearSelection(),
+})
 
 /**
  * BaseTable 基础列表

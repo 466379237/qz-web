@@ -299,7 +299,7 @@ const tocItems = computed(() => {
     { key: 'planReview', label: '关联计划' },
     { key: 'assessment', label: '股票评估' },
     { key: 'strategyConfig', label: '策略配置' },
-    { key: 'kline', label: 'K线图' },
+    { key: 'kline', label: '指标图' },
     { key: 'stockAiReview', label: 'AI 复盘' },
     { key: 'indicator', label: '股票指标' },
     { key: 'conditionTrading', label: '条件交易' },

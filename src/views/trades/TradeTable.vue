@@ -15,6 +15,13 @@
     @page-change="(p: number) => $emit('page-change', p)"
     @size-change="(s: number) => $emit('size-change', s)"
   >
+    <!-- 股票名称：名称 + 代码小字 -->
+    <template #col-stockName="{ row }">
+      <span class="stock-cell">
+        <span class="stock-name">{{ row.stockName }}</span>
+        <span class="stock-code">{{ row.stockCode }}</span>
+      </span>
+    </template>
     <!-- 操作列 -->
     <template #action="{ row }">
       <el-button size="small" text type="primary" @click="$emit('edit', row)">编辑</el-button>
@@ -48,8 +55,7 @@ defineEmits<{
 /* 列配置 */
 const columns: ColumnConfig[] = [
   { prop: 'tradeDate', label: '时间', width: 140, formatter: (row) => formatDateTime(row.tradeDate) },
-  { prop: 'stockCode', label: '代码', width: 80 },
-  { prop: 'stockName', label: '名称', width: 100 },
+  { prop: 'stockName', label: '名称', width: 110 },
   { prop: 'direction', label: '方向', width: 70, dictKey: 'trade_direction', badge: (row) => ({
     text: row.direction,
     class: row.direction === 'BUY' ? 'badge-buy' : 'badge-sell',

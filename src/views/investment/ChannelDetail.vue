@@ -42,6 +42,12 @@
           :show-pagination="false"
           @selection-change="handleSelectionChange"
         >
+          <template #col-stockName="{ row }">
+            <span class="stock-cell">
+              <span class="stock-name">{{ row.stockName }}</span>
+              <span class="stock-code">{{ row.stockCode }}</span>
+            </span>
+          </template>
           <template #col-buyRange="{ row }">
             {{ row.buyRange || '-' }}
           </template>
@@ -134,8 +140,7 @@ const channel = ref<ChannelItem | null>(null)
 const stocks = ref<ChannelStockItem[]>([])
 
 const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '股票代码', width: 110 },
-  { prop: 'stockName', label: '股票名称', minWidth: 120 },
+  { prop: 'stockName', label: '股票名称', minWidth: 140 },
   { prop: 'buyRange', label: '建议买入区间', width: 140 },
   { prop: 'stopLossRange', label: '建议止损区间', width: 140 },
   { prop: 'position', label: '建议仓位', width: 100 },

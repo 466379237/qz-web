@@ -9,7 +9,7 @@
 import { reactive, ref, watch } from 'vue'
 import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CONDITION_TRADING_FIELDS, CONDITION_TRADING_DEFAULTS, CONDITION_TRADING_GROUPS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
-import { getGridTradingDictKey } from '@/utils/gridTradingDict'
+import { getGridTradingDictKey, splitGridTradingValue, mergeGridTradingValue } from '@/utils/gridTradingDict'
 
 /**
  * 根据股票字段值推断其已启动的条件交易类型（与 syncFromData 回显口径一致）
@@ -64,10 +64,25 @@ export function useStrategyConfig() {
     }
   }
 
-  /** 条件交易字段浅拷贝：卖出数量挂失焦联动（买入数量为零或空时复制卖出数量） */
+  /**
+   * 网格交易-跌(%)失焦联动
+   * 输入跌(%)后，若涨(%)为空则默认补填 跌 × 1.1（买卖档位通常正相关，减少重复录入）
+   * 已有涨(%)值不覆盖；结果四舍五入保留 2 位小数（与字段 precision: 2 对齐）
+   */
+  function handleGridTradingDownBlur() {
+    const down = form.gridTradingDown
+    const up = form.gridTradingUp
+    if (down == null || down === '' || Number(down) <= 0) return
+    if (up == null || up === '' || up === 0) {
+      form.gridTradingUp = Math.round(Number(down) * 1.1 * 100) / 100
+    }
+  }
+
+  /** 条件交易字段浅拷贝：卖出数量挂失焦联动（买入数量为零或空时复制卖出数量）；跌(%)挂失焦联动（涨(%)空时按 跌×1.1 补填） */
   function copyConditionField(f) {
     const copy = { ...f }
     if (copy.prop === 'gridSellQty') copy.onBlur = handleGridSellQtyBlur
+    if (copy.prop === 'gridTradingDown') copy.onBlur = handleGridTradingDownBlur
     return copy
   }
 
@@ -129,6 +144,7 @@ export function useStrategyConfig() {
     form.warningLine = data.warningLine
     form.withdrawalLine = data.withdrawalLine
     form.stockStatus = data.stockStatus || '持有'
+    form.stockType = data.stockType || 'NORMAL'
     form.industry = data.industry ? String(data.industry).split(',').map(s => s.trim()).filter(Boolean) : []
     form.stockSource = normalizeStockSource(data.stockSource)
     // 渠道商信息（调入区间/止损区间/仓位，仅渠道商来源时有值）
@@ -139,7 +155,10 @@ export function useStrategyConfig() {
     // 不再用 remark 覆盖 note 显示，避免用户备注被覆盖（前端在备注下方追加红色提示框显示 remark）
     form.note = data.note || ''
     form.remark = data.remark || ''
-    form.gridTrading = data.gridTrading || ''
+    // 网格交易档位：旧数据 "涨/跌" 字符串按斜杠拆分为 涨(%)/跌(%) 两个输入框回显（格式异常回空）
+    const gridTier = splitGridTradingValue(data.gridTrading)
+    form.gridTradingUp = gridTier ? gridTier.up : undefined
+    form.gridTradingDown = gridTier ? gridTier.down : undefined
     form.tradingStrategy = data.tradingStrategy || ''
     form.stockLock = data.stockLock
     form.amountLock = data.amountLock
@@ -191,7 +210,7 @@ export function useStrategyConfig() {
 
   /**
    * 重置表单为默认值
-   * 注意：industry 为多选数组，需每次创建新数组，避免操作共享的默认数组引用
+   * 注意：industry（板块）为多选数组，需每次创建新数组，避免操作共享的默认数组引用
    */
   function resetForm() {
     Object.assign(form, { ...STRATEGY_CONFIG_DEFAULTS, ...CONDITION_TRADING_DEFAULTS, industry: [] })
@@ -230,6 +249,7 @@ export function useStrategyConfig() {
       warningLine: form.warningLine,
       withdrawalLine: form.withdrawalLine,
       stockStatus: form.stockStatus,
+      stockType: form.stockType || undefined,
       industry: Array.isArray(form.industry) && form.industry.length ? form.industry.join(',') : undefined,
       stockSource: form.stockSource || undefined,
       // 渠道商信息（空串不提交，避免覆盖已有数据）
@@ -237,7 +257,8 @@ export function useStrategyConfig() {
       channelStopLossRange: form.channelStopLossRange || undefined,
       channelPosition: form.channelPosition || undefined,
       note: form.note || undefined,
-      gridTrading: form.gridTrading || undefined,
+      // 涨/跌两个输入框合并回 "涨/跌" 字符串落库（后端/字典/AI 等下游仍读该格式；两值全空不提交）
+      gridTrading: mergeGridTradingValue(form.gridTradingUp, form.gridTradingDown),
       tradingStrategy: form.tradingStrategy || undefined,
       stockLock: form.stockLock,
       amountLock: form.amountLock,
@@ -258,6 +279,8 @@ export function useStrategyConfig() {
       pullbackSellPercent: form.pullbackSellPercent ?? undefined,
       stopLossPrice: form.stopLossPrice ?? undefined,
       orderQuantity: form.orderQuantity ?? undefined,
+      // 止损价来源（空串不提交，避免覆盖已有数据；未启动类型由 applyConditionTypeClearing 置空）
+      stopLossSource: form.stopLossSource || undefined,
       pullbackSellPeak: form.pullbackSellPeak ?? undefined,
       pullbackSellCumulative: form.pullbackSellCumulative ?? undefined,
       bounceBuyLow: form.bounceBuyLow ?? undefined,
@@ -291,25 +314,13 @@ export function useStrategyConfig() {
   }
 
   /**
-   * 根据证券类型动态设置网格交易字典键
+   * 根据证券类型预加载网格交易字典
+   * 网格档位字段已改为 涨/跌 自由输入，字典仅用于展示侧 label 转义兜底（指标网格实际档位/股池表格列）
    * @param {string} securityType 证券类型（STOCK/ETF/CB）
    */
   function setGridTradingDictKey(securityType) {
-    const gridTradingField = conditionFields.find(f => f.prop === 'gridTrading')
-    if (gridTradingField) {
-      const dictKey = getGridTradingDictKey(securityType)
-      gridTradingField.dictKey = dictKey
-      // 同时更新 conditionTypeGroups 中的字段配置
-      const gridTradingGroup = conditionTypeGroups.find(g => g.key === 'gridTrading')
-      if (gridTradingGroup) {
-        const groupField = gridTradingGroup.fields.find(f => f.prop === 'gridTrading')
-        if (groupField) {
-          groupField.dictKey = dictKey
-        }
-      }
-      // 预加载对应字典
-      loadDictOptions(dictKey)
-    }
+    const dictKey = getGridTradingDictKey(securityType)
+    loadDictOptions(dictKey)
   }
 
   return {

@@ -39,6 +39,34 @@ const todayClearedReminders = computed(() => {
   return Array.isArray(list) ? list.filter(Boolean) : []
 })
 
+/** 本次确认后达标被自动退出的关注股（仅确认响应返回，展示退出横幅） */
+const exitedStocks = computed(() => {
+  const list = props.check?.exitedStocks
+  return Array.isArray(list) ? list.filter(Boolean) : []
+})
+
+/** 关注级别文案 */
+function watchLevelLabel(level?: string | null) {
+  if (level === 'ACTIVE') return '积极关注'
+  if (level === 'CAUTION') return '谨慎关注'
+  return '普通关注'
+}
+
+/** 关注级别标签着色 */
+function watchLevelTagType(level?: string | null) {
+  if (level === 'ACTIVE') return 'success'
+  if (level === 'CAUTION') return 'warning'
+  return 'info'
+}
+
+/** 积分文案（含正/负号） */
+function formatScore(score?: number | null) {
+  if (score == null || !Number.isFinite(Number(score))) return ''
+  const n = Number(score)
+  const sign = n > 0 ? '+' : ''
+  return `${sign}${n}`
+}
+
 function formatPrice(val: number | null | undefined) {
   if (val == null || !Number.isFinite(Number(val))) return '-'
   return Number(val).toFixed(2)
@@ -96,6 +124,21 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
       </div>
     </el-alert>
 
+    <!-- 本次确认后自动退出关注列表的股票提示：累计积分 ≤ -5，已自动软删除退出 -->
+    <el-alert
+      v-if="exitedStocks.length > 0"
+      class="wpc-reminders"
+      type="warning"
+      show-icon
+      title="以下关注股已自动退出"
+    >
+      <div class="wpc-reminders-list">
+        <div v-for="(it, idx) in exitedStocks" :key="idx" class="wpc-reminders-item">
+          {{ it.stockName }}（{{ it.stockCode }}）累计分 {{ it.score }} 已达 -5，已自动退出关注列表
+        </div>
+      </div>
+    </el-alert>
+
     <el-empty v-if="isEmpty" description="当前没有待检查的关注股票，可直接完成个人复盘" :image-size="64" />
 
     <template v-else>
@@ -124,6 +167,13 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
           <div class="wpc-item-head">
             <span class="wpc-name">{{ item.stockName }}</span>
             <el-tag size="small" type="info">{{ item.stockCode }}</el-tag>
+            <!-- 关注级别 + 累计积分：源自关注股 watch_score/watch_level -->
+            <el-tag
+              v-if="item.watchLevel"
+              size="small"
+              :type="watchLevelTagType(item.watchLevel)"
+            >{{ watchLevelLabel(item.watchLevel) }}</el-tag>
+            <span v-if="item.watchScore != null" class="wpc-score">{{ formatScore(item.watchScore) }}分</span>
             <span class="wpc-quote">
               {{ formatPrice(item.price) }}
               <span :class="['wpc-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
@@ -250,6 +300,12 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* 关注股累计积分展示 */
+.wpc-score {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-regular);
 }
 .wpc-chg.up { color: var(--rise); }
 .wpc-chg.down { color: var(--fall); }

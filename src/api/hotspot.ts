@@ -89,6 +89,24 @@ export function getHotspotSnapshot() {
   return get<HotspotSnapshotResult>('/investment/hotspots/snapshot')
 }
 
+/** 大盘广度公共接口响应 */
+export interface MarketBreadthResult {
+  market: HotspotMarketBreadth | null
+  /** refresh 接口：true 表示本次刷新失败、返回的是旧快照 */
+  stale?: boolean
+  error?: string
+}
+
+/** 读取大盘广度快照（指数/涨跌家数/涨停跌停，关键公共接口） */
+export function getMarketBreadth() {
+  return get<MarketBreadthResult>('/investment/market/breadth')
+}
+
+/** 强制实时刷新大盘广度（含完整性校验 + 最多 10 次重试） */
+export function refreshMarketBreadth() {
+  return post<MarketBreadthResult>('/investment/market/breadth/refresh', {})
+}
+
 /** 调用热点风向 AI 查询（含实时拉数 + 串行荐股分析，超时放宽到 30 分钟） */
 export function aiQueryHotspots(data: HotspotAiQueryDto) {
   return post<HotspotAiQueryResult>('/investment/hotspots/ai-query', data, { timeout: 1800000 })
@@ -213,4 +231,31 @@ export interface WeeklyAnalysisResult {
 /** 调用周分析 AI 查询（刷新周度数据 + 交易团队模式报告，超时放宽到 30 分钟） */
 export function weeklyAnalysisHotspots(data: { question?: string }) {
   return post<WeeklyAnalysisResult>('/investment/hotspots/weekly-analysis', data, { timeout: 1800000 })
+}
+
+/** 周分析报告落库记录（定时/手动生成，供首页卡片加载） */
+export interface WeeklyAnalysisRunRecord {
+  /** 执行日 YYYY-MM-DD */
+  planDate: string
+  /** SCHEDULE=定时 / MANUAL=手动 */
+  source: 'SCHEDULE' | 'MANUAL'
+  /** 权威数据时间 */
+  dataFetchedAt?: string | null
+  /** live=实时拉取；stale_snapshot=降级旧快照 */
+  dataSource?: 'live' | 'stale_snapshot' | null
+  usedAiMode?: { id: number; modeName: string } | null
+  usedAiModel?: { id: number; modelName: string } | null
+  /** 固定 JSON 报告（parseResult） */
+  report: WeeklyAnalysisReportData | null
+  /** 原文（JSON 解析失败时降级展示） */
+  rawResult?: string | null
+  status: 'DONE' | 'ERROR'
+  errorMessage?: string | null
+  /** 报告生成时间（后端 created_at） */
+  generatedAt?: string | null
+}
+
+/** 读取最近一次周分析报告（定时/手动落库结果） */
+export function getLatestWeeklyAnalysis() {
+  return get<{ run: WeeklyAnalysisRunRecord | null }>('/investment/hotspots/weekly-analysis/latest')
 }

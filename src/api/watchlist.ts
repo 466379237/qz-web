@@ -47,3 +47,19 @@ export function updateWatchlist(id: number, data: UpdateWatchlistDto) {
 export function deleteWatchlist(id: number) {
   return del(`/watchlist/${id}`)
 }
+
+/** 批量添加自选结果（对应后端 SelfSelectAddResult） */
+export interface EmFavoritesAddResult {
+  total: number
+  successCount: number
+  failCount: number
+  results: Array<{ code: string; name: string; success: boolean; message: string }>
+}
+
+/**
+ * 批量添加股票到东方财富自选（公共接口）
+ * 对应后端 POST /api/v1/mx/self-select，入参为通用股票数组，与关注列表数据源解耦
+ */
+export function addStocksToEmFavorites(stocks: Array<{ code: string; name?: string }>) {
+  return post<EmFavoritesAddResult>('/mx/self-select', { stocks })
+}

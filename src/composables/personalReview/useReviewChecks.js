@@ -116,6 +116,12 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
       if (res.code === 0) {
         watchlistPurchaseCheck.value = res.data
         ElMessage.success('关注股购入检查已确认')
+        // 本次累计积分触发达标自动退出的关注股提示
+        const exited = Array.isArray(res.data?.exitedStocks) ? res.data.exitedStocks.filter(Boolean) : []
+        if (exited.length > 0) {
+          const names = exited.map((it) => `${it.stockName}(${it.stockCode})`).join('、')
+          ElMessage.warning(`${exited.length} 只关注股累计分已达 -5，已自动退出关注：${names}`)
+        }
         return true
       } else {
         ElMessage.error(res.message || '确认失败')

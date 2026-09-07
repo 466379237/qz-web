@@ -11,7 +11,7 @@ import {
   getReviewDetail,
   saveHoldingReview,
   batchCompleteHoldings,
-  runSingleHoldingAi,
+  saveHoldingAiResult as apiSaveHoldingAiResult,
 } from '@/api/review'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { getChannelList, getChannelStocks } from '@/api/channel'
@@ -101,11 +101,10 @@ export function usePersonalReview() {
     ],
   }
 
-  /** 渠道商参考表单校验规则（调入区间/止损区间/仓位，渠道商来源时必填） */
+  /** 渠道商参考表单校验规则（调入区间/止损区间，渠道商来源时必填；仓位已从卡片移除不再校验） */
   const channelRules = {
     channelBuyRange: [{ required: true, message: '请填写调入区间', trigger: 'blur' }],
     channelStopLossRange: [{ required: true, message: '请填写止损区间', trigger: 'blur' }],
-    channelPosition: [{ required: true, message: '请填写仓位', trigger: 'blur' }],
   }
 
   /** 渠道商参考 BaseForm 组件 ref（独立卡片，仅渠道商来源渲染） */
@@ -288,21 +287,27 @@ export function usePersonalReview() {
   })
 
   /**
-   * 顶栏动态标题：完整标题 + 当前股票 + 最新价格
+   * 顶栏动态标题：完整标题 + 当前股票 + 成本价 + 最新价
    * 随「上一只/下一只」切换实时变化，写入 layout store 驱动 AppLayout 顶栏
    * 加载中/无复盘时回退为「个人复盘」
+   * 成本价取摊入持有成本后的每股成本（costBreakdown.costPrice，3位小数，与持仓指标网格「成本价」同口径）
    * 最新价取权威日K收盘价（officialQuote），按证券类型保留小数位（股票2位/ETF·转债3位）
    */
   const dynamicPageTitle = computed(() => {
     const reviewTitle = review.value?.title ? ` - ${review.value.title}` : ''
     const h = currentHolding.value
     const stockPart = h?.stockCode ? ` - ${h.stockName || ''} (${h.stockCode})` : ''
+    const priceParts = []
+    const cost = Number(costBreakdown.value?.costPrice)
+    if (Number.isFinite(cost) && cost > 0) {
+      priceParts.push(`成本价 ${cost.toFixed(3)}`)
+    }
     const close = Number(officialQuote.value?.close)
-    let pricePart = ''
     if (Number.isFinite(close) && close > 0) {
       const digits = h?.stockCode && getSecurityType(h.stockCode) === 'STOCK' ? 2 : 3
-      pricePart = ` 最新价 ${close.toFixed(digits)}`
+      priceParts.push(`最新价 ${close.toFixed(digits)}`)
     }
+    const pricePart = priceParts.length ? ` ${priceParts.join('  ')}` : ''
     return `个人复盘${reviewTitle}${stockPart}${pricePart}`
   })
 
@@ -510,6 +515,8 @@ export function usePersonalReview() {
     results.forEach(async (result, i) => {
       if (result.status === 'fulfilled') {
         const data = result.value.data
+        // 股票不在股池时接口返回 data 为 null，跳过该股（避免读 null.dangerLevel 崩溃并中断整批加载）
+        if (!data) return
         stockPoolDataMap.value[codeList[i]] = {
           dangerLevel: data.dangerLevel || '',
           stockStatus: data.stockStatus || '',
@@ -689,24 +696,29 @@ export function usePersonalReview() {
     }
   }
 
-  /* ===== 单只个股手动 AI 分析（按钮触发，同步等待） ===== */
+  /* ===== 单股 AI 分析结果保存到复盘（统一测评接口 ai-query 只读查询 + save-ai-result 写回） ===== */
 
-  /** 单股 AI 分析 loading（按钮态，供 StockAssessmentCard 展示） */
-  const holdingAiLoading = ref(false)
+  /** 单股 AI 结果保存 loading（按钮态，供 AiReviewCard 展示） */
+  const savingHoldingAiRef = ref(false)
 
   /**
-   * 手动对当前选中个股执行一次 AI 分析
-   * 后端同步执行并回填该股 aiAnalysis/aiSuggestion（aiReviewResult.stocks upsert），
+   * 保存当前选中持股的 AI 分析结果到复盘记录
+   * AI 分析本身由通用组件走测评接口 ai-query（只读），此方法仅将解析后的结构化结果
+   * 通过 save-ai-result 写回 aiReviewResult.stocks（按 code upsert），
    * 成功后合并返回值到 review.aiReviewResult 并按 id 合并持股 AI 字段，刷新单股 AI 复盘展示。
+   * @param {object|null} parsed 通用组件分析出的统一评估结构（StockAiAssessmentStock）
+   * @returns {Promise<boolean>} 是否保存成功
    */
-  async function runHoldingAi() {
+  async function saveHoldingAiResult(parsed) {
     const h = currentHolding.value
-    if (!h?.id || holdingAiLoading.value) return
-    holdingAiLoading.value = true
+    if (!h?.id || savingHoldingAiRef.value) return false
+    const code = String(parsed?.code || '').trim()
+    if (!code) return false
+    savingHoldingAiRef.value = true
     try {
-      const res = await runSingleHoldingAi(reviewId.value, h.id)
+      const res = await apiSaveHoldingAiResult(reviewId.value, h.id, parsed)
       if (res.code !== 0 || !res.data) {
-        throw new Error(res.message || '该股AI分析启动失败')
+        throw new Error(res.message || '该股AI分析保存失败')
       }
       review.value = {
         ...(review.value || {}),
@@ -716,14 +728,16 @@ export function usePersonalReview() {
       }
       mergeHoldingsAiFields(res.data.holdings)
       ElMessage.success('该股AI分析已完成')
+      return true
     } catch (error) {
-      const msg = error?.response?.data?.message || error?.message || '该股AI分析失败，请重试'
+      const msg = error?.response?.data?.message || error?.message || '该股AI分析保存失败，请重试'
       if (!error?.response || error?.response?.status === 200) {
         ElMessage.error(msg)
       }
-      console.error('单股AI分析失败', error)
+      console.error('单股AI分析结果保存失败', error)
+      return false
     } finally {
-      holdingAiLoading.value = false
+      savingHoldingAiRef.value = false
     }
   }
 
@@ -1005,6 +1019,32 @@ export function usePersonalReview() {
     ).then(() => {}).catch(() => {})
   }
 
+  // 盈利模式判定：优先 isProfit 字段（后端按 highestProfit 阈值判定），缺失时回退 pnlRatio >= 0（与项目约定一致）
+  const isProfitMode = (poolData, holding) =>
+    poolData?.isProfit != null ? poolData.isProfit === true : Number(holding?.pnlRatio) >= 0
+
+  // 冻结数量规则是否触发：盈利模式 且 已启动网格交易（当前股票以表单勾选的启动类型为准）
+  const gridFrozenRuleActive = computed(() =>
+    isProfitMode(currentRiskStatus.value, currentHolding.value) &&
+    conditionActiveTypes.value.includes('gridTrading')
+  )
+
+  // 盈利+网格交易必须填写冻结数量：冻结底仓保证网格继续做 T 获取更大盈利
+  const gridFrozenQtyValid = computed(() => {
+    if (!gridFrozenRuleActive.value) return true
+    return Number(strategyForm.gridFrozenQty) > 0
+  })
+
+  // 冻结数量未填的强提示（与 showStopLossRequired 同级）
+  const showGridFrozenRequired = (actionText) => {
+    const holding = currentHolding.value
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」处于盈利模式且已启动网格交易，必须填写「冻结数量」，无法${actionText}。\n盈利持仓需冻结底仓数量，保证网格继续做 T 获取更大盈利。请在「条件交易」的「网格交易」页签中填写「冻结数量」（可用推荐参数条「一键填充」）。`,
+      '盈利网格缺少冻结数量',
+      { type: 'error', confirmButtonText: '去填写', distinguishCancelAndClose: true }
+    ).then(() => {}).catch(() => {})
+  }
+
   const handleNext = async () => {
     // 如果没有未编辑的持股，不执行
     if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
@@ -1018,6 +1058,12 @@ export function usePersonalReview() {
     // 价格下限硬性校验：网格下边界价不得低于止损价，违反则拦截
     if (!gridLowerLimitValid.value) {
       await showGridLowerLimitRequired('进入下一只')
+      return
+    }
+
+    // 盈利+网格交易冻结数量硬性校验：未填冻结数量则拦截
+    if (!gridFrozenQtyValid.value) {
+      await showGridFrozenRequired('进入下一只')
       return
     }
 
@@ -1195,6 +1241,18 @@ export function usePersonalReview() {
     if (lowerLimitErrors.length > 0) {
       const names = lowerLimitErrors.map(h => `${h.stockName}(${h.stockCode})`).join('、')
       ElMessage.error(`以下股票的价格下限低于止损价，提交前请先逐只调整「价格下限」（网格下边界价不得低于止损价）：${names}`)
+      return
+    }
+
+    // 冻结数量硬性校验（全部持股）：盈利模式且已启动网格交易的股票，冻结数量必须 > 0（冻结底仓继续做 T 扩大盈利）
+    const missingFrozenQty = holdings.value.filter(h => {
+      const map = stockPoolDataMap.value[h.stockCode]
+      const gridActive = map ? inferActiveTypesFromData(map).includes('gridTrading') : false
+      return isProfitMode(map, h) && gridActive && !(Number(map?.gridFrozenQty) > 0)
+    })
+    if (missingFrozenQty.length > 0) {
+      const names = missingFrozenQty.map(h => `${h.stockName}(${h.stockCode})`).join('、')
+      ElMessage.error(`以下股票盈利且启动网格交易但未填写冻结数量（需冻结底仓继续做 T），提交前请先逐只填写「冻结数量」：${names}`)
       return
     }
 
@@ -1418,6 +1476,8 @@ export function usePersonalReview() {
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
     currentWarningPrice, currentWithdrawalPrice,
     currentWarningLine, currentWithdrawalLine, currentGridTier,
+    // 盈利+网格交易冻结数量规则（子组件页内告警使用）
+    gridFrozenRuleActive, gridFrozenQtyValid,
     currentHighestProfit, adjustSubmittingRef,
     currentGridTradingLabel,
     costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
@@ -1428,7 +1488,7 @@ export function usePersonalReview() {
     handleSwitchPreviousRecord,
     saveCurrentStrategy, saveCurrentHoldingReview, saveCurrentAssessment,
     validateBeforeSave,
-    holdingAiLoading, runHoldingAi,
+    savingHoldingAiRef, saveHoldingAiResult,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
     runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
     runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,

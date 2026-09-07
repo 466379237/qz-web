@@ -41,6 +41,11 @@ export function deleteStockPool(id: number) {
   return del<{ id: number }>(`/stockPool/${id}`)
 }
 
+/** 批量补齐板块：对板块为空的股票从东财拉取所属板块（逐股串行拉取，耗时较长） */
+export function backfillSectors() {
+  return post<{ checked: number; filled: number; failed: number }>('/stockPool/backfill-sectors', {}, { timeout: 120000 })
+}
+
 /**
  * 手动调整最高盈利，并重新计算警戒价格、撤离价格、当前跌落、模式、持股状态等衍生指标
  * 适用于：错过警戒线未及时卖出、上午卖完下午又买入进入新一轮持仓等场景

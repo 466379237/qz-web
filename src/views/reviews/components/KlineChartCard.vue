@@ -1,8 +1,8 @@
 <template>
-  <!-- K线图卡片（原 HoldingInfoPanel 内 K线区块独立成卡片，可折叠；与 holding-detail 页共用 HoldingTrendCharts） -->
+  <!-- 指标图卡片（原 K线区块独立成卡片，可折叠；与 holding-detail 页共用 HoldingTrendCharts，含指标图/筹码峰/盈亏趋势） -->
   <div class="collapse-card" data-toc-key="kline">
     <div class="collapse-card__header" @click="toggleSection('kline')">
-      <span class="collapse-card__title">K线图</span>
+      <span class="collapse-card__title">指标图</span>
       <div class="collapse-card__actions">
         <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.kline }">
           <ArrowDown />

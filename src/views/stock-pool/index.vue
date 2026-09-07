@@ -30,6 +30,13 @@
         @size-change="handleSizeChange"
         @sort-change="store.setSort"
       >
+        <!-- 股票名称：可点击直达股池详情；代码以小字并排展示 -->
+        <template #col-stockName="{ row }">
+          <span class="stock-cell">
+            <el-link type="primary" :underline="false" @click="handleDetail(row)">{{ row.stockName }}</el-link>
+            <span class="stock-code">{{ row.stockCode }}</span>
+          </span>
+        </template>
         <!-- 股票评估：用 tag 展示 -->
         <template #col-stockStatus="{ row }">
           <el-tag v-if="row.stockStatus" :type="statusTagType(row.stockStatus)" size="small">
@@ -37,17 +44,18 @@
           </el-tag>
           <span v-else>持有</span>
         </template>
-        <!-- 行业：多值用 tag 展示 -->
+        <!-- 板块：多值用 tag 展示，默认收起（仅展示前几条），多余项可展开/收起 -->
         <template #col-industry="{ row }">
-          <template v-if="row.industry">
-            <el-tag
-              v-for="code in industryList(row.industry)"
-              :key="code"
+          <template v-if="sectorList(row.industry).length">
+            <template v-for="name in displaySectors(row)" :key="name">
+              <el-tag size="small" style="margin-right: 4px;">{{ name }}</el-tag>
+            </template>
+            <el-button
+              v-if="sectorList(row.industry).length > SECTOR_PREVIEW"
               size="small"
-              style="margin-right: 4px;"
-            >
-              {{ industryLabel(code) }}
-            </el-tag>
+              link
+              type="primary"
+              @click.stop="toggleSectors(row.stockCode)">{{ isExpanded(row.stockCode) ? '收起' : '展开' }}</el-button>
           </template>
           <span v-else>-</span>
         </template>
@@ -91,11 +99,12 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
+import { backfillSectors } from '@/api/stockPool'
 import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
 import { formatMoney, formatPercent } from '@/utils/format'
-import { useDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
+import { getCachedDictOptions } from '@/composables/useDataDict'
 import { STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
 import { getGridTradingDictKey } from '@/utils/gridTradingDict'
 
@@ -120,13 +129,22 @@ const securityTypeLabel = computed(() => {
 const addButtonLabel = computed(() => `新增${securityTypeLabel.value}`)
 const createDialogTitle = computed(() => `新增${securityTypeLabel.value}`)
 
+/** 板块候选项：当前页列表已有板块去重合集（供筛选/新增下拉快速选择，仍可自由输入） */
+const sectorOptions = computed(() => {
+  const set = new Set<string>()
+  for (const row of store.list) {
+    for (const name of sectorList(row.industry)) set.add(name)
+  }
+  return Array.from(set).map(name => ({ label: name, value: name }))
+})
+
 /** 查询栏字段配置（类型由路由锁定，不再提供筛选） */
-const searchFields: FieldConfig[] = [
+const searchFields = computed<FieldConfig[]>(() => [
   { prop: 'stockCode', label: '股票代码', type: 'input', width: '150px', placeholder: '股票代码' },
   { prop: 'stockName', label: '股票名称', type: 'input', width: '150px', placeholder: '股票名称' },
-  { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, width: '220px', placeholder: '选择行业（可多选）' },
+  { prop: 'industry', label: '板块', type: 'tagsSelect', options: sectorOptions.value, width: '220px', placeholder: '选择/输入板块（可多选）' },
   { prop: 'stockSource', label: '股票来源', type: 'select', width: '140px', placeholder: '股票来源', dictKey: 'stock_source' },
-]
+])
 
 /** 查询条件 */
 const filters = reactive({
@@ -148,27 +166,39 @@ function statusTagType(status: string): 'success' | 'warning' | 'danger' | 'info
   }
 }
 
-/** 行业：逗号分隔串拆分为字典值数组（空值返回空数组） */
-function industryList(industry: string): string[] {
+/** 板块：逗号分隔串拆分为板块名数组（空值返回空数组） */
+function sectorList(industry: string | undefined | null): string[] {
   return String(industry || '').split(',').map(s => s.trim()).filter(Boolean)
 }
 
-/** 行业字典选项（挂载时自动加载，保证标签响应式回显） */
-const { options: industryOptions } = useDictOptions('industry')
+/** 板块收起时默认展示的条数 */
+const SECTOR_PREVIEW = 3
+/** 已展开板块的股票代码集合（默认收起，点击「展开」后加入） */
+const expandedSectors = reactive(new Set<string>())
 
-/** 行业：字典值 → 字典标签（未匹配时显示原值） */
-function industryLabel(code: string): string {
-  const found = industryOptions.value.find(o => o.value === code)
-  return found ? found.label : code
+/** 是否已展开板块（无该记录时视为收起） */
+function isExpanded(stockCode: string): boolean {
+  return expandedSectors.has(stockCode)
+}
+
+/** 切换展开/收起状态 */
+function toggleSectors(stockCode: string): void {
+  expandedSectors.has(stockCode) ? expandedSectors.delete(stockCode) : expandedSectors.add(stockCode)
+}
+
+/** 当前展示的板块：收起时仅前 SECTOR_PREVIEW 条，展开时全部 */
+function displaySectors(row: StockPoolItem): string[] {
+  const all = sectorList(row.industry)
+  return isExpanded(row.stockCode) ? all : all.slice(0, SECTOR_PREVIEW)
 }
 
 /** 表格列配置（展示 stock_pool 主要字段；类型已由菜单锁定故不展示） */
 const columns = computed<ColumnConfig[]>(() => [
   // --- 基本信息 ---
-  { prop: 'stockCode', label: '股票代码', width: 100, fixed: true, sortable: 'custom' },
-  { prop: 'stockName', label: '股票名称', minWidth: 120, fixed: true, sortable: 'custom' },
+  { prop: 'stockName', label: '股票名称', minWidth: 140, fixed: true, sortable: 'custom' },
   { prop: 'version', label: '本轮次数', width: 90, align: 'center',
     formatter: (row) => (row.version ?? 0) + 1 },
+  { prop: 'stockType', label: '类型', width: 90, dictKey: 'stock_type' },
 
   // --- 持仓数据 ---
   { prop: 'quantity', label: '持仓数量', width: 90, align: 'right',
@@ -235,7 +265,7 @@ const columns = computed<ColumnConfig[]>(() => [
       return '安全'
     }
   },
-  { prop: 'industry', label: '行业', width: 100, sortable: 'custom' },
+  { prop: 'industry', label: '板块', width: 140, sortable: 'custom' },
   { prop: 'note', label: '备注', minWidth: 150, formatter: (row) => row.remark || row.note || '-' },
   // --- 交易策略 ---
   // 网格交易字典键根据证券类型动态计算
@@ -286,6 +316,7 @@ const createForm = reactive({
   warningLine: 40,
   withdrawalLine: 70,
   stockStatus: '持有',
+  stockType: 'NORMAL',
   industry: [] as string[],
   stockSource: '',
   note: '',
@@ -294,14 +325,15 @@ const createForm = reactive({
 const createSaving = ref(false)
 
 /** 新增弹窗字段配置：一行一列展示；只保留基础字段 + 策略字段（到备注为止），备注之后的条件交易/渠道商字段已移除 */
-const createFields = reactive([
+const createFields = computed(() => [
   { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '股票代码' },
   { prop: 'stockName', label: '股票名称', type: 'input', placeholder: '股票名称' },
   { prop: 'pullbackLinePackage', label: '回跌线套餐', type: 'select', dictKey: 'pullback_line', placeholder: '选择套餐', clearable: false },
   { prop: 'warningLine', label: '警戒线(%)', type: 'display' },
   { prop: 'withdrawalLine', label: '撤离线(%)', type: 'display' },
   { prop: 'stockStatus', label: '持股状态', type: 'select', dictKey: 'holding_status', placeholder: '选择持股状态' },
-  { prop: 'industry', label: '行业', type: 'dictPicker', dictKey: 'industry', multiple: true, placeholder: '选择行业（可多选）' },
+  { prop: 'stockType', label: '类型', type: 'select', dictKey: 'stock_type', placeholder: '选择股票类型' },
+  { prop: 'industry', label: '板块', type: 'tagsSelect', options: sectorOptions.value, placeholder: '选择/输入板块（可多选，留空自动获取）' },
   { prop: 'stockSource', label: '股票来源', type: 'select', dictKey: 'stock_source', placeholder: '选择股票来源' },
   { prop: 'tradingStrategy', label: '交易策略', type: 'select', dictKey: 'trading_strategy', placeholder: '选择交易策略' },
   { prop: 'note', label: '备注', type: 'textarea', rows: 2, placeholder: '备注信息' },
@@ -339,6 +371,7 @@ async function handleCreateConfirm() {
       warningLine: createForm.warningLine,
       withdrawalLine: createForm.withdrawalLine,
       stockStatus: createForm.stockStatus,
+      stockType: createForm.stockType || 'NORMAL',
       industry: createForm.industry?.length ? createForm.industry.join(',') : undefined,
       stockSource: createForm.stockSource || undefined,
       note: createForm.note || undefined,
@@ -385,6 +418,21 @@ async function handleDeleteConfirm() {
     if (err?.message) {
       ElMessage.error(err.message || '删除失败')
     }
+  }
+}
+
+/** 补齐板块：对板块为空的股票批量从东财拉取（耗时较长，loading 防重复提交） */
+const backfillingRef = ref(false)
+async function handleBackfillSectors() {
+  backfillingRef.value = true
+  try {
+    const res = await backfillSectors()
+    ElMessage.success(`检查 ${res.data.checked} 只，已补齐 ${res.data.filled} 只股票板块`)
+    store.fetchList(buildListParams())
+  } catch (err: any) {
+    ElMessage.error(err?.message || '补齐板块失败')
+  } finally {
+    backfillingRef.value = false
   }
 }
 

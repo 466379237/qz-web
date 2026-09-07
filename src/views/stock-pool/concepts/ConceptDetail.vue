@@ -28,6 +28,12 @@
           action-width="140"
           :show-pagination="false"
         >
+          <template #col-stockName="{ row }">
+            <span class="stock-cell">
+              <span class="stock-name">{{ row.stockName }}</span>
+              <span class="stock-code">{{ row.stockCode }}</span>
+            </span>
+          </template>
           <template #action="{ row }">
             <el-button size="small" type="primary" link @click="handleEditStock(row)">编辑</el-button>
             <el-button size="small" type="danger" link @click="handleDeleteStock(row)">删除</el-button>
@@ -89,7 +95,6 @@ const board = ref<ConceptBoardItem | null>(null)
 const stocks = ref<ConceptBoardStockItem[]>([])
 
 const columns: ColumnConfig[] = [
-  { prop: 'stockCode', label: '股票代码', width: 120 },
   { prop: 'stockName', label: '股票名称', minWidth: 140 },
   { prop: 'note', label: '备注', minWidth: 200, formatter: (row) => row.note || '-' },
 ]

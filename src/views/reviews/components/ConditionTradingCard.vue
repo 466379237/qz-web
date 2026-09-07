@@ -40,6 +40,8 @@
             :name="group.key"
             :label="group.label"
           >
+            <!-- 止盈止损：一键填充条（止损来源单选：警戒线/撤离线/MA8/自定义 + 预估亏损 + 委托数量=持仓数）置于表单上方 -->
+            <StopLossQuickBar v-if="group.key === 'stopProfitLoss'" />
             <!-- 网格交易：推荐参数条（档位/警戒价/38战法/推荐数量，一键填充表单）置于最上方 -->
             <GridRecommendBar v-if="group.key === 'gridTrading'" />
             <!-- 网格交易：冻结当前记录按钮置于表单上方，便于无记录时也能快速记录 -->
@@ -63,6 +65,16 @@
               title="价格下限低于止损价"
               description="网格下边界价不得低于止损价，请调整「价格下限」（需 ≥ 止损价格），否则无法进入下一只/完成复盘。"
             />
+            <!-- 盈利+网格交易未填冻结数量的即时告警：冻结底仓保证继续做 T 扩大盈利（硬性校验的可见反馈） -->
+            <el-alert
+              v-if="group.key === 'gridTrading' && gridFrozenRuleActive && !gridFrozenQtyValid"
+              type="error"
+              :closable="false"
+              show-icon
+              class="condition-trading__grid-frozen-warning"
+              title="盈利持仓网格交易未填写冻结数量"
+              description="该股票处于盈利模式且已启动网格交易，必须填写「冻结数量」以冻结底仓、保证继续做 T 获取更大盈利，否则无法进入下一只/完成复盘。"
+            />
             <BaseForm
               :fields="group.fields"
               :model="strategyForm"
@@ -70,6 +82,42 @@
               label-width="100px"
               size="small"
             />
+            <!-- 网格交易-下次买入价提示条：基准价跌网格档位(%)后买入，与止损价比对间距（相近价差 < 基准价×跌%） -->
+            <div
+              v-if="group.key === 'gridTrading' && gridNextBuyInfo"
+              class="condition-trading__next-buy"
+            >
+              <div class="condition-trading__next-buy-head">
+                <span class="condition-trading__next-buy-label">下次买入价：</span>
+                <span class="condition-trading__next-buy-price">{{ gridNextBuyInfo.nextBuy }}</span>
+                <template v-if="gridNextBuyInfo.stop > 0">
+                  <span class="condition-trading__next-buy-label">止损价：</span>
+                  <span class="condition-trading__next-buy-stop">{{ gridNextBuyInfo.stop }}</span>
+                </template>
+              </div>
+              <el-alert
+                v-if="gridNextBuyInfo.near !== null"
+                :type="gridNextBuyInfo.near ? 'warning' : 'info'"
+                :closable="false"
+                show-icon
+                class="condition-trading__next-buy-compare"
+                :title="gridNextBuyInfo.near
+                  ? '买入档贴近止损价！'
+                  : '买入档与止损价间距充足'"
+                :description="nextBuyCompareDesc"
+              />
+              <!-- 贴近止损时提供「规避」快捷操作：冻结持仓数量 + 跌档翻倍（置于 alert 外，避免 default 插槽覆盖 description） -->
+              <el-button
+                v-if="gridNextBuyInfo.near"
+                type="warning"
+                size="small"
+                plain
+                class="condition-trading__next-buy-avoid"
+                @click="handleGridAvoid"
+              >
+                规避
+              </el-button>
+            </div>
             <!-- 网格交易-冻结点列表：换挡时记录当前价/数量/档位，价格回到该价位可一键恢复（无记录时整体隐藏） -->
             <div
               v-if="group.key === 'gridTrading'
@@ -136,12 +184,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { BaseForm } from '@/components/base'
 import GridRecommendBar from './GridRecommendBar.vue'
+import StopLossQuickBar from './StopLossQuickBar.vue'
+import { mergeGridTradingValue } from '@/utils/gridTradingDict'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 
 /** 个人复盘共享上下文 */
 const {
   sectionCollapseMap, strategyForm, conditionActiveTypes, conditionTypeGroups,
-  currentGridTier, toggleSection,
+  currentGridTier, currentHolding, toggleSection,
+  gridFrozenRuleActive, gridFrozenQtyValid,
 } = usePersonalReviewContext()
 
 /**
@@ -186,21 +237,59 @@ const gridLowerLimitWarning = computed(() => {
   return (limit > 0 && stop > 0) && limit < stop
 })
 
+/**
+ * 网格交易-下次买入价计算与止损价比对
+ * 下次买入价 = 基准价 × (1 - 跌(%)/100)；缺 基准价/跌(%) 时不计算；
+ * 无止损价时仅展示买入价，不比对；价差（保留 3 位小数）< 基准价×跌(%) 判定「相近」
+ */
+const gridNextBuyInfo = computed(() => {
+  const base = Number(strategyForm.gridBasePrice)
+  const down = Number(strategyForm.gridTradingDown)
+  const stop = Number(strategyForm.stopLossPrice)
+  if (!(base > 0) || !(down > 0)) return null
+  const nextBuy = Math.round(base * (1 - down / 100) * 1000) / 1000 // 价格 precision 3
+  let near = null
+  let diff = null
+  if (stop > 0) {
+    diff = Math.round(Math.abs(nextBuy - stop) * 1000) / 1000 // 绝对价差，保留 3 位小数
+    const threshold = base * (down / 100) // 阈值 = 基准价 × 跌(%)，随「跌(%)」输入动态变化
+    near = diff < threshold
+  }
+  return { nextBuy, stop, near, diff, down }
+})
+
+/** 比对提示描述文案：阈值百分比动态取「跌(%)」，价差保留 3 位小数 */
+const nextBuyCompareDesc = computed(() => {
+  const info = gridNextBuyInfo.value
+  if (!info || info.near === null) return ''
+  const cmp = info.near ? '小于' : '大于'
+  return `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，与止损价 ${info.stop} 价差 ${info.diff}（${cmp}基准价 × ${info.down}%）。`
+})
+
 /** 当前激活的条件交易页签（默认第一个启动类型） */
 const activeConditionTab = ref('')
 
 /**
- * 条件交易类型勾选变化时，若当前激活页签被取消勾选，自动切换到剩余第一个启动类型
- * （全部取消时清空，展示空态提示）
+ * 条件交易类型勾选变化时：
+ * - 勾选启动新类型 → 立即切换到该「新打开的模块」页签（本次核心需求）
+ * - 取消勾选当前激活类型 → 自动切到剩余第一个启动类型
+ * - 全部取消 → 清空，展示空态提示
  */
-watch(activeConditionGroups, (groups) => {
-  if (!groups.length) {
+watch(conditionActiveTypes, (types, prevTypes = []) => {
+  if (!types.length) {
     activeConditionTab.value = ''
     return
   }
-  if (!groups.some((g) => g.key === activeConditionTab.value)) {
-    activeConditionTab.value = groups[0].key
+  // 本次新增的类型：优先切到新勾选类型（仅用户勾选场景，prevTypes 非空）
+  const added = types.filter((t) => !prevTypes.includes(t))
+  if (prevTypes.length && added.length) {
+    activeConditionTab.value = added[0]
+    return
   }
+  // 当前激活页签仍在启动列表中则保持不变
+  if (types.includes(activeConditionTab.value)) return
+  // 否则切到剩余第一个启动类型
+  activeConditionTab.value = types[0]
 }, { immediate: true })
 
 /** 「冻结当前记录」：以当前表单网格参数生成一条冻结点记录 */
@@ -210,9 +299,8 @@ function recordGridFreezePoint() {
     ElMessage.warning('请先填写网格基准价，再记录冻结点')
     return
   }
-  // tier 优先取表单当前选中的网格档位（用户刚修改的值），
-  // 而非 currentGridTier（读后端已保存数据，修改后未保存时仍是旧值）
-  const tier = strategyForm.gridTrading || currentGridTier.value || ''
+  // tier 优先取表单当前填写的 涨/跌 档位（合并回 "涨/跌" 字符串；用户刚修改的值，未保存时 currentGridTier 仍是旧值）
+  const tier = mergeGridTradingValue(strategyForm.gridTradingUp, strategyForm.gridTradingDown) || currentGridTier.value || ''
   const fpList = Array.isArray(strategyForm.gridFreezePoints) ? strategyForm.gridFreezePoints : []
   fpList.push({
     price,
@@ -223,12 +311,22 @@ function recordGridFreezePoint() {
     createdAt: new Date().toISOString(),
   })
   strategyForm.gridFreezePoints = fpList
-  // 记录后清空表单网格参数（换挡场景：旧参数已存入冻结点，表单留空待填新参数）
-  strategyForm.gridBasePrice = undefined
-  strategyForm.gridSellQty = undefined
-  strategyForm.gridBuyQty = undefined
+  // 记录后仅清空「冻结数量」（冻结量已存入冻结点）；基准价/买卖数量保留，便于连续记录与规避后提示区持续可见
   strategyForm.gridFrozenQty = undefined
-  ElMessage.success('已记录冻结点并清空网格参数，保存后生效')
+  ElMessage.success('已记录冻结点并清空冻结数量，保存后生效')
+}
+
+/**
+ * 「规避」：买入档贴近止损时的快捷操作
+ * 1) 当前持仓数量填入「冻结数量」；2) 冻结当前记录（仅清空冻结数量，基准价/买卖量保留）；
+ * 3) 「跌(%)」×2 扩大下一买入档与止损价间距
+ */
+function handleGridAvoid() {
+  const qty = Number(currentHolding.value?.quantity) || 0
+  strategyForm.gridFrozenQty = qty // 先填冻结数量，再冻结记录
+  recordGridFreezePoint()
+  const down = Number(strategyForm.gridTradingDown) || 0
+  strategyForm.gridTradingDown = Math.round(down * 2 * 100) / 100 // 保留 2 位小数，与字段 precision 一致
 }
 
 /** 「恢复」某冻结点：整组回填后同时删除该记录（恢复即消费，避免重复恢复） */
@@ -300,6 +398,52 @@ async function removeGridFreezePoint(index) {
 /* 网格价格下限低于止损即时告警：与止损告警同级醒目程度 */
 .condition-trading__grid-limit-warning {
   margin-bottom: 8px;
+}
+
+/* 盈利网格未填冻结数量即时告警：与止损/价格下限告警同级醒目程度 */
+.condition-trading__grid-frozen-warning {
+  margin-bottom: 8px;
+}
+
+/* 网格交易-下次买入价提示条：标签行在上、比对提示条在下（纵向排列） */
+.condition-trading__next-buy {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.condition-trading__next-buy-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.condition-trading__next-buy-label {
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.condition-trading__next-buy-price {
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+
+.condition-trading__next-buy-stop {
+  font-weight: 600;
+  color: var(--el-color-danger);
+}
+
+.condition-trading__next-buy-compare {
+  margin: 0;
+}
+
+/* 「规避」按钮：与描述文案留出行间距，纵向布局下不被拉伸 */
+.condition-trading__next-buy-avoid {
+  align-self: flex-start;
+  margin-top: 6px;
 }
 
 /* ===== 网格交易-冻结点 ===== */
