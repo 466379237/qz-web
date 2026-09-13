@@ -15,11 +15,13 @@ import {
 } from '@/api/review'
 import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { getChannelList, getChannelStocks } from '@/api/channel'
+import { getConceptBoardList } from '@/api/conceptBoard'
+import { REVIEW_PHASES } from '@/constants/reviewPhases'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
 import { sortReviewHoldingsBySuggestion } from '@/utils/reviewHoldingSort'
 import { useStockIndicator } from '@/composables/useStockIndicator'
-import { loadDictOptions } from '@/composables/useDataDict'
+import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { getSysConfigByKey } from '@/api/sysConfig'
 import { SCORE_TAG, formatScoreLine } from '@/utils/stockScore'
 import { getSecurityType } from '@/utils/securityType'
@@ -31,6 +33,7 @@ import {
   parsePrediction,
   stripPredictionLine,
   parseStockPlan,
+  stripStockPlanLine,
   stripStructuredLines,
   buildBaseTemplate as buildBaseTemplateFn,
 } from './personalReview/noteParser'
@@ -372,16 +375,29 @@ export function usePersonalReview() {
     },
   )
 
-  /** 当前股票的股票方案（与下拉框双向绑定） */
+  /** 当前股票的股票方案（与下拉框双向绑定）；选择即写入复盘笔记【股票方案】行 */
   const currentStockPlan = computed({
     get: () => {
       if (!currentHolding.value?.id) return ''
       return stockPlanMap.value[currentHolding.value.id] || ''
     },
     set: (val) => {
-      if (currentHolding.value?.id) {
-        stockPlanMap.value[currentHolding.value.id] = val || ''
+      if (!currentHolding.value?.id) return
+      const id = currentHolding.value.id
+      stockPlanMap.value[id] = val || ''
+      // 选完即写入复盘笔记【股票方案】行：先移除旧行再写新行「名称（说明）」，替换语义
+      let note = notesMap.value[id] || ''
+      note = stripStockPlanLine(note)
+      if (val) {
+        const opts = getCachedDictOptions(stockPlanDictKey.value)
+        const opt = opts.find(o => o.value === val)
+        // 说明（description）缺失时仅写方案名称，避免出现空括号
+        const line = opt?.description
+          ? `${STOCK_PLAN_TAG}${opt.label}（${opt.description}）`
+          : `${STOCK_PLAN_TAG}${val}`
+        note = note ? `${note}\n${line}` : line
       }
+      notesMap.value[id] = note
     }
   })
 
@@ -419,8 +435,45 @@ export function usePersonalReview() {
     autoRunStarted,
   } = useReviewChannelConfirm({
     route, router, canPersonalReview, aiReviewResult,
-    currentHolding, checkMultiModeReminder, startCheckAiTask, refreshChannelHoldingCheck,
+    startCheckAiTask, refreshChannelHoldingCheck,
+    // 懒包装：enterSectorMa38Step 在下方定义（含清 pinned + 强制 activePhase=1），避免 TDZ
+    goToSectorStep: () => enterSectorMa38Step(),
   })
+
+  /* ========== 向导步骤（路由 step 驱动） ==========
+     状态机：''(个股复盘) | 'channel-confirm'(渠道商确认) | 'sector-ma38'(板块38评分)
+     由 route.query.step 实时驱动：watch 后地址栏手动改 step 或复制 URL 打开均能落到对应步骤
+     channelConfirmMode 由 useReviewChannelConfirm 单独管理（逻辑复用），板块评分步骤用 currentStep 派生 */
+  const currentStep = ref('')
+  /** 是否处于「板块38评分」步骤（派生自 route step） */
+  const sectorMa38Step = computed(() => currentStep.value === 'sector-ma38')
+
+  /** 从路由同步当前步骤（仅接受已知 `<step>` 值，其余置空=个股复盘） */
+  function syncStepFromRoute() {
+    const s = String(route.query.step || '')
+    currentStep.value = s === 'channel-confirm' || s === 'sector-ma38' ? s : ''
+  }
+
+  // 核心：监听路由 step 变化，手动改地址栏或复制 URL 打开时实时切换步骤
+  watch(() => route.query.step, syncStepFromRoute, { immediate: true })
+
+  /** 进入「板块38评分」步骤（手动兜底入口，正常由 exitChannelConfirmMode 经路由进入）
+   * 同时显式推进渲染环节：清除 pinned（避免进度条回跳钉住导致无法前进）并强制 activePhase=1，
+   * 使即使个人复盘 AI 未完成也能立即进入板块评分环节，不再依赖 realPhase 监听的脆弱传播 */
+  function enterSectorMa38Step() {
+    pinned.value = false
+    activePhase.value = 1
+    // 同步落 currentStep，避免 exitChannelConfirmMode 先置空 channelConfirmMode 后、
+    // 路由 step 尚未异步更新期间，realPhase 短暂计算为 2（个股分析）并把 activePhase 顶到第3环节
+    // （router.replace 更新 route.query.step 是异步的，实时从 route 同步会晚一拍）
+    currentStep.value = 'sector-ma38'
+    router.replace({ query: { uuid: route.query.uuid, step: 'sector-ma38' } })
+  }
+
+  /** 结束板块评分步骤，进入个股复盘（去 step） */
+  function confirmSectorMa38Step() {
+    router.replace({ query: { uuid: route.query.uuid } })
+  }
 
   /* 渠道商持仓检查 / 关注股检查轮询 / 渠道商确认前置步骤 + AI 自动启动链
      已抽离至 personalReview/useReviewChecks.js、useReviewChannelConfirm.js */
@@ -429,6 +482,76 @@ export function usePersonalReview() {
     if (holdings.value.length === 0) return 0
     return Math.round((completedCount.value / holdings.value.length) * 100)
   })
+
+  /* ========== 环节进度条域（5 环节显式导航） ==========
+     将页面渲染由「数据自动驱动」改为「由进度条选中的环节显式驱动」：
+     - realPhase      数据实际所处的最新环节（-1=AI 未完成锁定；0..4 对应 5 环节）
+     - maxReachedPhase 历史到达的最高环节（只增不减，进度条「可回跳上限」）
+     - activePhase    用户当前正在查看的环节（可回跳停留，默认跟随最新环节）
+     - pinned         用户手动停留在较早环节时为 true，暂停自动前进，避免打断回跳查看
+     - setPhase       进度条点击：禁止跳越未达环节，同步路由 step 与 channelConfirmMode */
+
+  /** 数据实际所处的最新环节（受 channelConfirmMode/sectorMa38Step 驱动，回跳时会回落）
+   * 环节0(渠道商确认)/环节1(板块38评分)为独立中间环节，不依赖个人复盘 AI 完成，故其判断先于 canPersonalReview 门禁；
+   * 仅环节2(个股复盘)/环节3(关注股)/环节4(渠道商持仓检查)需要等个人复盘 AI 完成后才可达 */
+  const realPhase = computed(() => {
+    if (channelConfirmMode.value) return 0
+    if (sectorMa38Step.value) return 1
+    if (!canPersonalReview.value) return -1
+    if (allDraft.value) return purchaseCheckConfirmed.value ? 4 : 3
+    return 2
+  })
+
+  /**
+   * 历史最高到达环节（单调递增，只增不减）：
+   * 回跳早期环节会把 realPhase 拉低，但已完成的后续环节必须保持可达，
+   * 因此以 maxReachedPhase 作为进度条「可回跳上限」与「未达环节」判定基准。
+   */
+  const maxReachedPhase = ref(realPhase.value)
+  watch(realPhase, (p) => {
+    if (p > maxReachedPhase.value) maxReachedPhase.value = p
+  })
+
+  /** 用户当前正在查看的环节（初始跟随真实环节，回跳后可停留） */
+  const activePhase = ref(-1)
+  /** 用户手动停留在较早环节的标记：为 true 时数据推进不再自动覆盖用户停留位置 */
+  const pinned = ref(false)
+
+  // 跟随数据进展推进环节：AI 解锁/数据前进时自动前进；pinned 时不覆盖、AI 未完成时保持 idle
+  watch(realPhase, (p, old) => {
+    if (activePhase.value < 0) {
+      activePhase.value = p
+      return
+    }
+    if (!pinned.value && p > old) activePhase.value = p
+  }, { immediate: true })
+
+  // 真正进入「个股分析」环节（环节3，index=2）时，对当前展示的股票补一次多模式提醒：
+  // 仅当由「板块分析」（环节2 → 环节3，old===1）持续推进而来时触发，符合「用户开始逐股复盘」的时机；
+  // 直接加载个股复盘（页面初始化 old=-1）仍是 init 跳变，保持「页面初始化不弹」。
+  // 原来在 exitChannelConfirmMode 中于「板块分析」环节就提前弹出，被判定为错误，因此移到这里
+  watch(activePhase, (p, old) => {
+    if (p === 2 && old === 1) checkMultiModeReminder(currentHolding.value)
+  })
+
+  /** 切换当前展示环节（进度条点击）：前跳拦截 + 同步路由与确认模式 */
+  function setPhase(index) {
+    const reached = maxReachedPhase.value
+    if (index < 0 || index > reached) return
+    activePhase.value = index
+    // 停留在较早环节=钉住暂停自动前进；点回最新环节自动解除
+    pinned.value = index < reached
+    // 同步 channelConfirmMode：仅环节 1 进入渠道商确认，其余关闭
+    channelConfirmMode.value = index === 0
+    // 同步路由 step，保持 URL / FloatingToc 感知（环节 3/4/5 均为空 step）
+    const q = { uuid: route.query.uuid }
+    if (index === 0) q.step = 'channel-confirm'
+    else if (index === 1) q.step = 'sector-ma38'
+    router.replace({ query: q })
+    // 进入检查环节时按需加载对应检查数据（幂等）
+    if (index === 3 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
+    if (index === 4 && !channelHoldingCheckLoaded.value) loadChannelHoldingCheck()
+  }
 
   /* 风险/价格/成本域（pnlInfo、currentRiskStatus、警戒/撤离价、成本拆解、调整最高盈利）
      已抽离至 personalReview/useReviewRisk.js */
@@ -765,6 +888,10 @@ export function usePersonalReview() {
     autoRunStarted.value = false
     // 确认模式按当前路由参数重算：仅新建复盘跳转（step=channel-confirm）时进入确认环节
     channelConfirmMode.value = route.query.step === 'channel-confirm'
+    // 重置环节进度导航：下一轮 watch 会依据新复盘数据重新初始化
+    activePhase.value = -1
+    maxReachedPhase.value = realPhase.value
+    pinned.value = false
     // 重置多模式提醒去重记录：切换复盘记录后允许重新提醒
     remindedKeys.clear()
   }
@@ -777,6 +904,17 @@ export function usePersonalReview() {
         review.value = res.data
         // 排序：按渠道商分组优先，非渠道商保持原顺序排最前，渠道商组内按 AI 建议优先级（继续持有优先）
         holdings.value = sortReviewHoldingsBySuggestion(res.data.holdings || [])
+
+        // 刷新页面优先选中未复盘的客户：默认定位到第一只「未复盘」（personalReviewStatus 为空）的股票
+        const uneditedIdx = holdings.value.findIndex(
+          (h) => h.personalReviewStatus === null || h.personalReviewStatus === undefined
+        )
+        // 目标仍为 index0（无未复盘，或首个未复盘即 index0）时 watch(currentIndex) 不会触发，
+        // 后面的手动预载块需负责加载；目标 >0 时交由 watch(currentIndex) 自动预载，避免重复请求
+        const stayAtDefault = uneditedIdx === 0 || uneditedIdx === -1
+        if (uneditedIdx > 0) {
+          currentIndex.value = uneditedIdx
+        }
 
         // 初始化笔记：已有笔记直接使用，空笔记自动填入格式模板
         // 同时解析笔记中已保存的【预计明日】【股票方案】，并在 textarea 中移除对应行
@@ -806,9 +944,9 @@ export function usePersonalReview() {
         })
         syncIndicatorFromData(currentHolding.value)
 
-        // ★ 首次加载时 currentIndex 保持为 0，watch 不会触发
-        // 需手动加载第一只股票的快照历史、权威日K、上一条复盘与关联计划
-        if (currentHolding.value?.stockCode) {
+        // ★ 定位到 index0（无未复盘，或首个未复盘即 index0）时 currentIndex 未变化，watch 不会触发，
+        // 需手动加载；目标 >0 时 watch(currentIndex) 已自动预载，此处跳过避免重复请求
+        if (stayAtDefault && currentHolding.value?.stockCode) {
           const code = currentHolding.value.stockCode
           holdingStore.fetchSnapshotHistory(code)
           loadOfficialQuote(code)
@@ -1410,7 +1548,25 @@ export function usePersonalReview() {
     loadChartDisplayDays()
     // 加载「调整最高盈利」预览所需的系统配置和字典默认值
     loadAdjustPreludeConfigs()
+    // 板块候选与概念板块页同源
+    loadIndustryConceptOptions()
   })
+
+  /**
+   * 板块候选与概念板块页同源：拉取概念库名称作为 tagsSelect 候选（允许自由输入兜底）
+   * 仅作用于个人复盘页板块字段；失败静默，allow-create 仍可自由输入
+   */
+  async function loadIndustryConceptOptions() {
+    try {
+      const res = await getConceptBoardList({ page: 1, pageSize: 1000 })
+      const list = res.data?.list || []
+      const names = [...new Set(list.map((b) => b?.name).filter(Boolean))]
+      const industryField = strategyFields.find((f) => f.prop === 'industry')
+      if (industryField) {
+        industryField.options = names.map((name) => ({ label: name, value: name }))
+      }
+    } catch { /* 候选加载失败不阻塞：allow-create 仍可自由输入 */ }
+  }
 
   // 路由 uuid/id 变化时重新加载（列表点「继续个人复盘」等同路由换参场景）
   watch(
@@ -1498,6 +1654,9 @@ export function usePersonalReview() {
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
     toggleSection,
+    sectorMa38Step, enterSectorMa38Step, confirmSectorMa38Step,
+    // 环节进度条（5 环节导航）：常量/当前环节/实际可达环节/历史最高环节/切换方法
+    REVIEW_PHASES, realPhase, activePhase, maxReachedPhase, setPhase,
     previewAdjustHighestProfit, handleAdjustHighestProfit, loadAdjustPreludeConfigs,
   }
 }

@@ -61,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import { aiQueryStockEval, type StockEvalParsed } from '@/api/stockEval'
@@ -175,6 +175,21 @@ function query(keyword?: string) {
 }
 
 defineExpose({ query })
+
+/**
+ * 目标股票变化（如个人复盘页切换股票 tab）：同步输入框为新的代码/名称，
+ * 并清空上一只股票的本次查询残留，使结果面板回退展示新股票预置评估（initialStock），
+ * 避免跨股票残留上一只股票的分析结果
+ */
+watch(() => props.initialKeyword, (keyword) => {
+  keywordRef.value = keyword || ''
+  parsedRef.value = null
+  textRef.value = ''
+  metaRef.value = null
+  errorRef.value = ''
+  parseOkRef.value = false
+  parseMessageRef.value = ''
+})
 
 onMounted(() => {
   // 自动分析：仅在提供了初始关键字且为首次挂载时触发（测评页 ?keyword= 直达场景）

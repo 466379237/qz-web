@@ -37,9 +37,9 @@ export function deleteScheduledPlansByConfig(data: { name: string; recurType: st
   return del<{ deleted: number; ids: number[] }>('/scheduledPlans/by-config', { data })
 }
 
-/** 手动立刻执行一次 */
-export function runScheduledPlan(id: number) {
-  return post<any>(`/scheduledPlans/${id}/run`)
+/** 手动立刻执行一次（force=true 对 AI_ANALYSIS 规则做强制重跑，覆盖当日已有结果） */
+export function runScheduledPlan(id: number, force = false) {
+  return post<any>(`/scheduledPlans/${id}/run`, { force })
 }
 
 /** 查询 AI 盯盘分析结果（date 缺省今天） */

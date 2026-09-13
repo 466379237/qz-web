@@ -242,6 +242,42 @@
           </div>
         </div>
 
+        <!-- 图表：K线图 + 筹码峰 + 盈亏趋势（三个公共组件复用） -->
+        <div class="panel-section">
+          <div class="section-header" @click="toggleSection('charts')">
+            <span class="section-title">图表</span>
+            <el-button link type="primary" @click.stop>
+              <el-icon><ArrowUp v-if="expandedSections.charts" /><ArrowDown v-else /></el-icon>
+            </el-button>
+          </div>
+          <div v-show="expandedSections.charts" class="section-content">
+            <div class="chart-block">
+              <StockPriceChart
+                :stock-code="stockCode"
+                :cost-price="item?.costPrice"
+                :warning-price="item?.warningPrice"
+                :withdrawal-price="item?.withdrawalPrice"
+                :channel-stop-loss-range="item?.channelStopLossRange"
+                :chart-display-days="30"
+                :ma38-default="true"
+              />
+            </div>
+            <ChipDistributionCard :stock-code="stockCode" :default-expanded="true" />
+            <div class="chart-block">
+              <ProfitDrawdownChart
+                :snapshots="snapshotHistory"
+                :cost-price="item?.costPrice"
+                :quantity="item?.quantity"
+                :warning-price="item?.warningPrice"
+                :withdrawal-price="item?.withdrawalPrice"
+                :is-profit="item?.isProfit"
+                :chart-display-days="30"
+                :start-date="snapshotRoundStartDate || ''"
+              />
+            </div>
+          </div>
+        </div>
+
         <!-- 轮次记录 -->
         <div class="panel-section">
           <div class="section-header" @click="toggleSection('round')">
@@ -359,7 +395,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'StockPoolDetail' })
 
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
@@ -381,13 +417,26 @@ import { mapToStockAiAssessment, type StockAiAssessmentStock } from '@/types/sto
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
 import TradeHistorySection from './TradeHistorySection.vue'
-import { StockAssessment, StockScorePanel } from '@/components/stock'
+import { StockAssessment, StockScorePanel, StockPriceChart, ChipDistributionCard, ProfitDrawdownChart } from '@/components/stock'
+import { useHoldingStore } from '@/stores/holding'
 import { getGridTradingDictKey } from '@/utils/gridTradingDict'
 
 const route = useRoute()
 const router = useRouter()
 const stockCode = route.query.stockCode as string
 const securityType = computed(() => route.query.securityType || 'STOCK')
+
+/** 历史快照（盈亏趋势图数据源，与 holding-detail/复盘页同源复用 holdingStore） */
+const holdingStore = useHoldingStore()
+const snapshotHistory = computed(() => holdingStore.snapshotHistory || [])
+const snapshotRoundStartDate = computed(() => holdingStore.snapshotRoundStartDate || '')
+watch(
+  () => stockCode,
+  (code) => {
+    if (code) holdingStore.fetchSnapshotHistory(code)
+  },
+  { immediate: true },
+)
 
 const loading = ref(true)
 const item = ref<StockPoolItem | null>(null)
@@ -408,6 +457,7 @@ const expandedSections = ref({
   assessment: true,
   ai: true,
   history: false, // 历史记录默认收起，避免初始加载请求轮次数据
+  charts: true,   // 图表（K线/指标/38战法均线）默认展开
 })
 
 /** 切换模块展开/收起 */
@@ -844,6 +894,15 @@ function goBack() {
 /* 分区内容 */
 .section-content {
   padding: 10px;
+}
+
+/* 图表区块间距（K线图/盈亏趋势图/筹码峰之间留白） */
+.chart-block {
+  margin-top: 8px;
+}
+
+.chart-block:first-child {
+  margin-top: 0;
 }
 
 /* 详情网格：自适应布局 */

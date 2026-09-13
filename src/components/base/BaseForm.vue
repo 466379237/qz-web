@@ -132,6 +132,8 @@
                 filterable
                 allow-create
                 default-first-option
+                collapse-tags
+                collapse-tags-tooltip
                 :placeholder="field.placeholder || '选择或输入（可多选）'"
                 :clearable="field.clearable"
                 :disabled="field.disabled"

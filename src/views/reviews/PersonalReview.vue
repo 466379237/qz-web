@@ -21,9 +21,17 @@
         <!-- AI 复盘总览 -->
         <AiReviewOverview />
 
-        <!-- 渠道商股票确认前置步骤：新建复盘流程首先展示，确认后进入个人复盘（期间上方 AI 总览并行展示进度） -->
+        <!-- 环节进度条：展示 5 环节，已完成可点击回跳，未完成置灰不可前跳 -->
+        <ReviewProgressStepper
+          :current="activePhase"
+          :reached="maxReachedPhase"
+          :phases="REVIEW_PHASES"
+          @select="setPhase"
+        />
+
+        <!-- 环节1：渠道商股票判断（新建复盘流程首先展示，确认后进入板块分析） -->
         <ChannelConfirmStep
-          v-if="channelConfirmMode"
+          v-if="activePhase === 0"
           data-toc-key="channelConfirm"
           :check="channelHoldingCheck"
           :loading="channelHoldingCheckLoading"
@@ -32,7 +40,17 @@
           @remove-stock="removeChannelStock"
         />
 
-        <!-- 个人复盘向导：须等 AI 总览完成后方可操作 -->
+        <!-- 环节2：板块分析（渠道商确认后经 step=sector-ma38 进入，看完点「下一步」先落库再进入个股复盘） -->
+        <div v-else-if="activePhase === 1" class="sector-ma38-step" data-toc-key="sectorMa38Step">
+          <SectorMa38ScorePanel ref="sectorPanelRef" :holdings="holdings" />
+          <div class="wizard-actions">
+            <el-button type="success" size="large" @click="handleSectorNext">
+              下一步，进入个股复盘
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 个人复盘向导（环节3/4/5）：须等 AI 总览完成后方可操作 -->
         <div v-else-if="!canPersonalReview" class="personal-review-locked">
           <el-empty description="AI 总览尚未完成，完成后即可开始个人复盘" :image-size="72">
             <el-button type="primary" :loading="aiRetryLoading" @click="retryAiAnalysis">
@@ -41,29 +59,79 @@
           </el-empty>
         </div>
         <template v-else>
-          <el-progress
-            :percentage="progress"
-            :stroke-width="8"
-            :format="() => `${completedCount}/${holdings.length}`"
-            class="wizard-progress"
-          />
-          <!-- 股票切换卡片栏 -->
-          <StockTabBar
-            :holdings="holdings"
-            :current-index="currentIndex"
-            @select="handleTabClick"
-          />
-          <div v-if="holdings.length === 0" class="empty-holdings">
-            <el-empty description="该复盘没有持股数据，请返回重新创建" />
-            <el-button type="primary" @click="handleBack">返回复盘列表</el-button>
+          <!-- 环节3：个股逐股复盘（个股进度与股票切换栏仅在本环节展示） -->
+          <div v-if="activePhase === 2">
+            <el-progress
+              :percentage="progress"
+              :stroke-width="8"
+              :format="() => `${completedCount}/${holdings.length}`"
+              class="wizard-progress"
+            />
+            <!-- 股票切换卡片栏 -->
+            <StockTabBar
+              :holdings="holdings"
+              :current-index="currentIndex"
+              @select="handleTabClick"
+            />
+
+            <div v-if="holdings.length === 0" class="empty-holdings">
+              <el-empty description="该复盘没有持股数据，请返回重新创建" />
+              <el-button type="primary" @click="handleBack">返回复盘列表</el-button>
+            </div>
+
+            <div v-else-if="uneditedHoldings.length === 0 && currentIndex === 0 && !allDraft" class="empty-holdings">
+              <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
+            </div>
+
+            <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 渠道商参考 / 复盘笔记 -->
+            <div v-else-if="currentHolding" class="holding-card">
+              <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
+              <EventReviewCard />
+              <PlanReviewCard />
+              <StockAssessmentCard />
+              <StrategyConfigCard />
+              <KlineChartCard />
+              <AiReviewCard />
+              <IndicatorCard />
+              <ConditionTradingCard />
+              <ChannelRefCard />
+              <ReviewNotesCard />
+
+              <div class="wizard-actions">
+                <el-button @click="handlePrev" :disabled="currentIndex === 0">
+                  <el-icon><ArrowLeft /></el-icon>
+                  上一只
+                </el-button>
+                <div class="wizard-actions-right">
+                  <el-button size="default" @click="handleAddPlan">
+                    <el-icon><Plus /></el-icon>
+                    添加计划
+                  </el-button>
+                  <el-button type="primary" @click="handleNext" v-if="!allDraft">
+                    下一只
+                    <el-icon><ArrowRight /></el-icon>
+                  </el-button>
+                  <!-- 全部股票复盘完成后（allDraft），回跳规范逐股界面时也可直接提交 -->
+                  <el-button
+                    v-if="allDraft"
+                    type="success"
+                    @click="handleComplete"
+                    :loading="submitting"
+                  >
+                    <el-icon><Check /></el-icon>
+                    完成个人复盘
+                  </el-button>
+                </div>
+              </div>
+            </div>
+
+            <div v-else class="empty-holdings">
+              <el-empty description="暂无可见持股数据" />
+            </div>
           </div>
 
-          <div v-else-if="uneditedHoldings.length === 0 && currentIndex === 0 && !allDraft" class="empty-holdings">
-            <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
-          </div>
-
-          <!-- 关注股购入检查：全部持股草稿完成后展示 -->
-          <div v-else-if="allDraft" class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
+          <!-- 环节4：关注股票检查（全部个股复盘完成后展示） -->
+          <div v-else-if="activePhase === 3" class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
             <WatchlistPurchaseCheck
               :check="watchlistPurchaseCheck"
               :loading="purchaseCheckLoading"
@@ -74,10 +142,27 @@
               @confirm="handleConfirmWatchlistPurchase"
               @add-plan="handleAddPlanForStock"
             />
-            <!-- 渠道商持仓检查：关注股购入检查确认后展示（仅展示 AI 分析，无需人工确认） -->
+            <div class="wizard-actions">
+              <el-button @click="handleBack">
+                <el-icon><ArrowLeft /></el-icon>
+                返回
+              </el-button>
+              <div class="wizard-actions-right">
+                <el-button
+                  type="success"
+                  @click="handleComplete"
+                  :loading="submitting"
+                >
+                  <el-icon><Check /></el-icon>
+                  完成个人复盘
+                </el-button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 环节5：渠道商股票检查（关注股检查确认后展示，仅展示 AI 分析） -->
+          <div v-else-if="activePhase === 4" class="watchlist-purchase-phase" data-toc-key="channelHoldingCheck">
             <ChannelHoldingCheck
-              v-if="purchaseCheckConfirmed"
-              data-toc-key="channelHoldingCheck"
               :check="channelHoldingCheck"
               :loading="channelHoldingCheckLoading"
               :ai-loading="channelHoldingCheckAiLoading"
@@ -101,43 +186,12 @@
               </div>
             </div>
           </div>
-
-          <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 渠道商参考 / 复盘笔记 -->
-          <div v-else-if="currentHolding" class="holding-card">
-            <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
-            <EventReviewCard />
-            <PlanReviewCard />
-            <StockAssessmentCard />
-            <StrategyConfigCard />
-            <KlineChartCard />
-            <AiReviewCard />
-            <IndicatorCard />
-            <ConditionTradingCard />
-            <ChannelRefCard />
-            <ReviewNotesCard />
-
-            <div class="wizard-actions">
-              <el-button @click="handlePrev" :disabled="currentIndex === 0">
-                <el-icon><ArrowLeft /></el-icon>
-                上一只
-              </el-button>
-              <div class="wizard-actions-right">
-                <el-button size="default" @click="handleAddPlan">
-                  <el-icon><Plus /></el-icon>
-                  添加计划
-                </el-button>
-                <el-button type="primary" @click="handleNext" v-if="!allDraft">
-                  下一只
-                  <el-icon><ArrowRight /></el-icon>
-                </el-button>
-              </div>
-            </div>
-          </div>
         </template>
       </div>
 
-      <!-- 右侧悬浮目录：点击跳转各复盘模块，滚动自动高亮当前模块 -->
+      <!-- 右侧悬浮目录：仅在实际渲染对应模块的环节显示，点击跳转各复盘模块，滚动自动高亮当前模块 -->
       <FloatingToc
+        v-if="showFloatingToc"
         ref="floatingTocRef"
         :items="tocItems"
         :scroll-delay="300"
@@ -181,7 +235,6 @@
 defineOptions({ name: 'ReviewPersonal' })
 
 import { ref, computed, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Plus } from '@element-plus/icons-vue'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
@@ -213,6 +266,8 @@ import ReviewNotesCard from './components/ReviewNotesCard.vue'
 import PlanReviewCard from './components/PlanReviewCard.vue'
 import EventReviewCard from './components/EventReviewCard.vue'
 import AdjustProfitDialog from './components/AdjustProfitDialog.vue'
+import SectorMa38ScorePanel from '@/components/reviews/SectorMa38ScorePanel.vue'
+import ReviewProgressStepper from './components/ReviewProgressStepper.vue'
 import { providePersonalReview } from './composables/usePersonalReviewContext'
 
 /**
@@ -222,10 +277,6 @@ import { providePersonalReview } from './composables/usePersonalReviewContext'
  */
 const ctx = usePersonalReview()
 providePersonalReview(ctx)
-
-// 确认后跳转独立渠道商持仓检查页需要路由访问
-const route = useRoute()
-const router = useRouter()
 
 const {
   loading, submitting, aiRetryLoading, review, holdings, currentIndex,
@@ -239,10 +290,13 @@ const {
   channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
   runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
   runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
-  channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
+  exitChannelConfirmMode, removeChannelStock,
   retryAiAnalysis,
   handleAddPlan, handlePlanConfirm, handleReviewPlanConfirm,
   handleComplete, handleBack, handleTabClick, handlePrev, handleNext,
+  confirmSectorMa38Step,
+  // 环节进度条（5 环节导航）
+  REVIEW_PHASES, activePhase, maxReachedPhase, setPhase,
 } = ctx
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
@@ -257,24 +311,12 @@ function handleAddPlanForStock(stock: { stockCode: string; stockName?: string })
 }
 
 /**
- * 关注股购入检查确认：保存成功后由 watch(purchaseCheckConfirmed) 自动跳转独立「渠道商持仓检查」页
- * 保存失败则留在原页（错误已由内部提示），保证操作状态正确保存后再跳转
+ * 关注股购入检查确认：保存成功后由 realPhase/activePhase 数据推进自动切到环节5「渠道商股票检查」
+ * 保存失败则留在原页（错误已由内部提示），保证操作状态正确保存后再切换
  */
 async function handleConfirmWatchlistPurchase() {
   await confirmWatchlistPurchaseCheck()
 }
-
-/**
- * 关注股购入检查已确认 → 自动跳转独立「渠道商持仓检查」页
- * 覆盖两种场景：① 用户刚点击「确认购入检查」；② 打开已确认复盘的 URL（刷新/继续个人复盘）
- * skipRedirect=1（独立页返回）或 autoComplete=1（独立页触发完成）时不跳转，避免循环
- */
-watch(purchaseCheckConfirmed, (confirmed) => {
-  if (!confirmed) return
-  if (route.query.skipRedirect === '1' || route.query.autoComplete === '1') return
-  const q = route.query.uuid ? { uuid: route.query.uuid } : (route.query.id ? { id: route.query.id } : {})
-  router.replace({ path: '/reviews/channel-holding-check', query: q })
-})
 
 /**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名
@@ -312,6 +354,23 @@ const tocItems = computed(() => {
   })
 })
 const floatingTocRef = ref()
+/** 板块38评分面板 ref：用于「下一步」时触发评分落库 */
+const sectorPanelRef = ref()
+
+/** 板块分析「下一步」：先落库板块评分（best-effort，不阻断），再进入个股复盘 */
+async function handleSectorNext() {
+  try {
+    await sectorPanelRef.value?.saveScores?.()
+  } catch {
+    /* 落库失败静默处理（后端有兜底），不影响跳转 */
+  }
+  confirmSectorMa38Step()
+}
+
+/** 悬浮目录仅在实际渲染对应模块的环节显示：
+ *  第3环节(个股分析) + 第4/5环节(关注股/渠道商检查, allDraft) 才渲染；
+ *  第1/2环节(渠道商确认/板块分析)与个股分析未解锁(!canPersonalReview) 时隐藏，避免出现无锚点可跳的目录 */
+const showFloatingToc = computed(() => activePhase.value >= 2 && canPersonalReview.value)
 
 /**
  * 点击目录项：折叠卡片先自动展开；滚动由 FloatingToc（scrollDelay=300）负责
@@ -442,6 +501,16 @@ function openAdjustHighestProfitDialog() {
 .wizard-actions-right {
   display: flex;
   gap: 8px;
+}
+
+/* 板块38评分步骤：面板 + 下一步按钮 */
+.sector-ma38-step {
+  margin-top: 8px;
+}
+
+.sector-ma38-step .wizard-actions {
+  justify-content: flex-end;
+  margin-top: 6px;
 }
 
 .personal-review-locked {

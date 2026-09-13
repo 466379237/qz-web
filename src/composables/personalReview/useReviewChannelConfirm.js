@@ -13,27 +13,28 @@ import { deleteChannelStock } from '@/api/channel'
  * @param {import('vue').Router} deps.router 路由实例（退出确认时清 step 参数）
  * @param {import('vue').ComputedRef<boolean>} deps.canPersonalReview AI 总览是否完成
  * @param {import('vue').ComputedRef} deps.aiReviewResult AI 复盘结果（判断 failed 中止自动链）
- * @param {import('vue').ComputedRef} deps.currentHolding 当前股票（退出确认时补触发提醒）
- * @param {Function} deps.checkMultiModeReminder 多模式提醒检测（core 提供）
  * @param {Function} deps.startCheckAiTask 启动单个检查项 AI（useReviewChecks 提供）
  * @param {Function} deps.refreshChannelHoldingCheck 刷新渠道商检查候选（useReviewChecks 提供）
+ * @param {Function} deps.goToSectorStep 进入「板块38评分」环节的显式推进函数（清 pinned + 强制 activePhase=1 + 改路由 step=sector-ma38）
  */
 export function useReviewChannelConfirm({
   route, router, canPersonalReview, aiReviewResult,
-  currentHolding, checkMultiModeReminder, startCheckAiTask, refreshChannelHoldingCheck,
+  startCheckAiTask, refreshChannelHoldingCheck,
+  goToSectorStep,
 }) {
   /** 渠道商确认模式：新建复盘跳转时带 step=channel-confirm，先展示渠道商股票确认环节 */
   const channelConfirmMode = ref(route.query.step === 'channel-confirm')
 
   /**
-   * 退出确认模式并启动自动链：
-   * 由确认组件回调触发 → 去掉 URL 参数（刷新不再回到确认步骤）→ 启动检查项 AI 自动启动链
+   * 退出渠道商确认模式并进入「板块38评分」步骤：
+   * 由确认组件回调触发 → goToSectorStep 显式推进渲染环节（清 pinned + activePhase=1）并路由改 step=sector-ma38
+   * → 启动检查项 AI 自动启动链。不再依赖 realPhase/watch 的脆弱传播，确保点击确认后立即进入板块分析环节
    */
   function exitChannelConfirmMode() {
     channelConfirmMode.value = false
-    router.replace({ query: { uuid: route.query.uuid } })
-    // 进入个股复盘：对当前展示的股票补做一次多模式提醒（守卫已放行）
-    checkMultiModeReminder(currentHolding.value)
+    goToSectorStep()
+    // 注：不再在退出确认时补触发多模式提醒——此时刚进入「板块分析」环节，远未到个股分析；
+    // 该提醒改由 usePersonalReview 中 activePhase 真实推进到「个股分析」环节时触发（见 enterIndividualReview 观察）
     startPostPersonalAiAutoRun()
   }
 

@@ -6,7 +6,7 @@
 import { ref, computed, unref, watch } from 'vue'
 import { formatMoney } from '@/utils/format'
 import { getStockKline } from '@/api/stockKline'
-import { calcTechIndicators } from '@/utils/techIndicators'
+import { calcTechIndicators, calcMa3Ma8, calcMa38Indicators } from '@/utils/techIndicators'
 
 /**
  * 解析价格区间文本（如 "9.50-10.00" / "9.50~10.00" / 单个数字）
@@ -46,8 +46,8 @@ export function parsePriceRange(text) {
  * @param {import('vue').Ref<number>|number} params.chartDisplayDays - 图表默认显示天数（常用配置统一控制）
  * @param {import('vue').Ref<string>|string} [params.channelStopLossRange] - 渠道商止损区间（如 "9.50-10.00"）
  * @param {import('vue').Ref<string>|string} [params.startDate] - 当前轮开仓日期（YYYY-MM-DD，盈亏趋势图仅显示本轮快照；空则不过滤）
- * @param {import('vue').Ref<{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean }>|{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean }} [params.indicatorVisibility] - 技术指标可见性（成交量默认显示，其余默认隐藏）
- * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef }}
+ * @param {import('vue').Ref<{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean, ma38?: boolean }>|{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean, ma38?: boolean }} [params.indicatorVisibility] - 技术指标可见性（成交量默认显示，其余默认隐藏；ma38 为38战法均线+评分开关）
+ * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef, ma38Indicators: import('vue').ComputedRef }}
  */
 export function useHoldingTrendCharts(params) {
   const {
@@ -118,6 +118,12 @@ export function useHoldingTrendCharts(params) {
 
   // 股票切换时自动重新加载K线（首次进入立即加载一次）
   watch(stockCodeValue, loadKline, { immediate: true })
+
+  /** 38战法完整指标与评分（最新一根K线，供父组件展示评分摘要；K线不足 8 根时 scores 为 null） */
+  const ma38Indicators = computed(() => {
+    const data = klineData.value
+    return data && data.length ? calcMa38Indicators(data) : null
+  })
 
   /* ========== 盈亏趋势图 ========== */
 
@@ -421,6 +427,7 @@ export function useHoldingTrendCharts(params) {
     const showMacd = !!visibility.macd
     const showKdj = !!visibility.kdj
     const showSkdj = !!visibility.skdj
+    const showMa38 = !!visibility.ma38
 
     // 显示天数由常用配置统一控制，默认 30
     const zoomVisible = Number(unwrap(chartDisplayDays)) || 30
@@ -428,6 +435,8 @@ export function useHoldingTrendCharts(params) {
     const zoomStartIndex = Math.max(0, data.length - zoomVisible)
 
     const { macd, kdj, boll, skdj } = calcTechIndicators(data)
+    // 38战法均线：主图叠加 MA3/MA8（简单移动平均，与后端 calcMa3Ma8 口径一致）
+    const { ma3, ma8 } = showMa38 ? calcMa3Ma8(data) : { ma3: [], ma8: [] }
     const categoryDates = data.map((k) => k.date.slice(5)) // MM-DD
     const grids = buildKlineGrids(showVolume, showMacd, showKdj, showSkdj)
     const gridCount = grids.length
@@ -485,6 +494,9 @@ export function useHoldingTrendCharts(params) {
     }
     if (showSkdj) {
       legendData.push('SKDJ-K', 'SKDJ-D')
+    }
+    if (showMa38) {
+      legendData.push('MA3', 'MA8')
     }
 
     // MACD 柱：红涨绿跌
@@ -573,6 +585,30 @@ export function useHoldingTrendCharts(params) {
           data: boll.lower,
           symbol: 'none',
           lineStyle: { color: 'rgba(103,194,58,0.75)', type: 'dashed', width: 1 },
+        },
+      )
+    }
+
+    // 38战法均线：MA3（橙）/MA8（蓝）叠加在主图
+    if (showMa38) {
+      series.push(
+        {
+          name: 'MA3',
+          type: 'line',
+          xAxisIndex: 0,
+          yAxisIndex: 0,
+          data: ma3,
+          symbol: 'none',
+          lineStyle: { color: '#e6a23c', type: 'solid', width: 1 },
+        },
+        {
+          name: 'MA8',
+          type: 'line',
+          xAxisIndex: 0,
+          yAxisIndex: 0,
+          data: ma8,
+          symbol: 'none',
+          lineStyle: { color: '#409eff', type: 'solid', width: 1 },
         },
       )
     }
@@ -762,6 +798,9 @@ export function useHoldingTrendCharts(params) {
           if (showSkdj) {
             lines.push(`<div style="color:#909399">SKDJ K/D：${formatIndicatorValue(skdj.k[index])} / ${formatIndicatorValue(skdj.d[index])}</div>`)
           }
+          if (showMa38) {
+            lines.push(`<div style="color:#909399">38战法 MA3/MA8：${formatIndicatorValue(ma3[index], 3)} / ${formatIndicatorValue(ma8[index], 3)}</div>`)
+          }
           return lines.join('')
         },
       },
@@ -801,5 +840,6 @@ export function useHoldingTrendCharts(params) {
     klineData,
     klineLoading,
     klineOption,
+    ma38Indicators,
   }
 }

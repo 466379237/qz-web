@@ -1415,6 +1415,51 @@ export interface SectorHeatItem {
   name: string
   boardCode: string | null
   heat: number | null
+  /** 最近落库的38战法评分总分；未落库为 null */
+  score: number | null
+  /** 38战法各评分项明细（未落库为 null） */
+  scores: SectorMa38Scores | null
+  /** 评分对应交易日 */
+  scoreTradeDate: string | null
+}
+
+/** 38战法各评分项 */
+export interface SectorMa38Scores {
+  goldenCross: number | null
+  trend: number | null
+  trendScope: number | null
+  newHighLow: number | null
+  highLow: number | null
+}
+
+/** 板块38指标 + 评分（个人复盘板块评分总览项） */
+export interface SectorMa38IndicatorItem {
+  conceptId: number
+  name: string
+  boardCode: string | null
+  /** 该板块成分股数量 */
+  stockCount: number
+  /** 是否被当前持仓股所属（前端据此拆「当前持仓板块」/「其他板块」） */
+  owned: boolean
+  indicators: SectorMa38Indicators | null
+}
+
+/** 板块38指标明细 */
+export interface SectorMa38Indicators {
+  close: number | null
+  ma3: number | null
+  ma8: number | null
+  diffPct: number | null
+  prevMa3: number | null
+  prevMa8: number | null
+  prevDiffPct: number | null
+  high20: number | null
+  low20: number | null
+  prevHigh20: number | null
+  prevLow20: number | null
+  tradeDate: string | null
+  ok: boolean
+  scores: SectorMa38Scores & { total: number } | null
 }
 
 /** 保存本月投资板块（替换式：conceptIds 为该月完整选择，1~5 个） */

@@ -25,10 +25,11 @@ export async function loadDictOptions(dictKey: string, forceRefresh = false): Pr
   const promise = (async () => {
     try {
       const res = await getDataDicts(dictKey)
-      const items = (res.data || []) as Array<{ dictLabel: string; dictValue: string }>
+      const items = (res.data || []) as Array<{ dictLabel: string; dictValue: string; description?: string | null }>
       dictCache.set(dictKey, items.map(item => ({
         label: item.dictLabel,
         value: item.dictValue,
+        description: item.description || undefined,
       })))
     } catch {
       // 加载失败时保留空数组，避免重复请求

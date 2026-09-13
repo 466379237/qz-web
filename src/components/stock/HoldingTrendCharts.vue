@@ -1,11 +1,11 @@
 <!--
  * HoldingTrendCharts 持仓趋势图表共享组件
- * 包含「K线图（股价趋势+技术指标）」「筹码峰」「盈亏趋势图」三个折叠卡片
- * 供 holding-detail 页面和 PersonalReview 页面共用，实现"改一处两边同步"
+ * 组合「K线图（StockPriceChart 公共组件）」「筹码峰（ChipDistributionCard）」「盈亏趋势图（ProfitDrawdownChart 公共组件）」三个折叠卡片
+ * 供 holding-detail 页面使用；个人复盘页已改为直接调用三个公共组件
  * 注意：复盘页外层 KlineChartCard 卡片标题为「指标图」，本组件内部标题保持「K线图」，避免同名重复
 -->
 <template>
-  <!-- K线图（蜡烛图+参考线，BOLL/MACD/KDJ/SKDJ/成交量按需展开） -->
+  <!-- K线图（蜡烛图+参考线，BOLL/MACD/KDJ/SKDJ/成交量按需展开，复用公共组件 StockPriceChart） -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('stockPriceChart')">
       <div class="collapse-card__title-group">
@@ -24,19 +24,15 @@
     </div>
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.stockPriceChart" class="collapse-card__body">
-        <div v-if="klineOption" class="stock-price-chart">
-          <div class="chart-toolbar" @click.stop>
-            <span class="chart-toolbar__label">指标参考</span>
-            <span class="chart-toolbar__hint">按需展开指标参考</span>
-            <el-checkbox v-model="indicatorVisibility.volume" label="成交量" />
-            <el-checkbox v-model="indicatorVisibility.boll" label="BOLL" />
-            <el-checkbox v-model="indicatorVisibility.macd" label="MACD" />
-            <el-checkbox v-model="indicatorVisibility.kdj" label="KDJ" />
-            <el-checkbox v-model="indicatorVisibility.skdj" label="SKDJ" />
-          </div>
-          <VChart :option="klineOption" autoresize :style="{ height: `${klineChartHeight}px` }" />
-        </div>
-        <el-empty v-else description="暂无K线数据" :image-size="60" />
+        <StockPriceChart
+          :stock-code="stockCode"
+          :cost-price="costPrice"
+          :warning-price="warningPrice"
+          :withdrawal-price="withdrawalPrice"
+          :channel-stop-loss-range="channelStopLossRange"
+          :chart-display-days="chartDisplayDays"
+          :ma38-default="ma38Default"
+        />
       </div>
     </el-collapse-transition>
   </div>
@@ -47,7 +43,7 @@
     :default-expanded="true"
   />
 
-  <!-- 盈亏趋势图 -->
+  <!-- 盈亏趋势图（复用公共组件 ProfitDrawdownChart） -->
   <div class="collapse-card">
     <div class="collapse-card__header" @click="toggleSection('drawdownChart')">
       <span class="collapse-card__title">盈亏趋势</span>
@@ -57,21 +53,26 @@
     </div>
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.drawdownChart" class="collapse-card__body">
-        <div v-if="drawdownChartOption" class="drawdown-chart">
-          <VChart :option="drawdownChartOption" autoresize style="height: 280px;" />
-        </div>
-        <el-empty v-else description="暂无足够盈亏数据" :image-size="60" />
+        <ProfitDrawdownChart
+          :snapshots="snapshots"
+          :cost-price="costPrice"
+          :quantity="quantity"
+          :warning-price="warningPrice"
+          :withdrawal-price="withdrawalPrice"
+          :is-profit="isProfit"
+          :chart-display-days="chartDisplayDays"
+          :start-date="startDate"
+        />
       </div>
     </el-collapse-transition>
   </div>
 </template>
 
 <script setup>
-import { reactive, computed, toRef } from 'vue'
+import { reactive, computed } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
-import VChart from 'vue-echarts'
-import 'echarts'
-import { useHoldingTrendCharts } from '@/composables/useHoldingTrendCharts'
+import StockPriceChart from './StockPriceChart.vue'
+import ProfitDrawdownChart from './ProfitDrawdownChart.vue'
 import ChipDistributionCard from './ChipDistributionCard.vue'
 
 const props = defineProps({
@@ -135,6 +136,11 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  /** 默认是否勾选「38战法」均线（MA3/MA8 叠加 + 评分摘要）；复用方股池详情页传 true，其余保持默认关闭 */
+  ma38Default: {
+    type: Boolean,
+    default: false,
+  },
   /** 当前轮开仓日期（YYYY-MM-DD，盈亏趋势图仅显示本轮快照；空则不过滤显示全部） */
   startDate: {
     type: String,
@@ -148,54 +154,18 @@ const sectionCollapseMap = reactive({
   drawdownChart: props.defaultExpanded,
 })
 
-/** 技术指标可见性（默认均隐藏，切换股票时保持；成交量默认显示） */
-const indicatorVisibility = reactive({
-  volume: true,
-  boll: false,
-  macd: false,
-  kdj: false,
-  skdj: false,
-})
-
-/** K 线图动态高度：主图 360px，成交量/MACD/KDJ/SKDJ 每个副图 +110px，上限 520px */
-const klineChartHeight = computed(() => {
-  const subCount = (indicatorVisibility.volume ? 1 : 0)
-    + (indicatorVisibility.macd ? 1 : 0)
-    + (indicatorVisibility.kdj ? 1 : 0)
-    + (indicatorVisibility.skdj ? 1 : 0)
-  return Math.min(360 + subCount * 110, 520)
-})
-
 /** 切换折叠卡片展开/收起 */
 function toggleSection(key) {
   sectionCollapseMap[key] = !sectionCollapseMap[key]
 }
 
-/**
- * 渠道商参考信息标签（任一值非空即展示）
- * 标签配色：调入=红(danger，买入语义) / 止损=橙(warning) / 仓位=蓝(info)
- */
+/** 渠道商参考信息标签（任一值非空即展示） */
 const channelInfoTags = computed(() => {
   const tags = []
   if (props.channelBuyRange) tags.push({ label: '调入', text: props.channelBuyRange, type: 'danger' })
   if (props.channelStopLossRange) tags.push({ label: '止损', text: props.channelStopLossRange, type: 'warning' })
   if (props.channelPosition) tags.push({ label: '仓位', text: props.channelPosition, type: 'info' })
   return tags
-})
-
-/** 使用共享 composable 计算图表 option（用 toRef 保持响应式） */
-const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
-  snapshots: toRef(props, 'snapshots'),
-  stockCode: toRef(props, 'stockCode'),
-  costPrice: toRef(props, 'costPrice'),
-  quantity: toRef(props, 'quantity'),
-  warningPrice: toRef(props, 'warningPrice'),
-  withdrawalPrice: toRef(props, 'withdrawalPrice'),
-  isProfit: toRef(props, 'isProfit'),
-  chartDisplayDays: toRef(props, 'chartDisplayDays'),
-  channelStopLossRange: toRef(props, 'channelStopLossRange'),
-  startDate: toRef(props, 'startDate'),
-  indicatorVisibility,
 })
 </script>
 
@@ -252,33 +222,5 @@ const { drawdownChartOption, klineOption } = useHoldingTrendCharts({
 
 .collapse-card__body {
   padding: 8px;
-}
-
-/* ===== 图表容器 ===== */
-.drawdown-chart,
-.stock-price-chart {
-  width: 100%;
-}
-
-/* 指标工具栏 */
-.chart-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 8px;
-  margin-bottom: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border, var(--border));
-}
-
-.chart-toolbar__label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary, var(--text-primary));
-}
-
-.chart-toolbar__hint {
-  font-size: 12px;
-  color: var(--text-secondary, var(--text-tertiary));
 }
 </style>

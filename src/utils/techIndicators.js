@@ -216,6 +216,109 @@ function calcSma(values, period) {
 }
 
 /**
+ * 计算 MA3/MA8 移动平均线（简单移动平均，38战法用）
+ * 口径与后端 qz-backend/src/utils/techIndicators.ts 的 calcMa3Ma8 保持一致
+ * @param {Array<{ close: number }>} klines 升序日K
+ * @returns {{ ma3: Array<number|null>, ma8: Array<number|null> }} 各序列与输入等长，窗口不足处为 null
+ */
+export function calcMa3Ma8(klines) {
+  const closes = klines.map((k) => Number(k.close))
+  return {
+    ma3: calcSma(closes, 3),
+    ma8: calcSma(closes, 8),
+  }
+}
+
+/**
+ * 计算单只股票 38战法完整指标与评分
+ * 评分口径与权重严格对齐后端 boardMa38Score.service.ts 的 computeIndicators / MA38_SCORE_WEIGHTS：
+ *   goldenCross:2 / trend:2 / trendScope:1 / newHighLow:1 / highLow:1
+ * 明细：
+ *   - 金叉 +2 ／ 死叉 -2（prev MA3<=MA8 且 cur MA3>MA8；反之死叉）
+ *   - 趋势   多头 +2 ／ 空头 -2（curMA3 与 curMA8 比较）
+ *   - 趋势涨缩 +1 ／ -1（|curDiff| 与 |prevDiff| 比较，prevDiff 非 0）
+ *   - 创新高 +1 ／ 新低 -1（收盘 >= 近20日高 / <= 近20日低）
+ *   - 高低点 +1 ／ -1（收盘 > 上交易日近20日高 / < 上交易日近20日低）
+ * @param {Array<{ date: string, open: number, close: number, high: number, low: number }>} klines 升序日K
+ * @returns {object} 与后端 Ma38Indicators 同构：close/ma3/ma8/diffPct/prevMa3/prevMa8/prevDiffPct/high20/low20/prevHigh20/prevLow20/tradeDate/ok/scores
+ */
+export function calcMa38Indicators(klines) {
+  const empty = {
+    close: null, ma3: null, ma8: null, diffPct: null,
+    prevMa3: null, prevMa8: null, prevDiffPct: null,
+    high20: null, low20: null, prevHigh20: null, prevLow20: null,
+    tradeDate: null, ok: false, scores: null,
+  }
+  const list = Array.isArray(klines) ? klines : []
+  if (list.length < 8) return empty
+
+  const closes = list.map((k) => Number(k.close))
+  const last = closes.length - 1
+  const { ma3, ma8 } = calcMa3Ma8(list)
+  const curMa3 = Number(ma3[last])
+  const curMa8 = Number(ma8[last])
+  const prevMa3 = last - 1 >= 0 ? Number(ma3[last - 1]) : Number.NaN
+  const prevMa8 = last - 1 >= 0 ? Number(ma8[last - 1]) : Number.NaN
+
+  const isNum = (v) => Number.isFinite(v)
+  const ok = isNum(curMa3) && isNum(curMa8)
+
+  const diff = (a, b) => (isNum(a) && isNum(b) && b > 0 ? ((a - b) / b) * 100 : Number.NaN)
+  const curDiff = diff(curMa3, curMa8)
+  const prevDiff = last - 1 >= 0 ? diff(prevMa3, prevMa8) : Number.NaN
+
+  // 近20日高/低（含当日）与上一交易日20日窗口（不含当日）
+  const win = closes.slice(-20)
+  const prevWin = last > 0 ? closes.slice(-21, -1) : []
+  const high20 = win.length ? Math.max(...win) : Number.NaN
+  const low20 = win.length ? Math.min(...win) : Number.NaN
+  const prevHigh20 = prevWin.length ? Math.max(...prevWin) : Number.NaN
+  const prevLow20 = prevWin.length ? Math.min(...prevWin) : Number.NaN
+  const curClose = Number(closes[last])
+
+  let scores = null
+  if (ok) {
+    // 权重：金叉2 趋势2 趋势涨缩1 新高1 高低点1
+    let goldenCross = 0
+    if (isNum(prevMa3) && isNum(prevMa8)) {
+      if (prevMa3 <= prevMa8 && curMa3 > curMa8) goldenCross = 2
+      else if (prevMa3 >= prevMa8 && curMa3 < curMa8) goldenCross = -2
+    }
+    const trend = curMa3 > curMa8 ? 2 : curMa3 < curMa8 ? -2 : 0
+    let trendScope = 0
+    if (isNum(curDiff) && isNum(prevDiff) && prevDiff !== 0) {
+      if (Math.abs(curDiff) > Math.abs(prevDiff)) trendScope = 1
+      else if (Math.abs(curDiff) < Math.abs(prevDiff)) trendScope = -1
+    }
+    let newHighLow = 0
+    if (isNum(high20) && curClose >= high20) newHighLow = 1
+    else if (isNum(low20) && curClose <= low20) newHighLow = -1
+    let highLow = 0
+    if (isNum(prevHigh20) && curClose > prevHigh20) highLow = 1
+    else if (isNum(prevLow20) && curClose < prevLow20) highLow = -1
+
+    scores = { goldenCross, trend, trendScope, newHighLow, highLow, total: goldenCross + trend + trendScope + newHighLow + highLow }
+  }
+
+  return {
+    close: isNum(curClose) ? curClose : null,
+    ma3: isNum(curMa3) ? curMa3 : null,
+    ma8: isNum(curMa8) ? curMa8 : null,
+    diffPct: isNum(curDiff) ? curDiff : null,
+    prevMa3: isNum(prevMa3) ? prevMa3 : null,
+    prevMa8: isNum(prevMa8) ? prevMa8 : null,
+    prevDiffPct: isNum(prevDiff) ? prevDiff : null,
+    high20: isNum(high20) ? high20 : null,
+    low20: isNum(low20) ? low20 : null,
+    prevHigh20: isNum(prevHigh20) ? prevHigh20 : null,
+    prevLow20: isNum(prevLow20) ? prevLow20 : null,
+    tradeDate: list[last]?.date || null,
+    ok,
+    scores,
+  }
+}
+
+/**
  * 一次性计算 MACD / KDJ / BOLL / SKDJ
  * @param {Array<{ open: number, close: number, high: number, low: number }>} klines 升序日K
  * @returns {{ macd: ReturnType<typeof calcMacd>, kdj: ReturnType<typeof calcKdj>, boll: ReturnType<typeof calcBoll>, skdj: ReturnType<typeof calcSkdj> }}

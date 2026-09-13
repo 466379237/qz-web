@@ -62,6 +62,8 @@ defineOptions({ name: 'StopLossQuickBar' })
 
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { isChannelStockSource } from '@/constants/strategyConfig'
+import { parsePriceRange } from '@/composables/useHoldingTrendCharts'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { buildCurrentAiAssessment } from '../reviewFormatters'
 
@@ -72,13 +74,31 @@ const {
   officialQuote, aiReviewResult,
 } = usePersonalReviewContext()
 
-/** 止损来源选项定义（key 与后端 stop_loss_source 落库值一致） */
-const SOURCE_DEFS = [
+/** 止损来源选项定义（key 与后端 stop_loss_source 落库值一致）；「推荐」仅在渠道商来源且止损区间有值时动态追加 */
+const BASE_SOURCE_DEFS = [
   { key: 'WARNING', label: '警戒线' },
   { key: 'WITHDRAWAL', label: '撤离线' },
   { key: 'MA8', label: 'MA8' },
   { key: 'CUSTOM', label: '自定义' },
 ]
+
+/** 渠道商推荐止损价：止损区间下限（更保守）；非渠道商或无有效区间返回 null */
+const recommendPrice = computed(() => {
+  const range = parsePriceRange(strategyForm.channelStopLossRange)
+  const low = range?.low
+  return low && Number.isFinite(Number(low)) && Number(low) > 0 ? Number(low) : null
+})
+
+/** 是否展示「推荐」来源：股票来源为渠道商（非自选）且止损区间有值 */
+const recommendAvailable = computed(
+  () => isChannelStockSource(strategyForm.stockSource) && recommendPrice.value != null
+)
+
+/** 当前股票的止损来源选项列表（「推荐」按条件动态追加在末尾） */
+const sourceDefs = computed(() => [
+  ...BASE_SOURCE_DEFS,
+  ...(recommendAvailable.value ? [{ key: 'RECOMMEND', label: '推荐' }] : []),
+])
 
 /** 当前股票的统一 AI 评估结构（与 GridRecommendBar 同口径，MA8 取自其 strategyAnalysis） */
 const currentAiAssessment = computed(() =>
@@ -103,12 +123,13 @@ const currentClose = computed(() => {
   return null
 })
 
-/** 各来源解析出的止损价（CUSTOM 取本地输入） */
+/** 各来源解析出的止损价（CUSTOM 取本地输入，RECOMMEND 取渠道商止损区间下限） */
 const sourcePriceMap = computed(() => ({
   WARNING: toPrice(currentWarningPrice.value),
   WITHDRAWAL: toPrice(currentWithdrawalPrice.value),
   MA8: toPrice(ma38Values.value.ma8),
   CUSTOM: toPrice(customPriceRef.value),
+  RECOMMEND: toPrice(recommendPrice.value),
 }))
 
 /** 数值转有效价格（非法/≤0 返回 null） */
@@ -131,7 +152,7 @@ function priceText(val) {
 const sources = computed(() => {
   const close = currentClose.value
   const prices = sourcePriceMap.value
-  return SOURCE_DEFS.map((def) => {
+  return sourceDefs.value.map((def) => {
     const price = prices[def.key]
     let disabled = false
     let disabledReason = ''
@@ -252,10 +273,13 @@ function handleFill() {
   white-space: nowrap;
 }
 
-/* 来源按钮内的价格：次要色，与 label 区分 */
+/* 来源按钮内的价格：品牌色，与 label 区分；价格与来源标签间距 10px */
 .stop-loss-quick__src-price {
   font-weight: 500;
-  color: var(--el-text-color-secondary);
+  color: #0f50d2;
+  margin-left: 10px;
+  margin-right: 0;
+  font-size: 14px;
 }
 
 .stop-loss-quick__custom-input {

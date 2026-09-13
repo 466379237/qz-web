@@ -47,7 +47,7 @@
         <p class="hotspots__meta ai-monitor__desc">
           交易日 09:35 / 10:00 / 13:05 / 14:35 自动生成的四个方向（情绪/方向/变化/信号）AI 分析。
         </p>
-        <el-button size="small" :loading="aiRunsLoading" @click="loadAiRuns">刷新</el-button>
+        <el-button size="small" :loading="breadthRefreshing" @click="handleRefreshBreadth">刷新</el-button>
       </div>
 
       <!-- 大盘广度数据条：与 AI 结论对照验证；无 market 快照时不渲染（红涨绿跌） -->
@@ -94,12 +94,28 @@
         </span>
       </div>
 
+      <!-- 今日盯盘 AI 分析（核心功能）：定时四方向（情绪/方向/变化/信号）大盘动向 + 板块热度参考。
+           每张卡片对应一条 AI_ANALYSIS 规则（run.ruleId）；双击标题可手动强制重新执行该方向分析。 -->
       <div v-if="aiRuns.length" class="ai-monitor__grid">
         <div v-for="run in aiRuns" :key="run.id" class="ai-monitor__item">
-          <div class="ai-monitor__header">
+          <!-- 标题区：双击弹出确认框，强制重新执行该方向 AI 分析（覆盖今日该规则已有结果） -->
+          <div
+            class="ai-monitor__header"
+            style="cursor: pointer"
+            title="双击重新执行该方向 AI 分析"
+            :class="{ 'is-rerunning': rerunningRuleId === run.ruleId }"
+            v-loading="rerunningRuleId === run.ruleId"
+            @dblclick="handleReRun(run)"
+          >
             <span class="ai-monitor__time">{{ run.runTime || '-' }} · {{ AI_SLOT_LABELS[run.runTime!] || run.direction || run.name }}</span>
-            <el-tag v-if="run.status === 'DONE' && run.parseResult" size="small" :type="viewpointTagType(run.parseResult.viewpoint)">
-              {{ run.parseResult.viewpoint }} {{ run.parseResult.level }}
+            <el-tag
+              v-if="run.status === 'DONE' && run.parseResult"
+              size="small"
+              :type="viewpointTagType(run.parseResult.viewpoint)"
+              class="ai-monitor__view"
+            >
+              <!-- direction 长文本优先（与 AI 分析弹框标题前蓝标签一致），超长省略 + 悬浮完整内容 -->
+              <span class="ai-monitor__view__text" :title="viewTagText(run)">{{ viewTagText(run) }}</span>
             </el-tag>
             <el-tag v-else size="small" type="info">
               {{ run.status === 'ERROR' ? '失败' : '未完成' }}
@@ -365,7 +381,7 @@ import {
 import VChart from 'vue-echarts'
 import type { EChartsOption } from 'echarts'
 import { BaseCard } from '@/components/base'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   hotspotsChartData,
   getPeriodChartData,
@@ -379,8 +395,8 @@ import {
   type SectorRecommend,
   type HotspotsRecommendBundle,
 } from './hotspotsRecommendData'
-import { aiQueryHotspots, getHotspotSnapshot, weeklyAnalysisHotspots, type HotspotAiQueryResult, type HotspotMarketBreadth, type WeeklyAnalysisReportData } from '@/api/hotspot'
-import { getScheduledAiRuns } from '@/api/scheduledPlan'
+import { aiQueryHotspots, getHotspotSnapshot, refreshMarketBreadth, weeklyAnalysisHotspots, type HotspotAiQueryResult, type HotspotMarketBreadth, type WeeklyAnalysisReportData } from '@/api/hotspot'
+import { getScheduledAiRuns, runScheduledPlan } from '@/api/scheduledPlan'
 import { getMonthlySectorHeat } from '@/api/monthlySector'
 import type { ScheduledAiRun, SectorHeatItem } from '@/types'
 import type { RecommendStock } from './hotspotsRecommendData'
@@ -474,6 +490,10 @@ const monthPlan = computed(() => getMonthSectorPlan(new Date().getMonth() + 1))
 /** 今日盯盘 AI 分析结果（定时计划 4 条盘中AI分析规则落库 scheduled_ai_runs） */
 const aiRuns = ref<ScheduledAiRun[]>([])
 const aiRunsLoading = ref(false)
+/** 正被手动强制重跑的规则 id（双击标题触发），用于该卡片 loading 展示，同一时间只重跑一个 */
+const rerunningRuleId = ref<number | null>(null)
+/** 大盘广度刷新中状态（今日盯盘「刷新」按钮：实时拉取广度 + 更新数据条与 AI 卡片） */
+const breadthRefreshing = ref(false)
 
 /** 大盘广度快照（东财盘中实时：涨跌家数/涨停跌停/指数），来自 /investment/hotspots/snapshot 的 market 字段 */
 const marketBreadth = ref<HotspotMarketBreadth | null>(null)
@@ -488,7 +508,7 @@ const hasLimit = computed(() => {
 const breadthIndices = computed(() => marketBreadth.value?.indices || [])
 
 /** 升温/降温板块各展示条数 */
-const HEAT_TOP_N = 3
+const HEAT_TOP_N = 10
 /** 用户概念板块热度（与 month-sectors 页同源，有效期内积分可为负） */
 const sectorHeat = ref<SectorHeatItem[]>([])
 
@@ -558,6 +578,50 @@ async function loadSectorHeat() {
   }
 }
 
+/** 今日盯盘「刷新」按钮：强制刷新大盘广度（后端多主机/多接口新鲜链）后，同步更新广度数据条与 AI 卡片 */
+async function handleRefreshBreadth() {
+  breadthRefreshing.value = true
+  try {
+    await refreshMarketBreadth()
+  } catch {
+    /* 刷新失败保留现有广度数据，静默回退 */
+  } finally {
+    // 后端写盘后拉快照以刷新广度数据条；再刷 AI 卡片保持一致
+    await loadSnapshot()
+    await loadAiRuns()
+    breadthRefreshing.value = false
+  }
+}
+
+/**
+ * 双击卡片标题：确认后强制重新执行该方向 AI 分析（覆盖今日该规则已有结果）。
+ * 后端 `scheduledAiRuns` 同 ruleId+planDate 的旧记录会被软删，新版本以当前时间写入；前端按槽位取最新。
+ */
+async function handleReRun(run: ScheduledAiRun) {
+  const label = AI_SLOT_LABELS[run.runTime!] || run.direction || run.name
+  try {
+    await ElMessageBox.confirm(
+      `重新执行「${label}」AI 分析？\n将覆盖今日该方向已有结果。`,
+      '重新执行任务',
+      { confirmButtonText: '重新执行', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return // 用户取消，不做任何操作
+  }
+  rerunningRuleId.value = run.ruleId
+  try {
+    await runScheduledPlan(run.ruleId, true)
+    ElMessage.success('已重新执行')
+  } catch (e: any) {
+    ElMessage.error(e?.message || '重新执行失败')
+  } finally {
+    // 刷新 AI 卡片与大盘广度条（后端重跑时会刷新广度）
+    await loadAiRuns()
+    await loadSnapshot()
+    rerunningRuleId.value = null
+  }
+}
+
 async function loadAiRuns() {
   aiRunsLoading.value = true
   try {
@@ -595,6 +659,14 @@ function viewpointTagType(viewpoint?: string): 'danger' | 'success' | 'warning' 
   if (viewpoint === '看空') return 'success'
   if (viewpoint === '震荡') return 'warning'
   return 'info'
+}
+
+/** 观点标签文本：优先 direction 长文本（与 AI 分析弹框标题前蓝标签一致），为空回退 观点+强度，再回退「分析」 */
+function viewTagText(run: ScheduledAiRun): string {
+  if (run.direction) return run.direction
+  const v = run.parseResult?.viewpoint
+  const l = run.parseResult?.level
+  return [v, l].filter(Boolean).join(' ') || '分析'
 }
 
 /** AI 查询 / 快照刷新后覆盖静态推荐（含 analysis） */
@@ -1352,6 +1424,16 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 500;
   color: var(--el-text-color-primary);
+}
+
+/* 观点标签内层文本：限宽省略 + 原生悬浮提示完整内容（direction 长文本） */
+.ai-monitor__view__text {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 .ai-monitor__summary {

@@ -1,17 +1,11 @@
 <template>
-  <!-- 持仓指标网格：收盘价/成交量/成本/警戒撤离价/数量/回跌率/最高盈利/档位/趋势 -->
+  <!-- 持仓指标网格：收盘价/成本/警戒撤离价/数量/回跌率/最高盈利/档位/趋势 -->
   <div class="holding-metrics">
     <!-- 收盘价：来自接口日K，副文案为复盘/交易日 -->
     <div class="metric-item">
       <span class="metric-label">收盘价</span>
       <span class="metric-value">{{ formatClosePrice(currentHolding.latestPrice) }}</span>
       <span v-if="currentReviewDate" class="metric-sub">收盘 {{ currentReviewDate }}</span>
-    </div>
-    <!-- 成交量：来自权威日K（与收盘价同源），副文案为对应交易日 -->
-    <div class="metric-item">
-      <span class="metric-label">成交量</span>
-      <span class="metric-value">{{ currentVolume }}</span>
-      <span v-if="currentReviewDate" class="metric-sub">{{ currentReviewDate }}</span>
     </div>
     <!-- 成本卡片：主显成本价；右上角悬停提示持有股价成本 / 持有成本 -->
     <div class="metric-item cost-metric">
@@ -109,7 +103,7 @@ import { computed } from 'vue'
 import { QuestionFilled, Edit } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
-  formatClosePrice, formatHighestProfit, formatPnlClass, formatVolumeText,
+  formatClosePrice, formatHighestProfit, formatPnlClass,
 } from '../reviewFormatters'
 
 /** 点击「调整」按钮：由父页面打开调整最高盈利弹窗 */
@@ -117,16 +111,13 @@ const emit = defineEmits(['adjust-profit'])
 
 /** 个人复盘共享上下文 */
 const {
-  currentHolding, currentReviewDate, officialQuote,
+  currentHolding, currentReviewDate,
   currentRiskStatus,
   costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
   currentWarningPrice, currentWithdrawalPrice, currentDrawdownFormatted,
   currentHighestProfit, currentGridTier, currentGridTradingLabel, matchedTrendRule,
   indicatorForm,
 } = usePersonalReviewContext()
-
-/** 当前股票成交量（来自权威日K，与收盘价同源） */
-const currentVolume = computed(() => formatVolumeText(officialQuote.value?.volume))
 
 /** 股价趋势文案（统一格式："连涨 第3天" / "连跌 第2天" / "横盘 第5天"） */
 const trendText = computed(() => {

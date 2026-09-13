@@ -57,11 +57,25 @@
         <div class="sector-card__meta">
           <span v-if="concept.boardCode" class="sector-card__code">{{ concept.boardCode }}</span>
           <span class="sector-card__count">{{ concept.stockCount }} 只成分</span>
+          <el-tooltip
+            :content="scoreTooltip(scoreMap.get(concept.id))"
+            placement="top"
+          >
+            <span
+              class="sector-card__score"
+              :class="scoreClass(scoreMap.get(concept.id))"
+            >38分 {{ formatScore(scoreMap.get(concept.id)) }}</span>
+          </el-tooltip>
           <span
             class="sector-card__heat"
             :class="heatClass(heatMap.get(concept.id))"
             :title="heatTitle(heatMap.get(concept.id))"
           >{{ formatHeat(heatMap.get(concept.id)) }}</span>
+        </div>
+        <div class="sector-card__composite">
+          综合
+          <span :class="scoreClass(compositeScore(concept.id))">{{ formatComposite(compositeScore(concept.id)) }}</span>
+          <span v-if="scoreMap.get(concept.id)?.tradeDate" class="sector-card__score-date">{{ scoreMap.get(concept.id)?.tradeDate }}</span>
         </div>
       </div>
     </div>
@@ -82,7 +96,7 @@ import { ElMessage } from 'element-plus'
 import { Check } from '@element-plus/icons-vue'
 import { getConceptBoardList } from '@/api/conceptBoard'
 import { getMonthlySectorSelections, saveMonthlySectorSelections, getMonthlySectorHeat } from '@/api/monthlySector'
-import type { ConceptBoardItem } from '@/types'
+import type { ConceptBoardItem, SectorMa38Scores } from '@/types'
 
 /** 每月最多可选板块数 */
 const MAX_SELECTIONS = 5
@@ -103,15 +117,28 @@ const saving = ref(false)
 const draftRestored = ref(false)
 /** 板块热度映射（conceptId -> 有效期内积分，可为负） */
 const heatMap = ref<Map<number, number>>(new Map())
-/** 是否按热度降序排序（默认开启，按积分从大到小） */
+/** 板块38评分映射（conceptId -> 最近落库评分，未落库为 null） */
+const scoreMap = ref<Map<number, { total: number; scores: SectorMa38Scores | null; tradeDate: string | null }>>(new Map())
+/** 是否按热度排序（默认开启：综合分=热度+38评分，按综合分从大到小） */
 const sortByHeat = ref(true)
 
 const router = useRouter()
 
-/** 排序后的概念板块列表：开启热度排序时按热度降序（无热度排末位），否则保持原序 */
+/** 综合排序分 = 热度 + 38评分（无热度且无评分→末位） */
+function compositeScore(conceptId: number): number {
+  const heat = heatMap.value.get(conceptId) ?? 0
+  const score = scoreMap.value.get(conceptId)?.total ?? 0
+  return heat + score
+}
+
+/** 排序后的概念板块列表：开启热度排序时按综合分(热度+38评分)降序，否则保持原序 */
 const sortedConcepts = computed(() => {
   if (!sortByHeat.value) return concepts.value
-  return [...concepts.value].sort((a, b) => (heatMap.value.get(b.id) ?? -Infinity) - (heatMap.value.get(a.id) ?? -Infinity))
+  return [...concepts.value].sort((a, b) => {
+    const sa = heatMap.value.has(a.id) || scoreMap.value.has(a.id) ? compositeScore(a.id) : -Infinity
+    const sb = heatMap.value.has(b.id) || scoreMap.value.has(b.id) ? compositeScore(b.id) : -Infinity
+    return sb - sa
+  })
 })
 
 /** 热度显示：正值红、负值绿（A股红涨绿跌），保留1位小数带符号；无匹配显示 - */
@@ -132,17 +159,71 @@ function heatTitle(heat?: number) {
   return heat == null ? '暂无热度数据' : `有效期内热度积分 ${heat.toFixed(2)}`
 }
 
-/** 拉取板块热度（失败不阻断页面，仅无热度展示） */
+/** 38分显示：null 显示 -，正红负绿 */
+function formatScore(score?: { total: number } | null) {
+  if (score == null) return '-'
+  const v = Number(score.total)
+  return v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1)
+}
+
+/** 综合分显示（热度+38分） */
+function formatComposite(v: number) {
+  return v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1)
+}
+
+/** 38分/综合分着色：正红、负绿、0 灰 */
+function scoreClass(v: number | { total: number } | null | undefined) {
+  let num: number | null
+  if (typeof v === 'number') num = v
+  else if (v && typeof v === 'object') num = Number(v.total)
+  else num = null
+  if (num == null) return 'score-none'
+  if (num > 0) return 'score-up'
+  if (num < 0) return 'score-down'
+  return 'score-flat'
+}
+
+/** hover 提示单列各项评分 */
+function scoreTooltip(score?: { total: number; scores: SectorMa38Scores | null; tradeDate: string | null } | null) {
+  if (score == null) return '暂无38战法评分'
+  const s = score.scores
+  if (!s) return `38战法评分 ${score.total.toFixed(1)}（评分项为空）`
+  const row = (label: string, v: number | null) => {
+    if (v == null) return ''
+    const signed = v > 0 ? `+${v.toFixed(0)}` : v.toFixed(0)
+    return `${label} ${signed} `
+  }
+  const parts = [
+    row('金叉', s.goldenCross),
+    row('趋势', s.trend),
+    row('趋势涨缩', s.trendScope),
+    row('创新高/低', s.newHighLow),
+    row('高低点', s.highLow),
+  ].filter(Boolean)
+  return `38战法评分（${parts.join('，')}）总计 ${score.total.toFixed(1)}`
+}
+
+/** 拉取板块热度 + 最近38评分（失败不阻断页面） */
 async function fetchHeat() {
   try {
     const res = await getMonthlySectorHeat()
-    const map = new Map<number, number>()
+    const heat = new Map<number, number>()
+    const score = new Map<number, { total: number; scores: SectorMa38Scores | null; tradeDate: string | null }>()
     for (const item of res.data || []) {
-      if (item.heat != null) map.set(item.conceptId, item.heat)
+      if (item.heat != null) heat.set(item.conceptId, item.heat)
+      if (item.score != null) {
+        score.set(item.conceptId, {
+          total: item.score,
+          scores: item.scores ?? null,
+          tradeDate: item.scoreTradeDate ?? null,
+        })
+      }
     }
-    heatMap.value = map
+    heatMap.value = heat
+    scoreMap.value = score
   } catch {
     heatMap.value = new Map()
+    scoreMap.value = new Map()
   }
 }
 
@@ -393,6 +474,56 @@ onMounted(() => {
 }
 
 .sector-card__heat.heat-none {
+  color: var(--text-placeholder, #c0c4cc);
+  font-weight: 400;
+}
+
+/* 板块38战法评分 + 综合分 */
+.sector-card__score {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--bg-fill, #f5f7fa);
+  font-weight: 600;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+
+.sector-card__composite {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sector-card__composite > span {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sector-card__score-date {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-placeholder, #c0c4cc);
+}
+
+.sector-card__score.score-up,
+.sector-card__composite > span.score-up {
+  color: var(--danger, #f56c6c);
+}
+
+.sector-card__score.score-down,
+.sector-card__composite > span.score-down {
+  color: var(--success, #67c23a);
+}
+
+.sector-card__score.score-flat,
+.sector-card__composite > span.score-flat {
+  color: var(--text-secondary);
+}
+
+.sector-card__score.score-none {
   color: var(--text-placeholder, #c0c4cc);
   font-weight: 400;
 }

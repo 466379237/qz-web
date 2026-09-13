@@ -1,3 +1,6 @@
 export { default as StockAssessment } from './StockAssessment.vue'
 export { default as HoldingTrendCharts } from './HoldingTrendCharts.vue'
+export { default as StockPriceChart } from './StockPriceChart.vue'
+export { default as ProfitDrawdownChart } from './ProfitDrawdownChart.vue'
+export { default as ChipDistributionCard } from './ChipDistributionCard.vue'
 export { default as StockScorePanel } from './StockScorePanel.vue'

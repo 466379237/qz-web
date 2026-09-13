@@ -9,6 +9,8 @@ export type FieldType = 'input' | 'select' | 'date' | 'dateRange' | 'number' | '
 export interface SelectOption {
   label: string
   value: any
+  /** 数据字典项说明（如股票方案备注），可空 */
+  description?: string
 }
 
 /** 表单字段配置（BaseForm / SearchBar / EditDialog 共用） */

@@ -42,10 +42,12 @@ export function stripPredictionLine(note = '') {
   return String(note).replace(new RegExp(`${EXPECT_TAG}[^\n]*\n?`), '').trim()
 }
 
-/** 从笔记文本中解析【股票方案】值（无则返回 ''） */
+/** 从笔记文本中解析【股票方案】值（无则返回 ''；遇「名称（说明）」括号截断，仅取方案名与字典 value 匹配） */
 export function parseStockPlan(note = '') {
   const m = String(note).match(new RegExp(`${STOCK_PLAN_TAG}([^\n【】]+)`))
-  return m ? m[1].trim() : ''
+  if (!m) return ''
+  // 兼容「名称（说明）」：括号前为方案名（与字典 value 一致），说明不参与回显/回填
+  return m[1].trim().split(/[（(]/)[0].trim()
 }
 
 /** 去除笔记中的【股票方案】行（含行尾换行），返回剩余内容 */
