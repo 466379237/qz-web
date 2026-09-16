@@ -10,7 +10,8 @@
 defineOptions({ name: 'SectorMa38ScorePanel' })
 
 import { ref, computed, watch } from 'vue'
-import { getSectorMa38Indicators, saveSectorMa38Scores } from '@/api/monthlySector'
+import { ElMessage } from 'element-plus'
+import { getSectorMa38Indicators, saveSectorMa38Scores, retrySectorMa38Scores } from '@/api/monthlySector'
 import type { SectorMa38IndicatorItem } from '@/types'
 import SectorMa38KlineDialog from './SectorMa38KlineDialog.vue'
 
@@ -23,6 +24,8 @@ const props = defineProps({
 
 const loading = ref(false)
 const list = ref<SectorMa38IndicatorItem[]>([])
+/** 正在重试的板块ID（per-board 独立 loading） */
+const retryingId = ref<number | null>(null)
 
 /** 板块K线弹窗状态：visible 控制显隐，activeList 为当前模块列表，currentIndex 为当前卡片下标 */
 const klineDialogVisible = ref(false)
@@ -48,20 +51,55 @@ function openKline(list: SectorMa38IndicatorItem[], row: SectorMa38IndicatorItem
   klineDialogVisible.value = true
 }
 
-/**
- * 全部板块排序列表（平铺展示）：有评分（indicators.scores）按38总分降序在前，
- * 无评分排后（38分显示 -）。不丢弃任何板块，保证板块齐全。
- */
-const sectorList = computed(() => {
+/** 全部板块排序列表（平铺展示）：有评分（indicators.scores）按38总分降序在前，
+ * 无评分排后（38分显示 -）。不丢弃任何板块，保证板块齐全。 */
+const scoredList = computed(() => {
   const scored: SectorMa38IndicatorItem[] = []
-  const unscored: SectorMa38IndicatorItem[] = []
   for (const it of list.value || []) {
-    if (it.indicators?.scores) scored.push(it)
-    else unscored.push(it)
+    if (it.dataStatus !== 'no_data') scored.push(it)
   }
-  scored.sort((a, b) => (b.indicators!.scores!.total || 0) - (a.indicators!.scores!.total || 0))
-  return [...scored, ...unscored]
+  scored.sort((a, b) => (b.indicators?.scores?.total || 0) - (a.indicators?.scores?.total || 0))
+  return scored
 })
+
+/** 无法获取K线/评分的板块（data_status='no_data'）：独立模块展示，允许手动重试 */
+const retryList = computed(() => {
+  return (list.value || []).filter((it) => it.dataStatus === 'no_data')
+})
+
+/** 单块手动重试：调后端 retryScores 就地更新该板块，成功则移入主网格，仍失败则保持 */
+async function retryBoard(conceptId: number) {
+  if (retryingId.value != null) return
+  retryingId.value = conceptId
+  try {
+    const res = await retrySectorMa38Scores([conceptId], props.reviewDate || undefined)
+    const items = res?.data || []
+    const updated = items[0]
+    if (!updated) return
+    const merged: SectorMa38IndicatorItem = {
+      conceptId: updated.conceptId,
+      name: updated.name,
+      boardCode: updated.boardCode,
+      stockCount: updated.stockCount,
+      owned: false,
+      indicators: updated.indicators as SectorMa38IndicatorItem['indicators'],
+      dataStatus: updated.dataStatus,
+    }
+    const idx = (list.value || []).findIndex((it) => it.conceptId === merged.conceptId)
+    if (idx >= 0) list.value.splice(idx, 1, merged)
+    else list.value.push(merged)
+    // 同步请求级缓存，避免切换后旧值
+    if (cached) {
+      cached.data = cached.data
+        .filter((it) => it.conceptId !== merged.conceptId)
+        .concat(merged)
+    }
+  } catch {
+    ElMessage.error('重试失败，请稍后再试')
+  } finally {
+    retryingId.value = null
+  }
+}
 
 /** 展示数字：null 显 '-' */
 function fmt(v: number | null | undefined, digits = 2): string {
@@ -200,14 +238,19 @@ defineExpose({ saveScores })
       </el-button>
     </div>
 
-    <!-- 全部板块：平铺单一网格，按38总分降序，无评分排后 -->
+    <!-- 全部板块：平铺单一网格，按38总分降序 -->
     <div v-loading="loading" class="panel-body">
-      <div v-if="sectorList.length" class="sector-grid">
+      <!-- 计算中的提示：避免进入板块分析长时间无提示死转 -->
+      <div v-if="loading" class="sector-loading-tip">
+        板块数据计算中，通常需几十秒，请稍候…
+      </div>
+
+      <div v-if="scoredList.length" class="sector-grid">
         <div
-          v-for="row in sectorList"
+          v-for="row in scoredList"
           :key="row.conceptId"
           class="sector-card"
-          @click="openKline(sectorList, row)"
+          @click="openKline(scoredList, row)"
         >
           <div class="sector-card__name">{{ row.name }}</div>
           <div class="sector-card__meta">
@@ -219,7 +262,25 @@ defineExpose({ saveScores })
           </div>
         </div>
       </div>
-      <el-empty v-else-if="!loading" description="暂无板块38评分数据（板块日K拉取失败或无评分）" :image-size="60" />
+      <el-empty v-else-if="!loading && !retryList.length" description="暂无板块38评分数据（板块日K拉取失败或无评分）" :image-size="60" />
+
+      <!-- 无法获取数据的板块：独立模块展示，允许单块手动重试 -->
+      <div v-if="retryList.length" class="sector-retry">
+        <div class="sector-retry__title">无法获取数据，可手动重试</div>
+        <div class="sector-retry__list">
+          <div v-for="row in retryList" :key="row.conceptId" class="sector-retry__row">
+            <span class="sector-retry__name">{{ row.name }}</span>
+            <el-button
+              size="small"
+              :loading="retryingId === row.conceptId"
+              :disabled="retryingId != null && retryingId !== row.conceptId"
+              @click="retryBoard(row.conceptId)"
+            >
+              重试
+            </el-button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 点击卡片弹出的K线弹窗：按「板块列表+索引」驱动，支持键盘左右切换（在全部板块内循环） -->
@@ -315,5 +376,44 @@ defineExpose({ saveScores })
 .sector-card__score.score-none {
   color: var(--text-placeholder, #c0c4cc);
   font-weight: 400;
+}
+/* 计算中的提示：进入板块分析时避免无提示死转 */
+.sector-loading-tip {
+  padding: 6px 2px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+/* 无法获取数据板块（可手动重试）独立模块 */
+.sector-retry {
+  margin-top: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+.sector-retry__title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.sector-retry__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sector-retry__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-fill, #f5f7fa);
+}
+.sector-retry__name {
+  font-size: 13px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

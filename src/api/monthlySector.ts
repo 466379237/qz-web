@@ -9,6 +9,7 @@ import type {
   SaveMonthlySectorSelectionDto,
   SectorHeatItem,
   SectorMa38IndicatorItem,
+  SectorMa38Indicators,
 } from '@/types'
 
 /** 查询某年月的已选投资板块 */
@@ -86,4 +87,14 @@ export function saveSectorMa38Scores(data: {
   }>
 }) {
   return post<{ written: number; tradeDate: string }>('/monthly-sectors/ma38-scores', data)
+}
+
+/** 单/多板块手动重算（无法获取数据的板块手动重触发），成功后返回这些板块的最新状态供就地更新
+ *  date：复盘日期（YYYY-MM-DD，可空）；单板块合成也可能偏慢，沿用 300s 超时 */
+export function retrySectorMa38Scores(conceptIds: number[], date?: string) {
+  return post<Array<{ conceptId: number; name: string; boardCode: string | null; stockCount: number; indicators: SectorMa38Indicators | null; dataStatus: 'ok' | 'no_data' }>>(
+    '/monthly-sectors/ma38-retry',
+    { conceptIds, date: date || undefined },
+    { timeout: 300000 },
+  )
 }

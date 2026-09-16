@@ -1442,6 +1442,8 @@ export interface SectorMa38IndicatorItem {
   /** 是否被当前持仓股所属（前端据此拆「当前持仓板块」/「其他板块」） */
   owned: boolean
   indicators: SectorMa38Indicators | null
+  /** 数据状态：'ok'=评分成功；'no_data'=取不到K线(或K线不足)无法评分，前端归入「可手动重试」区 */
+  dataStatus?: 'ok' | 'no_data'
 }
 
 /** 板块38指标明细 */
