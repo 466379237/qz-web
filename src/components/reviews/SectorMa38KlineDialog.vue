@@ -23,6 +23,8 @@ const props = defineProps({
   sectors: { type: Array as () => SectorMa38IndicatorItem[], default: () => [] },
   /** 当前选中板块在 sectors 中的索引 */
   index: { type: Number, default: 0 },
+  /** 复盘日期（YYYY-MM-DD）：按该日期取K线，与该复盘口径一致 */
+  reviewDate: { type: String, default: '' },
 })
 
 const emit = defineEmits(['update:modelValue', 'update:index'])
@@ -59,7 +61,7 @@ async function load() {
   }
   loading.value = true
   try {
-    const res = await getSectorMa38Kline(cid)
+    const res = await getSectorMa38Kline(cid, props.reviewDate)
     const data = res.data
     klines.value = data?.klines ?? null
     tradeDate.value = data?.tradeDate ?? null
@@ -73,7 +75,7 @@ async function load() {
 }
 
 watch(
-  () => [props.modelValue, props.sectors, props.index],
+  () => [props.modelValue, props.sectors, props.index, props.reviewDate],
   ([open, sectors]) => {
     if (open && Array.isArray(sectors) && sectors.length) load()
   },

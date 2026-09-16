@@ -1,7 +1,8 @@
 <!--
- * 系统首页（版本 A · 平铺全览型）
- * 信息优先级：① 大盘风向 → ② 待办事件 → ③ 临近止损风险（L1 三栏等宽）
- * L2 两栏：热点风向·今天 / 周分析；L3 两栏：来源占比 / 关注股票+本月板块计划
+ * 系统首页（可配置顺序 · 前3列3栏 + 其余2列瀑布流）
+ * 顶部 KPI 统计条固定置顶；其余卡片按 settings/common「首页配置」中的顺序动态渲染。
+ * 布局：前 3 张卡片 3 列并排一行（home-featured），第 4 张起进入 2 列瀑布流（home-waterfall）。
+ * 顺序来源：sys_configs.house_card_order（getSysConfigByKey），缺省/异常回退默认顺序。
  * 数据来源：GET /api/v1/home/overview（聚合，含 riskStocks）
  *          + GET /api/v1/investment/hotspots/snapshot（热点快照）
  *          + GET /api/v1/investment/market/breadth（大盘广度，风向卡自取）
@@ -23,32 +24,32 @@
       />
 
       <div class="home-toolbar">
-        <span class="home-toolbar__hint">风向 · 待办 · 临近止损 —— 按决策优先级展示</span>
+        <span class="home-toolbar__hint">前 3 张 3 列展示，其余 2 列瀑布流（顺序可在「设置 → 首页配置」调整）</span>
         <el-button size="small" :loading="loading" @click="refresh">刷新</el-button>
       </div>
 
-      <!-- 顶部 KPI 统计条（含今日待办数） -->
+      <!-- 顶部 KPI 统计条（固定置顶） -->
       <KpiOverview :holdings="overview.holdings" :plans="overview.pendingPlans" />
 
-      <!-- L1 三栏等宽：风向 | 待办 | 临近止损（DOM 顺序即优先级） -->
-      <div class="home-l1">
-        <MarketBreadthCard ref="breadthCardRef" />
-        <PendingPlansCard :plans="overview.pendingPlans" />
-        <StopLossRiskCard :risk-stocks="overview.riskStocks" />
+      <!-- 前 3 张卡片：3 列并排一行 -->
+      <div class="home-featured">
+        <component
+          v-for="card in featuredCards"
+          :key="card.id"
+          :is="card.component"
+          v-bind="card.props"
+          :ref="(el: any) => handleCardRef(card.id, el)"
+        />
       </div>
 
-      <!-- L2 两栏：热点风向·今天 | 周分析 -->
-      <div class="home-l2">
-        <HotspotTodayCard :chart="snapshotChart" />
-        <WeekAnalysisCard :chart="snapshotChart" />
-      </div>
-
-      <!-- L3 两栏：来源占比 | 关注股票+本月板块计划（右列上下叠） -->
-      <div class="home-l3">
-        <SourceRatioCard :ratios="overview.sourceRatios" />
-        <div class="home-l3__stack">
-          <WatchStocksCard :stocks="overview.watchStocks" />
-          <MonthSectorPlanCard />
+      <!-- 其余卡片：2 列瀑布流（类似小红书，按 DOM 顺序自上而下填充） -->
+      <div v-if="waterfallCards.length" class="home-waterfall">
+        <div v-for="card in waterfallCards" :key="card.id" class="home-waterfall__item">
+          <component
+            :is="card.component"
+            v-bind="card.props"
+            :ref="(el: any) => handleCardRef(card.id, el)"
+          />
         </div>
       </div>
     </div>
@@ -58,20 +59,20 @@
 <script setup lang="ts">
 defineOptions({ name: 'HomePage' })
 
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { getHomeOverview } from '@/api/home'
 import { getHotspotSnapshot } from '@/api/hotspot'
+import { getSysConfigByKey } from '@/api/sysConfig'
 import type { HomeOverview } from '@/types'
 import type { HotspotsChartBundle } from '@/views/investment/hotspotsChartData'
+import {
+  HOME_CARD_CONFIG_KEY,
+  HOME_CARD_COMPONENT_MAP,
+  HOME_CARD_DEFAULT_ORDER,
+  normalizeHomeOrder,
+} from '@/constants/homeConfig'
 import KpiOverview from './components/KpiOverview.vue'
-import MarketBreadthCard from './components/MarketBreadthCard.vue'
-import PendingPlansCard from './components/PendingPlansCard.vue'
-import StopLossRiskCard from './components/StopLossRiskCard.vue'
-import SourceRatioCard from './components/SourceRatioCard.vue'
-import WatchStocksCard from './components/WatchStocksCard.vue'
-import HotspotTodayCard from './components/HotspotTodayCard.vue'
-import WeekAnalysisCard from './components/WeekAnalysisCard.vue'
-import MonthSectorPlanCard from './components/MonthSectorPlanCard.vue'
+import type MarketBreadthCard from './components/MarketBreadthCard.vue'
 
 /** 加载状态 */
 const loading = ref(true)
@@ -80,7 +81,7 @@ const error = ref('')
 /** 首页聚合数据 */
 const overview = ref<HomeOverview>({
   pendingPlans: [],
-  holdings: { count: 0, totalMarketValue: 0, totalPnl: 0, totalPnlRatio: 0, list: [] },
+  holdings: { count: 0, totalMarketValue: 0, totalPnl: 0, totalPnlRatio: 0, list: [], directions: [] },
   sourceRatios: { selfSelectRatio: 0, channelRatio: 0, sourceStats: [] },
   watchStocks: [],
   riskStocks: [],
@@ -89,15 +90,64 @@ const overview = ref<HomeOverview>({
 const snapshotChart = ref<HotspotsChartBundle | null>(null)
 /** 风向卡实例（刷新按钮联动其内部 load） */
 const breadthCardRef = ref<InstanceType<typeof MarketBreadthCard> | null>(null)
+/** 首页卡片展示顺序（id 数组，来自首页配置） */
+const orderedIds = ref<string[]>(HOME_CARD_DEFAULT_ORDER)
 
-/** 并行拉取首页聚合 + 热点快照（风向卡内部自取 breadth 接口） */
+/** 每张卡片需要透传的 props（按卡片 id 构建；自身拉取或无 props 的传空对象） */
+function propsFor(id: string): Record<string, unknown> {
+  switch (id) {
+    case 'pendingPlans':
+      return { plans: overview.value.pendingPlans }
+    case 'stopLossRisk':
+      return { riskStocks: overview.value.riskStocks }
+    case 'hotspotToday':
+      return { chart: snapshotChart.value }
+    case 'weekAnalysis':
+      return { chart: snapshotChart.value }
+    case 'sourceRatio':
+      return { ratios: overview.value.sourceRatios }
+    case 'watchStocks':
+      return { stocks: overview.value.watchStocks }
+    case 'directionUp':
+      return { direction: '看涨', stocks: overview.value.holdings.directions }
+    case 'directionDown':
+      return { direction: '看跌', stocks: overview.value.holdings.directions }
+    case 'sectorBull':
+      return { direction: '看涨' }
+    case 'sectorBear':
+      return { direction: '看跌' }
+    default:
+      // marketBreadth / monthSectorPlan 等自取数据的卡片无需外部 props
+      return {}
+  }
+}
+
+/** 按配置顺序解析待渲染卡片（附带对应 props） */
+const orderedCards = computed(() =>
+  orderedIds.value
+    .map((id) => ({ id, component: HOME_CARD_COMPONENT_MAP[id], props: propsFor(id) }))
+    .filter((c) => c.component),
+)
+
+/** 前 3 张：3 列并排一行 */
+const featuredCards = computed(() => orderedCards.value.slice(0, 3))
+/** 其余：2 列瀑布流 */
+const waterfallCards = computed(() => orderedCards.value.slice(3))
+
+/** 采用回调 ref 捕获风向卡实例（其余卡片实例忽略） */
+function handleCardRef(id: string, el: any) {
+  if (id === 'marketBreadth') breadthCardRef.value = el
+}
+
+/** 并行拉取首页聚合 + 热点快照 + 首页卡片顺序配置（风向卡内部自取 breadth 接口） */
 async function loadData() {
   loading.value = true
   error.value = ''
   try {
-    const [overviewRes, snapshotRes] = await Promise.all([
+    const [overviewRes, snapshotRes, orderRes] = await Promise.all([
       getHomeOverview(),
       getHotspotSnapshot(),
+      getSysConfigByKey(HOME_CARD_CONFIG_KEY),
     ])
     if (overviewRes.code === 0 && overviewRes.data) {
       overview.value = overviewRes.data
@@ -107,6 +157,15 @@ async function loadData() {
     }
     if (snapshotRes.code === 0 && snapshotRes.data?.chart) {
       snapshotChart.value = snapshotRes.data.chart
+    }
+    // 已配置首页卡片顺序时使用；缺失/异常回退默认顺序
+    if (orderRes.code === 0 && orderRes.data?.configValue) {
+      try {
+        const parsed = JSON.parse(orderRes.data.configValue)
+        if (Array.isArray(parsed)) orderedIds.value = normalizeHomeOrder(parsed)
+      } catch {
+        // 配置值非合法 JSON 时忽略，沿用默认顺序
+      }
     }
   } catch (e: any) {
     error.value = e?.message || '首页数据加载失败'
@@ -145,38 +204,33 @@ onMounted(loadData)
   color: var(--text-secondary);
 }
 
-/* L1 三栏等宽（风向/待办/风险）；L2/L3 两栏 */
-.home-l1,
-.home-l2,
-.home-l3 {
+/* 前 3 张：3 列等宽并排一行 */
+.home-featured {
   display: grid;
   gap: 8px;
   align-items: start;
   margin-bottom: 8px;
-}
-
-.home-l1 {
   grid-template-columns: 1fr 1fr 1fr;
 }
 
-.home-l2,
-.home-l3 {
-  grid-template-columns: 1fr 1fr;
+/* 其余：2 列瀑布流（CSS 多列，卡片高度自适应，自上而下填充） */
+.home-waterfall {
+  column-count: 2;
+  column-gap: 8px;
 }
 
-.home-l3__stack {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
+.home-waterfall__item {
+  break-inside: avoid;
+  margin-bottom: 8px;
 }
 
-/* 小屏降为单列（DOM 顺序即优先级顺序） */
+/* 小屏折叠为单列 */
 @media (max-width: 1200px) {
-  .home-l1,
-  .home-l2,
-  .home-l3 {
+  .home-featured {
     grid-template-columns: 1fr;
+  }
+  .home-waterfall {
+    column-count: 1;
   }
 }
 </style>

@@ -23,8 +23,63 @@
       </el-menu>
     </aside>
 
-    <!-- 右侧配置列表 -->
-    <div class="common-setting__main">
+    <!-- 右侧首页配置：专属卡片顺序排序面板 -->
+    <div v-if="activeGroup === 'home'" class="common-setting__main common-setting__main--home">
+      <el-alert
+        type="info"
+        show-icon
+        :closable="false"
+        class="home-config-hint"
+        title="直接用鼠标拖拽行调整顺序，拖入哪行该行即高亮；前 3 张卡片 3 列并排，其余 2 列瀑布流。调整后点击「保存顺序」生效。"
+      />
+      <BaseCard title="卡片顺序" class="home-config-panel">
+        <ul ref="homeSortableListRef" class="home-config-panel__list">
+          <li
+            v-for="(id, index) in homeOrder"
+            :key="id"
+            :data-id="id"
+            class="home-config-panel__item"
+            :class="{ 'home-config-panel__item--featured': index < 3 }"
+          >
+            <el-icon class="home-config-panel__drag" title="拖拽调整顺序"><Rank /></el-icon>
+            <span class="home-config-panel__index">{{ index + 1 }}</span>
+            <span class="home-config-panel__name">{{ homeCardName(id) }}</span>
+            <span v-if="index < 3" class="home-config-panel__badge">3 列</span>
+            <span class="home-config-panel__actions">
+              <el-button
+                size="small"
+                text
+                :disabled="index === 0"
+                :loading="saving"
+                @click="handleHomeMoveUp(index)"
+              >上移</el-button>
+              <el-button
+                size="small"
+                text
+                :disabled="index === homeOrder.length - 1"
+                :loading="saving"
+                @click="handleHomeMoveDown(index)"
+              >下移</el-button>
+            </span>
+          </li>
+        </ul>
+        <template #footer>
+          <span class="home-config-panel__legend">前 3 项标记「3 列」，第 4 项起进入 2 列瀑布流。</span>
+          <span class="home-config-panel__ops">
+            <el-button size="small" @click="resetHomeOrder">恢复默认</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              :loading="saving"
+              @click="saveHomeOrder"
+            >保存顺序</el-button>
+          </span>
+        </template>
+      </BaseCard>
+    </div>
+
+    <!-- 右侧配置列表（首页配置除外，其余通用配置走此列表） -->
+    <div v-else class="common-setting__main">
       <SearchBar
         :model="filters"
         :fields="searchFields"
@@ -109,14 +164,25 @@
 <script setup lang="ts">
 defineOptions({ name: 'SettingsCommon' })
 
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getSysConfigs, createSysConfig, updateSysConfig, toggleSysConfig, deleteSysConfig } from '@/api/sysConfig'
+import { Rank } from '@element-plus/icons-vue'
+import Sortable from 'sortablejs'
+import { getSysConfigs, getSysConfigByKey, createSysConfig, updateSysConfig, toggleSysConfig, deleteSysConfig } from '@/api/sysConfig'
 import { getAiModes } from '@/api/aiMode'
 import { getAiModels } from '@/api/aiModel'
 import { SearchBar, BaseCard, BaseTable, EditDialog } from '@/components/base'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
 import type { AiModeRecord, AiModelRecord } from '@/types'
+import {
+  HOME_CARD_CONFIG_KEY,
+  HOME_CARD_CONFIG_GROUP,
+  HOME_CARD_DEFAULT_ORDER,
+  HOME_CARD_NAME_MAP,
+  normalizeHomeOrder,
+  moveUp,
+  moveDown,
+} from '@/constants/homeConfig'
 
 /** 复盘管理选用的 AI 模式配置键（值为 ai_modes.id） */
 const REVIEW_AI_MODE_CONFIG_KEY = 'review_ai_mode_id'
@@ -166,10 +232,11 @@ const GROUP_MAP: Record<string, string> = {
   ai: 'AI 设置',
   holding: '持仓成本',
   hotspot: '热点风向',
+  home: '首页配置',
 }
 
 /** 已知分组展示顺序 */
-const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot']
+const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot', 'home']
 
 function groupLabel(key: string) {
   return GROUP_MAP[key] || key
@@ -397,6 +464,128 @@ function handleGroupSelect(key: string) {
   activeGroup.value = key
   page.value = 1
 }
+
+/* -------------------------- 首页配置 · 卡片顺序 -------------------------- */
+/** 首页卡片顺序（本地待存状态），缺省为默认顺序 */
+const homeOrder = ref<string[]>([])
+/** 已持久化的首页配置记录 id（存在则走 update，否则走 create） */
+const homeConfigId = ref<number | null>(null)
+/** 拖拽排序列表元素引用 */
+const homeSortableListRef = ref<HTMLElement | null>(null)
+/** Sortable 实例（进入首页配置分组时创建，离开/卸载时销毁） */
+let homeSortable: Sortable | null = null
+
+/** 根据 id 返回卡片名称（未知 id 兜底显示原 id） */
+function homeCardName(id: string) {
+  return HOME_CARD_NAME_MAP[id] || id
+}
+
+/** 读取首页卡片顺序配置：成功则采用，失败/缺失回退默认顺序 */
+async function loadHomeOrder() {
+  homeOrder.value = HomeCardDefaultOrder()
+  homeConfigId.value = null
+  try {
+    const res = await getSysConfigByKey(HOME_CARD_CONFIG_KEY)
+    if (res.code === 0 && res.data) {
+      homeConfigId.value = res.data.id ?? null
+      if (typeof res.data.configValue === 'string') {
+        const parsed = JSON.parse(res.data.configValue)
+        if (Array.isArray(parsed)) homeOrder.value = normalizeHomeOrder(parsed)
+      }
+    }
+  } catch {
+    // 读取失败回退默认顺序，允许直接编辑保存
+  }
+}
+
+/** 初始化首页卡片列表拖拽排序（进入首页配置分组时调用） */
+function initHomeSortable() {
+  const el = homeSortableListRef.value
+  if (!el || homeSortable) return
+  homeSortable = Sortable.create(el, {
+    animation: 200,
+    filter: '.el-button', // 行内按钮点击不触发拖拽
+    draggable: '.home-config-panel__item',
+    ghostClass: 'home-config-panel__ghost', // 拖入的目标位置高亮
+    dragClass: 'home-config-panel__dragmove', // 被拖行半透明
+    onEnd: () => {
+      // 从 DOM 读取拖拽后的真实顺序并回写
+      const ids = Array.from(el.querySelectorAll(':scope > .home-config-panel__item[data-id]'))
+        .map((n) => (n as HTMLElement).getAttribute('data-id') as string)
+        .filter(Boolean)
+      if (ids.length) homeOrder.value = normalizeHomeOrder(ids)
+    },
+  })
+}
+
+/** 销毁拖拽实例（离开首页配置分组或组件卸载时调用） */
+function destroyHomeSortable() {
+  homeSortable?.destroy()
+  homeSortable = null
+}
+
+/** 当前生效的默认顺序实例（避免外部修改污染常量） */
+function HomeCardDefaultOrder() {
+  return [...HOME_CARD_DEFAULT_ORDER]
+}
+
+/** 上移一位（边界自动忽略） */
+function handleHomeMoveUp(index: number) {
+  homeOrder.value = moveUp(homeOrder.value, index)
+}
+
+/** 下移一位（边界自动忽略） */
+function handleHomeMoveDown(index: number) {
+  homeOrder.value = moveDown(homeOrder.value, index)
+}
+
+/** 恢复默认顺序 */
+function resetHomeOrder() {
+  homeOrder.value = HomeCardDefaultOrder()
+  ElMessage.success('已恢复默认顺序，点击「保存顺序」后生效')
+}
+
+/** 保存首页卡片顺序到 sys_configs */
+async function saveHomeOrder() {
+  const configValue = JSON.stringify(normalizeHomeOrder(homeOrder.value))
+  saving.value = true
+  try {
+    if (homeConfigId.value != null) {
+      await updateSysConfig(homeConfigId.value, { configValue })
+    } else {
+      await createSysConfig({
+        configKey: HOME_CARD_CONFIG_KEY,
+        configName: '首页卡片顺序',
+        configValue,
+        configGroup: HOME_CARD_CONFIG_GROUP,
+        description: '首页卡片显示顺序（前3张3列，其余2列瀑布流）',
+      })
+    }
+    ElMessage.success('保存成功，首页已按新顺序展示')
+    // 回读配置以刷新 homeConfigId（若刚创建），避免下次保存重复建记录；同时刷新通用配置计数
+    await loadConfigs()
+    await loadHomeOrder()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+watch(activeGroup, async (key) => {
+  if (key === 'home') {
+    await loadHomeOrder()
+    // 等列表渲染完成后再初始化拖拽
+    await nextTick()
+    initHomeSortable()
+  } else {
+    // 离开首页配置分组时销毁拖拽实例
+    destroyHomeSortable()
+  }
+})
+
+/** 组件卸载时清理拖拽实例 */
+onUnmounted(destroyHomeSortable)
 
 function handleSearch() {
   filters.value.keyword = filters.value.searchQuery
@@ -672,5 +861,101 @@ onMounted(async () => {
 .common-setting__main {
   flex: 1;
   min-width: 0;
+}
+
+/* 首页配置 · 专属排序面板 */
+.home-config-hint {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.home-config-panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.home-config-panel__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.home-config-panel__item:last-child {
+  border-bottom: none;
+}
+
+.home-config-panel__item--featured {
+  background: rgba(64, 158, 255, 0.04);
+}
+
+.home-config-panel__index {
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.home-config-panel__name {
+  flex: 1;
+  font-size: 13px;
+}
+
+.home-config-panel__badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--el-color-primary);
+  background: rgba(64, 158, 255, 0.1);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.home-config-panel__actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 4px;
+}
+
+.home-config-panel__legend {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.home-config-panel__ops {
+  display: flex;
+  gap: 8px;
+}
+
+/* 拖拽交互：整行可直接拖动，图标提示可拖 */
+.home-config-panel__list {
+  cursor: grab;
+}
+
+.home-config-panel__list:active {
+  cursor: grabbing;
+}
+
+.home-config-panel__drag {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  cursor: grab;
+  font-size: 14px;
+}
+
+/* 拖拽经过的目标位置高亮变色 */
+.home-config-panel__ghost {
+  background: var(--info-light) !important;
+  opacity: 0.8;
+  border: 1px dashed var(--info);
+  border-radius: 6px;
+}
+
+/* 被拖行半透明，突出当前拖拽项 */
+.home-config-panel__dragmove {
+  opacity: 0.5;
 }
 </style>

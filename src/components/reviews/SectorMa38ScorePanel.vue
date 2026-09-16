@@ -9,7 +9,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'SectorMa38ScorePanel' })
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { getSectorMa38Indicators, saveSectorMa38Scores } from '@/api/monthlySector'
 import type { SectorMa38IndicatorItem } from '@/types'
 import SectorMa38KlineDialog from './SectorMa38KlineDialog.vue'
@@ -17,6 +17,8 @@ import SectorMa38KlineDialog from './SectorMa38KlineDialog.vue'
 const props = defineProps({
   /** 当前复盘的全部股票（用于取 quantity>0 的当前持仓代码，供给后端用以补充持仓板块） */
   holdings: { type: Array as () => Array<{ stockCode?: string; quantity?: number }>, default: () => [] },
+  /** 复盘日期（YYYY-MM-DD）：板块评分与K线均按该日期取数，无数据时后端自动重算到该日 */
+  reviewDate: { type: String, default: '' },
 })
 
 const loading = ref(false)
@@ -78,7 +80,8 @@ function scoreCls(v: number | null | undefined): string {
 
 async function load() {
   const codes = holdingCodes()
-  const cacheKey = codes.join(',')
+  // 缓存键带复盘日期：切换复盘（不同日期）时不得复用上一份结果
+  const cacheKey = `${props.reviewDate}|${codes.join(',')}`
   if (cached?.key === cacheKey) {
     list.value = cached.data
     loading.value = false
@@ -86,7 +89,7 @@ async function load() {
   }
   loading.value = true
   try {
-    const res = await getSectorMa38Indicators(codes)
+    const res = await getSectorMa38Indicators(codes, false, props.reviewDate)
     const data = res.data || []
     // 仅在拿到有效数据时缓存，避免缓存空结果导致后续无法重试
     if (data.length) cached = { key: cacheKey, data }
@@ -102,10 +105,11 @@ async function load() {
  * 耗时较长，成功后覆写请求级缓存；失败保留旧数据不中断。 */
 async function manualQuery() {
   const codes = holdingCodes()
-  const cacheKey = codes.join(',')
+  // 与 load() 保持同一缓存键口径（含复盘日期）
+  const cacheKey = `${props.reviewDate}|${codes.join(',')}`
   loading.value = true
   try {
-    const res = await getSectorMa38Indicators(codes, true)
+    const res = await getSectorMa38Indicators(codes, true, props.reviewDate)
     const data = res.data || []
     if (data.length) cached = { key: cacheKey, data }
     list.value = data
@@ -116,7 +120,18 @@ async function manualQuery() {
   }
 }
 
-onMounted(load)
+/**
+ * 页面打开即预加载：holdings/reviewDate 就绪后立即拉取板块38评分（不等进入环节2才发起分析），
+ * 用户在环节1（渠道商确认）期间分析已在后台完成，进入环节2直接展示；
+ * 请求级缓存按 reviewDate|codes 去重，数据重复触发不会重复请求
+ */
+watch(
+  () => [props.holdings?.length, props.reviewDate],
+  () => {
+    if (props.reviewDate && (props.holdings?.length ?? 0) > 0) load()
+  },
+  { immediate: true },
+)
 
 /** 组装落库 payload（与后端 saveScores 字段口径一致；仅取有评分的板块） */
 function buildSavePayload() {
@@ -135,7 +150,8 @@ function buildSavePayload() {
     ma8?: number | null
     diffPct?: number | null
   }> = []
-  let tradeDate: string | null = null
+  // 落库日期与读取口径一致：优先复盘日期，保证「下一步」回存不另建一批无K线的日期行
+  let tradeDate: string | null = props.reviewDate || null
   for (const it of list.value || []) {
     const s = it.indicators?.scores
     if (!s) continue
@@ -211,6 +227,7 @@ defineExpose({ saveScores })
       v-model="klineDialogVisible"
       :sectors="activeList"
       v-model:index="klineCurrentIndex"
+      :review-date="reviewDate"
     />
   </div>
 </template>

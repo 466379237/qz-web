@@ -31,12 +31,15 @@ export function getMonthlySectorHeat() {
 /** 全部概念板块38指标（个人复盘先板块后个股的板块评分总览）
  *  stockCodes：当前持仓股代码列表，后端据此 backfill 补充持仓板块
  *  force：为 true 时强制重算（绕过后端读库优先，从数据源重新拉取计算），供「手动查询」按钮使用
- *  默认后端读库优先（已落库全量则直接返回）；否则全量并发计算板块评分并落库，
- *  首次耗时可超全局 15s，故单独设 300s 超时避免 ERR_ABORTED */
-export function getSectorMa38Indicators(stockCodes?: string[], force?: boolean) {
+ *  date：复盘日期（YYYY-MM-DD），后端按该日期精确读库/计算/落库（K线截断到该日）；
+ *  该日无数据时后端自动强制重算并落库，首次耗时可超全局 15s，故单独设 300s 超时避免 ERR_ABORTED
+ *  readOnly：为 true 时后端仅读已落库最近一次评分（首页板块评分卡片用），不触发任何计算/外部请求，无数据返回 [] */
+export function getSectorMa38Indicators(stockCodes?: string[], force?: boolean, date?: string, readOnly?: boolean) {
   return get<SectorMa38IndicatorItem[]>('/monthly-sectors/ma38-indicators', {
     stockCodes: stockCodes?.length ? stockCodes.join(',') : undefined,
     force: force ? '1' : undefined,
+    date: date || undefined,
+    readOnly: readOnly ? '1' : undefined,
   }, { timeout: 300000 })
 }
 
@@ -51,15 +54,16 @@ export interface SectorMa38KlineBar {
   amount: number
 }
 
-/** 读取某板块已落库的K线序列（点击板块名弹窗渲染K线+MA3/MA8） */
-export function getSectorMa38Kline(conceptId: number) {
+/** 读取某板块已落库的K线序列（点击板块名弹窗渲染K线+MA3/MA8）
+ *  date：复盘日期（YYYY-MM-DD），后端取 ≤ 该日期且含K线的最新一条记录 */
+export function getSectorMa38Kline(conceptId: number, date?: string) {
   return get<{
     conceptId: number
     conceptName: string
     boardCode: string | null
     tradeDate: string | null
     klines: SectorMa38KlineBar[] | null
-  } | null>('/monthly-sectors/ma38-kline', { conceptId })
+  } | null>('/monthly-sectors/ma38-kline', { conceptId, date: date || undefined })
 }
 
 /** 保存全部概念板块38评分（个人复盘完成后落库，幂等） */

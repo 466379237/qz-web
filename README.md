@@ -1,4 +1,4 @@
-# QZ 股票短信智能分析系统 — 管理系统前端
+# QZ 个人复盘系统 — 管理系统前端
 
 > Vue 3 + TypeScript + Vite + Element Plus + Pinia
 

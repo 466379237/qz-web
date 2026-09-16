@@ -1,5 +1,5 @@
 <!--
- * 股票短信管理系统 - 登录页面
+ * 个人复盘 - 登录页面
  * 简约风格设计 - 深色主题
  * 默认账号：admin / admin123
 -->
@@ -26,7 +26,7 @@
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke="url(#logoGradient)" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <h1 class="title">股票短信管理系统</h1>
+        <h1 class="title">个人复盘</h1>
         <p class="subtitle">智能分析 · 自动记录</p>
       </div>
 
@@ -86,7 +86,7 @@
 
     <!-- 版权信息 -->
     <div class="copyright">
-      © 2024 股票短信管理系统 · 专业智能投资分析平台
+      © 2024 个人复盘 · 专业智能投资分析平台
     </div>
   </div>
 </template>

@@ -66,6 +66,21 @@ export function stripStructuredLines(note = '') {
 }
 
 /**
+ * 判断笔记是否只有模板骨架（标题行 + 自动注入的今日涨跌 + 结构化行），即没有任何用户正文：
+ * 剥离结构化行后，去掉【今天复盘】紧随注入的「今日：xxx」行、两个标题行与所有空白，剩余为空即判定。
+ * 解决 buildBaseTemplate 依赖今日涨跌加载状态的窗口期漏洞：
+ * 无论 officialQuote（todayChangeText）是否就绪，判定结果一致，避免「模板+今日涨跌」被误判为有内容而放行保存
+ */
+export function isTemplateOnlyNote(note = '') {
+  const body = stripStructuredLines(String(note || ''))
+    .replace(/【今天复盘】今日：[^\n]*\n?/, '【今天复盘】')  // 仅剥紧随标题的注入行，正文中的「今日：」不受影响
+    .replace(/【今天复盘】/, '')
+    .replace(/【明天计划】/, '')
+    .replace(/\s+/g, '')
+  return body === ''
+}
+
+/**
  * 构建含今日涨跌注入的基础模板（用于空笔记填充 + 空提交校验）
  * @param {string} todayChangeText 今日涨跌文案（来自权威日K，空则不注入）
  */

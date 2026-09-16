@@ -1,5 +1,5 @@
 /* ============================================
- * 股票短信管理系统 - 前端类型定义
+ * 个人复盘 - 前端类型定义
  * 对齐后端 docs/qz-backend/API文档.md v1.1
  * ============================================ */
 
@@ -1721,6 +1721,18 @@ export interface HomeHoldings {
   totalPnl: number
   totalPnlRatio: number
   list: HomeHoldingItem[]
+  /** 持仓股各战法方向聚合（每股多空战法名列表，来源 stock_strategy_direction 落库明细） */
+  directions: HomeDirectionStock[]
+}
+
+/** 首页-持有股战法方向（看涨/看跌两模块数据源） */
+export interface HomeDirectionStock {
+  stockCode: string
+  stockName: string
+  /** 命中「看涨」的战法名列表 */
+  bullishStrategies: string[]
+  /** 命中「看跌」的战法名列表 */
+  bearishStrategies: string[]
 }
 
 /** 首页-关注股票（WATCHING） */

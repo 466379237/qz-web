@@ -1,36 +1,28 @@
 <script setup lang="ts">
 /**
  * 关注股票购入检查面板
- * 个人复盘末尾：先 AI 建议，再人工确认是否有购入必要
+ * 个人复盘末尾：AI 建议展示，AI 分析完成后自动确认放行（无需人工确认）
  */
 import { computed } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
-import type { WatchlistPurchaseCheck, WatchlistPurchaseSuggest } from '@/types'
+import type { WatchlistPurchaseCheck } from '@/types'
 
 const props = defineProps<{
   check: WatchlistPurchaseCheck | null
   loading?: boolean
   aiLoading?: boolean
-  saving?: boolean
 }>()
 
 const emit = defineEmits<{
   'run-ai': []
-  'update:item': [payload: { watchlistId: number; manualDecision: string; manualNote: string }]
-  confirm: []
   /** 添加计划：以选中股票打开计划表单弹窗 */
   'add-plan': [payload: { stockCode: string; stockName: string }]
 }>()
-
-const DECISION_OPTIONS: WatchlistPurchaseSuggest[] = ['建议购入', '观望', '不购入']
 
 const items = computed(() => props.check?.items || [])
 const status = computed(() => props.check?.status || 'PENDING')
 const isEmpty = computed(() => !props.loading && items.value.length === 0)
 const aiDone = computed(() => status.value === 'AI_DONE' || status.value === 'CONFIRMED')
-const allDecided = computed(() =>
-  items.value.length > 0 && items.value.every((it) => Boolean(String(it.manualDecision || '').trim())),
-)
 const confirmed = computed(() => status.value === 'CONFIRMED')
 
 /** 今日清零提醒列表（后端动态生成，仅当天显示；数组为空或 undefined 时不渲染横幅） */
@@ -85,14 +77,6 @@ function suggestTagType(suggest: string | null | undefined) {
   if (suggest === '观望') return 'warning'
   return 'info'
 }
-
-function onDecisionChange(item: { watchlistId: number; manualDecision?: string | null; manualNote?: string | null }) {
-  emit('update:item', {
-    watchlistId: item.watchlistId,
-    manualDecision: String(item.manualDecision || ''),
-    manualNote: String(item.manualNote || ''),
-  })
-}
 </script>
 
 <template>
@@ -102,10 +86,10 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
         <span class="wpc-title">关注股票购入检查</span>
         <el-tag v-if="confirmed" type="success" size="small">已确认</el-tag>
         <el-tag v-else-if="status === 'AI_RUNNING'" type="warning" size="small">AI 分析中</el-tag>
-        <el-tag v-else-if="aiDone" type="primary" size="small">待人工确认</el-tag>
+        <el-tag v-else-if="aiDone" type="primary" size="small">AI 分析完成</el-tag>
         <el-tag v-else type="info" size="small">待 AI 分析</el-tag>
       </div>
-      <p class="wpc-desc">对关注列表中尚未持仓的股票，评估当前是否有购入必要（AI 建议 + 人工确认）</p>
+      <p class="wpc-desc">对关注列表中尚未持仓的股票，评估当前是否有购入必要（AI 建议自动确认）</p>
     </div>
 
     <!-- 今日清零提醒横幅：仅当天显示，后端从 cleared_holdings_history 动态生成；次日自动消失 -->
@@ -150,15 +134,6 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
           @click="emit('run-ai')"
         >
           {{ aiDone ? '重新跑 AI' : '开始 AI 分析' }}
-        </el-button>
-        <el-button
-          type="success"
-          plain
-          :loading="saving"
-          :disabled="!aiDone || !allDecided || confirmed"
-          @click="emit('confirm')"
-        >
-          {{ confirmed ? '已确认' : '确认购入检查' }}
         </el-button>
       </div>
 
@@ -205,34 +180,6 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
             >{{ item.aiSuggest }}</el-tag>
             <span v-else class="wpc-muted">{{ aiLoading || status === 'AI_RUNNING' ? '分析中…' : '尚未分析' }}</span>
             <p v-if="item.aiReason" class="wpc-reason">{{ item.aiReason }}</p>
-          </div>
-
-          <div class="wpc-manual">
-            <span class="wpc-label">人工确认</span>
-            <el-radio-group
-              v-model="item.manualDecision"
-              :disabled="!aiDone"
-              @change="onDecisionChange(item)"
-            >
-              <el-radio-button
-                v-for="opt in DECISION_OPTIONS"
-                :key="opt"
-                :label="opt"
-              />
-            </el-radio-group>
-          </div>
-
-          <div class="wpc-note">
-            <el-input
-              v-model="item.manualNote"
-              type="textarea"
-              :rows="2"
-              maxlength="200"
-              show-word-limit
-              placeholder="备注（可选）"
-              :disabled="!aiDone"
-              @change="onDecisionChange(item)"
-            />
           </div>
         </div>
       </div>
@@ -317,9 +264,7 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
 .wpc-add-plan {
   margin-left: 4px;
 }
-.wpc-ai,
-.wpc-manual,
-.wpc-note {
+.wpc-ai {
   margin-top: 8px;
 }
 .wpc-label {
@@ -338,12 +283,6 @@ function onDecisionChange(item: { watchlistId: number; manualDecision?: string |
 .wpc-muted {
   font-size: 13px;
   color: var(--el-text-color-placeholder);
-}
-.wpc-manual {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
 }
 /* 今日清零提醒横幅样式 */
 .wpc-reminders {

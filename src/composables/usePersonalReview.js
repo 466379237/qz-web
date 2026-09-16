@@ -35,6 +35,7 @@ import {
   parseStockPlan,
   stripStockPlanLine,
   stripStructuredLines,
+  isTemplateOnlyNote,
   buildBaseTemplate as buildBaseTemplateFn,
 } from './personalReview/noteParser'
 import { useReviewQuote } from './personalReview/useReviewQuote'
@@ -421,9 +422,9 @@ export function usePersonalReview() {
 
   /* ========== 检查项域 + 渠道商确认域（拆分计划步骤 4）========== */
   const {
-    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
+    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
     purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
-    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
+    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi,
     channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
     channelHoldingCheckLoaded,
     loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
@@ -470,8 +471,12 @@ export function usePersonalReview() {
     router.replace({ query: { uuid: route.query.uuid, step: 'sector-ma38' } })
   }
 
-  /** 结束板块评分步骤，进入个股复盘（去 step） */
+  /** 结束板块评分步骤，进入个股复盘（去 step）：
+   *  显式推进渲染环节：清 pinned（解除进度条回跳钉住导致的卡死）+ 按真实环节落位，
+   *  AI 总览未完成时落到 -1 锁定态（展示「AI 总览尚未完成」），完成后由 watch 自动推进到个股分析 */
   function confirmSectorMa38Step() {
+    pinned.value = false
+    activePhase.value = realPhase.value
     router.replace({ query: { uuid: route.query.uuid } })
   }
 
@@ -491,6 +496,19 @@ export function usePersonalReview() {
      - pinned         用户手动停留在较早环节时为 true，暂停自动前进，避免打断回跳查看
      - setPhase       进度条点击：禁止跳越未达环节，同步路由 step 与 channelConfirmMode */
 
+  /** 环节4（关注股票检查）人工确认标记：全部个股复盘完成后须用户点击「确认」才放行到环节5（渠道商股票检查）。
+   *  与 useReviewChecks 的数据就绪态 purchaseCheckConfirmed（AI 自动确认）解耦，避免环节4被自动跳过 */
+  const watchlistCheckConfirmed = ref(false)
+
+  /** 环节4「确认」：检查就绪（无候选或 AI 完成）后置标记放行到环节5；未就绪弹提示拦截 */
+  function confirmWatchlistCheckStep() {
+    if (!purchaseCheckReady.value) {
+      ElMessage.warning('请先完成关注股票购入检查（AI 分析）后再确认')
+      return
+    }
+    watchlistCheckConfirmed.value = true
+  }
+
   /** 数据实际所处的最新环节（受 channelConfirmMode/sectorMa38Step 驱动，回跳时会回落）
    * 环节0(渠道商确认)/环节1(板块38评分)为独立中间环节，不依赖个人复盘 AI 完成，故其判断先于 canPersonalReview 门禁；
    * 仅环节2(个股复盘)/环节3(关注股)/环节4(渠道商持仓检查)需要等个人复盘 AI 完成后才可达 */
@@ -498,7 +516,7 @@ export function usePersonalReview() {
     if (channelConfirmMode.value) return 0
     if (sectorMa38Step.value) return 1
     if (!canPersonalReview.value) return -1
-    if (allDraft.value) return purchaseCheckConfirmed.value ? 4 : 3
+    if (allDraft.value) return watchlistCheckConfirmed.value ? 4 : 3
     return 2
   })
 
@@ -892,6 +910,8 @@ export function usePersonalReview() {
     activePhase.value = -1
     maxReachedPhase.value = realPhase.value
     pinned.value = false
+    // 重置环节4人工确认标记：切换复盘记录后需重新确认
+    watchlistCheckConfirmed.value = false
     // 重置多模式提醒去重记录：切换复盘记录后允许重新提醒
     remindedKeys.clear()
   }
@@ -1073,7 +1093,7 @@ export function usePersonalReview() {
    * - 复盘笔记：手动校验非空，且不能只是模板原文（避免用户未补充内容直接提交）
    * @returns {Promise<boolean>} 校验是否通过
    */
-  async function validateBeforeSave() {
+  async function validateBeforeSave(actionText = '保存') {
     // 1. 校验策略配置 BaseForm（股票来源）
     if (strategyFormRef?.value) {
       try {
@@ -1107,13 +1127,15 @@ export function usePersonalReview() {
     // 4. 手动校验复盘笔记非空
     const note = currentNote.value?.trim() || ''
     if (!note) {
-      ElMessage.error('请填写复盘笔记')
+      await showNoteRequired('复盘笔记为空', actionText)
       return false
     }
 
-    // 5. 额外校验：复盘笔记不能只是模板原文（含今日涨跌注入后），避免用户未补充内容直接提交
-    if (note === buildBaseTemplate().trim()) {
-      ElMessage.error('请在复盘笔记模板基础上补充内容')
+    // 5. 额外校验：复盘笔记不能只是模板骨架（标题 + 今日涨跌注入 + 结构化行），避免用户未补充内容直接提交
+    //    用 isTemplateOnlyNote 替代 buildBaseTemplate 全等比较：原实现依赖 todayChangeText 加载状态，
+    //    officialQuote 未就绪时「模板+今日涨跌」≠「无今日行的模板」，无正文笔记会被放行保存（窗口期漏洞）
+    if (isTemplateOnlyNote(note)) {
+      await showNoteRequired('复盘笔记仍为模板原文，未补充任何内容', actionText)
       return false
     }
 
@@ -1124,6 +1146,28 @@ export function usePersonalReview() {
     if (currentIndex.value > 0) {
       currentIndex.value--
     }
+  }
+
+  /** 跳回环节3并定位到当前股票的复盘笔记：切环节 → 展开笔记折叠卡 → 滚动到锚点 */
+  async function jumpToCurrentStockNote() {
+    if (activePhase.value !== 2) setPhase(2)
+    sectionCollapseMap.reviewNotes = true
+    await nextTick()
+    // 与 FloatingToc scrollDelay=300 一致，等待环节3 DOM（v-if 重建）渲染完成后再滚动
+    setTimeout(() => {
+      document.querySelector('[data-toc-key="reviewNotes"]')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 300)
+  }
+
+  /** 笔记未补充强提示：指明股票 + 确认后跳回环节3笔记处（环节4/5 无笔记输入框，必须引导跳转） */
+  const showNoteRequired = (reasonText, actionText) => {
+    const holding = currentHolding.value
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」${reasonText}，无法${actionText}。\n请在【今天复盘】/【明天计划】下补充实际复盘内容后再提交。`,
+      '复盘笔记未补充',
+      { type: 'error', confirmButtonText: '去补充笔记', distinguishCancelAndClose: true }
+    ).then(() => jumpToCurrentStockNote()).catch(() => {})
   }
 
   // 止损条件必填强提示：每只股票必须有撤离条件（以止损价 > 0 判定，止盈止损开关已废弃）
@@ -1206,7 +1250,7 @@ export function usePersonalReview() {
     }
 
     // 保存前必填校验：股票来源、DK状态、复盘笔记
-    const isValid = await validateBeforeSave()
+    const isValid = await validateBeforeSave('进入下一只')
     if (!isValid) return
 
     // 校验通过后笔记一定非空，直接保存
@@ -1344,11 +1388,52 @@ export function usePersonalReview() {
 
   /* 添加计划弹窗（handleAddPlan/handlePlanConfirm）已抽离至 personalReview/useReviewPlans.js */
 
+  /**
+   * 兜底保存「已填写但尚未落库」的持股笔记（个人复盘完成前的最后防线）：
+   * 覆盖用户通过页签切换逐股填写、未逐只点「下一只」导致的漏存；
+   * 仅保存 notesMap 中笔记非空且非模板骨架（仅标题+今日涨跌+结构化行，由 isTemplateOnlyNote 判定）的股票，
+   * 避免把纯模板误存为 DRAFT。保存成功同步本地状态为 DRAFT，使后续 unedited 检查只拦截真正未写的股票；
+   * 失败不阻塞完成流程（静默记日志），逐只处理时仍会走完整保存。
+   * @returns {Promise<string[]>} 本次兜底保存的「股票名(代码)」列表
+   */
+  async function persistPendingNotes() {
+    const savedNames = []
+    const pending = holdings.value.filter((h) => {
+      if (h.personalReviewStatus === 'DRAFT' || h.personalReviewStatus === 'COMPLETED') return false
+      const note = (notesMap.value[h.id] || '').trim()
+      if (!note) return false
+      // 仅有模板骨架（标题 + 今日涨跌 + 结构化行）不算已填写内容，避免把「模板+今日涨跌」误保存为 DRAFT
+      if (isTemplateOnlyNote(note)) return false
+      return true
+    })
+    if (pending.length === 0) return savedNames
+    const results = await Promise.allSettled(
+      pending.map((h) => saveHoldingReview(h.id, { personalNote: (notesMap.value[h.id] || '').trim() }))
+    )
+    results.forEach((r, i) => {
+      const h = pending[i]
+      if (r.status === 'fulfilled') {
+        // 同步本地状态为 DRAFT，避免 unedited 检查再次拦截这只已保存笔记的股票
+        h.personalReviewStatus = 'DRAFT'
+        savedNames.push(`${h.stockName}(${h.stockCode})`)
+      } else {
+        console.error('兜底保存未复盘笔记失败:', h?.stockCode, r.reason)
+      }
+    })
+    if (savedNames.length > 0) {
+      ElMessage.success(`已自动保存未提交的复盘笔记：${savedNames.join('、')}`)
+    }
+    return savedNames
+  }
+
   const handleComplete = async () => {
     if (holdings.value.length === 0) {
       ElMessage.warning('没有需要复盘的股票')
       return
     }
+
+    // 兜底保存已填写但未落库的持股笔记（页签切换漏存场景），保存后 unedited 检查只拦截真正未写的股票
+    await persistPendingNotes()
 
     // 检查是否有仍未编辑的持股（personalReviewStatus 为 NULL）
     const unedited = holdings.value.filter(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)
@@ -1394,11 +1479,36 @@ export function usePersonalReview() {
       return
     }
 
+    // 保存前必填校验：当前股票的股票来源、DK状态、复盘笔记
+    const isValid = await validateBeforeSave('完成个人复盘')
+    if (!isValid) return
+
+    // 先保存当前股票（评估条件 + 笔记 + 策略）：确保即使后续被关注股门禁拦截，
+    // 当前股票笔记也已落库，不再因「完成」被拦截而丢失（历史 bug：门禁先于保存导致最后一只笔记丢失）
+    submitting.value = true
+    try {
+      // 1. 保存当前股票的评估条件（确保在完成前持久化）
+      await saveCurrentAssessment()
+      // 2. 保存当前股票的笔记 + 风控指标固化（确保最后一只股票的 gridTier/warningPrice/withdrawalPrice 被固化）
+      await saveCurrentHoldingReview()
+      // 3. 保存当前股票的策略/条件交易字段到 stock_pool
+      // 最后一只股票可能未经过「下一只」的 saveCurrentStrategy，表单最新值尚未写回 stockPoolDataMap，
+      // 若直接用 map 旧值批量保存会把刚填写的数据覆盖丢失，必须先保存当前股票
+      await saveCurrentStrategy()
+    } catch (error) {
+      console.error('保存当前股票失败(完成复盘前):', error)
+      ElMessage.error(`当前股票数据保存失败，请重试：${error?.message || '未知错误'}`)
+      return
+    } finally {
+      submitting.value = false
+    }
+
+    // 关注股购入检查：仅确保候选已加载且已确认（AI 自动确认 / 无候选），未确认时拦截
     if (!purchaseCheckLoaded.value) {
       await loadWatchlistPurchaseCheck()
     }
     if (!purchaseCheckReady.value) {
-      ElMessage.warning('请先完成关注股票购入检查（AI 分析并人工确认）后再提交')
+      ElMessage.warning('当前股票复盘内容已自动保存。请先在环节4完成关注股票购入检查（AI 分析）后再提交')
       return
     }
 
@@ -1406,10 +1516,6 @@ export function usePersonalReview() {
     if (!channelHoldingCheckLoaded.value) {
       await loadChannelHoldingCheck()
     }
-
-    // 保存前必填校验：当前股票的股票来源、DK状态、复盘笔记
-    const isValid = await validateBeforeSave()
-    if (!isValid) return
 
     // 弹窗确认是否完成所有复盘
     try {
@@ -1428,23 +1534,6 @@ export function usePersonalReview() {
 
     submitting.value = true
     try {
-      // 先保存当前股票的评估条件（确保在完成前持久化）
-      await saveCurrentAssessment().catch((e) => {
-        console.error('保存评估条件失败(完成复盘时):', e)
-      })
-
-      // 保存当前股票的笔记 + 风控指标固化（确保最后一只股票的 gridTier/warningPrice/withdrawalPrice 被固化）
-      await saveCurrentHoldingReview().catch((e) => {
-        console.error('保存当前持股风控指标失败(完成复盘时):', e)
-      })
-
-      // 保存当前股票的策略/条件交易字段到 stock_pool
-      // 最后一只股票可能未经过「下一只」的 saveCurrentStrategy，表单最新值尚未写回 stockPoolDataMap，
-      // 若直接用 map 旧值批量保存会把刚填写的数据覆盖丢失，必须先保存当前股票
-      await saveCurrentStrategy().catch((e) => {
-        console.error('保存当前持股策略失败(完成复盘时):', e)
-      })
-
       // 保存所有股票的策略到 stock_pool
       // 注意：保存对象需套用 applyConditionTypeClearing，未启动的条件交易类型字段以 null/'' 置空；
       // 启动类型必须按每只股票自身字段值推断（inferActiveTypesFromData），
@@ -1625,8 +1714,7 @@ export function usePersonalReview() {
     currentPrediction, todayChangeText, officialQuote, EXPECT_OPTIONS,
     currentStockPlan, stockPlanDictKey,
     completedCount, uneditedHoldings, allDraft, progress,
-    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
-    purchaseCheckConfirmed,
+    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
     channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
@@ -1646,7 +1734,7 @@ export function usePersonalReview() {
     validateBeforeSave,
     savingHoldingAiRef, saveHoldingAiResult,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
-    runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
+    runWatchlistPurchaseAi,
     runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
     // 渠道商确认前置步骤 + 检查项 AI 自动启动链
     channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
@@ -1657,6 +1745,8 @@ export function usePersonalReview() {
     sectorMa38Step, enterSectorMa38Step, confirmSectorMa38Step,
     // 环节进度条（5 环节导航）：常量/当前环节/实际可达环节/历史最高环节/切换方法
     REVIEW_PHASES, realPhase, activePhase, maxReachedPhase, setPhase,
+    // 环节4（关注股票检查）人工确认：标记 + 确认放行方法
+    watchlistCheckConfirmed, confirmWatchlistCheckStep,
     previewAdjustHighestProfit, handleAdjustHighestProfit, loadAdjustPreludeConfigs,
   }
 }

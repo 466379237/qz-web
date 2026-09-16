@@ -6,7 +6,7 @@
         <svg viewBox="0 0 24 24" width="20" height="20" style="stroke: var(--info); fill: none;">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
         </svg>
-        <span v-show="!isCollapse" class="sidebar-logo__text">股票短信管理</span>
+        <span v-show="!isCollapse" class="sidebar-logo__text">个人复盘</span>
       </div>
       <div class="sidebar-menu-scroll">
         <el-menu

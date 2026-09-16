@@ -1,0 +1,115 @@
+/*
+ * 首页卡片目录与默认顺序常量
+ * 供首页动态渲染与 settings/common 排序面板共用，保证两侧卡片集合一致。
+ * KpiOverview（顶部统计条）固定置顶，不在目录内，不参与排序。
+ * 布局约定：按配置顺序前 3 张 3 列并排一行，其余 2 列瀑布流展示。
+ */
+import { defineAsyncComponent } from 'vue'
+import type { Component } from 'vue'
+
+/** 首页卡片顺序存储的 sys_configs.configKey */
+export const HOME_CARD_CONFIG_KEY = 'home_card_order'
+
+/** 首页卡片顺序所属配置分组 */
+export const HOME_CARD_CONFIG_GROUP = 'home'
+
+/** 各卡片组件（懒加载，避免首页全量预加载） */
+const MarketBreadthCard = defineAsyncComponent(() => import('@/views/home/components/MarketBreadthCard.vue'))
+const PendingPlansCard = defineAsyncComponent(() => import('@/views/home/components/PendingPlansCard.vue'))
+const StopLossRiskCard = defineAsyncComponent(() => import('@/views/home/components/StopLossRiskCard.vue'))
+const HotspotTodayCard = defineAsyncComponent(() => import('@/views/home/components/HotspotTodayCard.vue'))
+const WeekAnalysisCard = defineAsyncComponent(() => import('@/views/home/components/WeekAnalysisCard.vue'))
+const SourceRatioCard = defineAsyncComponent(() => import('@/views/home/components/SourceRatioCard.vue'))
+const WatchStocksCard = defineAsyncComponent(() => import('@/views/home/components/WatchStocksCard.vue'))
+const MonthSectorPlanCard = defineAsyncComponent(() => import('@/views/home/components/MonthSectorPlanCard.vue'))
+const DirectionStockCard = defineAsyncComponent(() => import('@/views/home/components/DirectionStockCard.vue'))
+const SectorMa38DirectionCard = defineAsyncComponent(() => import('@/views/home/components/SectorMa38DirectionCard.vue'))
+
+/** 首页卡片默认展示顺序（即原始固定顺序） */
+export const HOME_CARD_DEFAULT_ORDER: string[] = [
+  'marketBreadth',
+  'pendingPlans',
+  'stopLossRisk',
+  'hotspotToday',
+  'weekAnalysis',
+  'sourceRatio',
+  'watchStocks',
+  'monthSectorPlan',
+  'directionUp',
+  'directionDown',
+  'sectorBull',
+  'sectorBear',
+]
+
+/** 首页排序面板可选的展示名称映射（与目录 id 对应） */
+export const HOME_CARD_NAME_MAP: Record<string, string> = {
+  marketBreadth: '风向（大盘广度）',
+  pendingPlans: '待办事件',
+  stopLossRisk: '临近止损',
+  hotspotToday: '热点风向·今天',
+  weekAnalysis: '周分析',
+  sourceRatio: '来源占比',
+  watchStocks: '关注股票',
+  monthSectorPlan: '本月板块计划',
+  directionUp: '战法方向 · 看涨',
+  directionDown: '战法方向 · 看跌',
+  sectorBull: '板块评分 · 看涨',
+  sectorBear: '板块评分 · 看跌',
+}
+
+/** 首页卡片目录：按 id 建立组件引用映射，供首页 v-for 动态渲染 */
+export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
+  marketBreadth: MarketBreadthCard,
+  pendingPlans: PendingPlansCard,
+  stopLossRisk: StopLossRiskCard,
+  hotspotToday: HotspotTodayCard,
+  weekAnalysis: WeekAnalysisCard,
+  sourceRatio: SourceRatioCard,
+  watchStocks: WatchStocksCard,
+  monthSectorPlan: MonthSectorPlanCard,
+  directionUp: DirectionStockCard,
+  directionDown: DirectionStockCard,
+  sectorBull: SectorMa38DirectionCard,
+  sectorBear: SectorMa38DirectionCard,
+}
+
+/**
+ * 校验并规范化首页卡片顺序：
+ * - 仅保留目录中已知的 id，未知 id 剔除；
+ * - 补齐目录中缺失的 id（按默认顺序追加在末尾）；
+ * - 保证返回结果包含且仅包含全部默认卡片 id。
+ */
+export function normalizeHomeOrder(order: string[]): string[] {
+  const known = new Set(Object.keys(HOME_CARD_COMPONENT_MAP))
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const id of order) {
+    if (known.has(id) && !seen.has(id)) {
+      seen.add(id)
+      result.push(id)
+    }
+  }
+  for (const id of HOME_CARD_DEFAULT_ORDER) {
+    if (!seen.has(id)) {
+      seen.add(id)
+      result.push(id)
+    }
+  }
+  return result
+}
+
+/** 上移工具：将 index 处元素向上（靠近顶部）移动一位，返回新数组 */
+export function moveUp<T>(arr: T[], index: number): T[] {
+  if (index <= 0) return arr
+  const next = arr.slice()
+  ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
+  return next
+}
+
+/** 下移工具：将 index 处元素向下移动一位，返回新数组 */
+export function moveDown<T>(arr: T[], index: number): T[] {
+  if (index >= arr.length - 1) return arr
+  const next = arr.slice()
+  ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
+  return next
+}

@@ -174,6 +174,19 @@
             <span v-else>{{ row.signal || '-' }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="方向" min-width="90" align="center">
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.direction"
+              size="small"
+              effect="plain"
+              :class="directionClass(row.direction)"
+            >
+              {{ row.direction }}
+            </el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
     <div v-if="stock.mainForceAnalysis" class="ai-assess-panel__block">
@@ -411,6 +424,11 @@ const strategyItems = computed(() => {
       indicatorList: m.indicators,
       capsules,
       signal,
+      // 战法方向（服务端权威推导）：看涨/看跌/中性；无方向(自建战法/数据不足)为 null
+      direction:
+        item && (item.direction === '看涨' || item.direction === '看跌' || item.direction === '中性')
+          ? (item.direction as '看涨' | '看跌' | '中性')
+          : null,
       analysis: item && text(item.analysis) ? String(item.analysis) : '-',
     }
   })
@@ -589,6 +607,13 @@ function signalTagType(signal: string): 'success' | 'warning' | 'info' | 'danger
   const successKw = ['买入', '金叉', '持有', '多头', '高于警戒线']
   if (successKw.some((kw) => signal.includes(kw))) return 'success'
   return 'warning'
+}
+
+/** 战法方向配色：看涨=红(up)、看跌=绿(down)、中性=灰（A股红涨绿跌，与全站趋势配色一致） */
+function directionClass(dir: '看涨' | '看跌' | '中性' | string): string {
+  if (dir === '看涨') return 'up'
+  if (dir === '看跌') return 'down'
+  return ''
 }
 </script>
 

@@ -31,23 +31,8 @@
           </div>
         </template>
 
-        <!-- 展开内容：归因战法 + 复盘数据（懒加载） -->
+        <!-- 展开内容：复盘数据（懒加载） -->
         <div v-loading="detailLoading[round.id]">
-          <!-- 归因战法：设置该轮次关联战法，战法绩效统计按此归因 -->
-          <div class="round-strategy-row">
-            <span class="round-strategy-label">归因战法</span>
-            <el-select
-              :model-value="round.strategyId ?? null"
-              size="small"
-              clearable
-              filterable
-              placeholder="选择战法（用于绩效统计归因）"
-              class="round-strategy-select"
-              @change="(v: any) => handleAssignStrategy(round, v)"
-            >
-              <el-option v-for="s in strategyOptions" :key="s.id" :label="s.strategyName" :value="s.id" />
-            </el-select>
-          </div>
           <!-- 复盘记录 -->
           <el-table :data="roundDetails[round.id]?.reviewHoldings || []" size="small" stripe max-height="320">
             <el-table-column label="复盘时间" width="110">
@@ -78,12 +63,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch, onMounted } from 'vue'
+import { ref, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getRoundHistory, getRoundDetail } from '@/api/stockPool'
-import { getStrategies, assignRoundStrategy } from '@/api/strategy'
 import type { TradingRound, RoundDetail } from '@/types'
-import type { StrategyItem } from '@/types/strategy'
 import { formatMoney, formatNumber, formatPercent, formatDate } from '@/utils/format'
 
 /** 股票代码 */
@@ -120,29 +103,6 @@ watch(
   },
   { immediate: true }
 )
-
-/** 战法下拉选项（全部战法，含停用——历史轮次可能归因到已停用战法） */
-const strategyOptions = ref<StrategyItem[]>([])
-
-onMounted(async () => {
-  try {
-    const res = await getStrategies()
-    strategyOptions.value = res.data || []
-  } catch {
-    // 选项加载失败不阻塞轮次展示，仅下拉为空
-  }
-})
-
-/** 轮次归因战法：设置/清空后本地同步（绩效统计由后端实时聚合） */
-async function handleAssignStrategy(round: TradingRound, strategyId: number | null) {
-  try {
-    await assignRoundStrategy(round.id, strategyId)
-    round.strategyId = strategyId
-    ElMessage.success(strategyId == null ? '已清空该轮次的战法归因' : '轮次战法归因已更新')
-  } catch (e: any) {
-    ElMessage.error(e?.message || '设置战法归因失败')
-  }
-}
 
 /** 展开某轮时懒加载详情（已缓存的轮次跳过） */
 async function handleExpand(expandedIds: string | number | (string | number)[]) {
@@ -215,23 +175,6 @@ function pnlClass(val: number | null | undefined) {
 .down {
   color: var(--fall);
   font-weight: 600;
-}
-
-/* 归因战法行 */
-.round-strategy-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.round-strategy-label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.round-strategy-select {
-  width: 220px;
 }
 
 /* 表格间距 */

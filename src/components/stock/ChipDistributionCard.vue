@@ -28,7 +28,7 @@
     </div>
     <el-collapse-transition>
       <div v-show="expanded" class="collapse-card__body">
-        <!-- 历史日期下拉（有快照时展示） -->
+        <!-- 历史日期下拉 + 播放按钮（有快照时展示） -->
         <div v-if="historyDates.length" class="chip-toolbar">
           <span class="chip-toolbar__label">回溯</span>
           <el-select
@@ -41,6 +41,16 @@
             <el-option :value="''" label="最新(今日)" />
             <el-option v-for="d in historyDates" :key="d" :value="d" :label="formatDate(d)" />
           </el-select>
+          <!-- 播放/暂停：从最早期快照逐日推进到最新(今日) -->
+          <el-button
+            link
+            size="small"
+            :icon="isPlaying ? VideoPause : VideoPlay"
+            :disabled="!canPlayBack"
+            @click="togglePlay"
+          >
+            {{ isPlaying ? '暂停' : '播放' }}
+          </el-button>
         </div>
         <div v-if="chipOption" class="chip-chart">
           <VChart :option="displayOption" autoresize style="height: 320px;" />
@@ -71,8 +81,8 @@
 </template>
 
 <script setup>
-import { ref, toRef } from 'vue'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ref, computed, toRef, onUnmounted } from 'vue'
+import { ArrowDown, VideoPlay, VideoPause } from '@element-plus/icons-vue'
 import VChart from 'vue-echarts'
 import 'echarts'
 import { useChipDistribution } from '@/composables/useChipDistribution'
@@ -112,8 +122,61 @@ const {
   selectDate,
 } = useChipDistribution({ stockCode: toRef(props, 'stockCode') })
 
-/** 日期下拉切换：加载历史快照（'' 回到最新/今日） */
+// ===== 播放功能：从最早期快照逐日推进到最新(今日) =====
+/** 是否正在播放 */
+const isPlaying = ref(false)
+/** 播放定时器句柄 */
+let playTimer = null
+/** 每帧间隔（毫秒）：约 0.66 帧/秒，慢速播放便于观察峰形迁移 */
+const PLAY_INTERVAL_MS = 1520
+
+/** 历史日期升序（最早期→最新），播放按此推进 */
+const ascendingDates = computed(() => historyDates.value.slice().sort())
+/** 至少 2 个快照才支持播放，否则禁用按钮 */
+const canPlayBack = computed(() => ascendingDates.value.length > 1)
+
+/** 播放/暂停切换 */
+function togglePlay() {
+  if (isPlaying.value) stopPlayback()
+  else startPlayback()
+}
+
+/** 开始播放：从当前选中日期之后继续，否则从最早开始 */
+function startPlayback() {
+  if (!canPlayBack.value) return
+  const dates = ascendingDates.value
+  isPlaying.value = true
+  let idx = 0
+  const cur = selectedDate.value
+  if (cur && dates.includes(cur)) idx = dates.indexOf(cur) + 1
+  if (idx >= dates.length) idx = 0 // 已在最新/结尾则回到最早重新播放
+  selectDate(dates[idx]) // 立即跳到当前帧
+  playTimer = setInterval(() => {
+    idx += 1
+    if (idx >= dates.length) {
+      // 播到最新，停在今日
+      stopPlayback()
+      return
+    }
+    selectDate(dates[idx])
+  }, PLAY_INTERVAL_MS)
+}
+
+/** 停止播放：清除定时器，保留当前选中日期 */
+function stopPlayback() {
+  if (playTimer) {
+    clearInterval(playTimer)
+    playTimer = null
+  }
+  isPlaying.value = false
+}
+
+// 组件卸载时清理定时器，避免内存泄漏
+onUnmounted(stopPlayback)
+
+/** 日期下拉切换：先停止播放再加载历史快照（'' 回到最新/今日） */
 function handleDateChange(value) {
+  stopPlayback()
   selectDate(value || '')
 }
 

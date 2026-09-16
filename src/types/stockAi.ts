@@ -40,6 +40,8 @@ export interface StockAiStrategyItem {
   prevDiffPct?: number | null
   /** 38战法：较昨日 放大/缩小/持平 */
   diffChange?: '放大' | '缩小' | '持平' | string | null
+  /** 战法方向（服务端权威推导）：看涨/看跌/中性，null=无（如自建战法） */
+  direction?: '看涨' | '看跌' | '中性' | string | null
 }
 
 /** 战法维度分析数组 */

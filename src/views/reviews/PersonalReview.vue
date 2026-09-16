@@ -29,6 +29,14 @@
           @select="setPhase"
         />
 
+        <!-- 板块38评分面板：常驻挂载（v-show），打开复盘页即开始预加载分析，进入环节2时直接展示已算好的数据 -->
+        <SectorMa38ScorePanel
+          v-show="activePhase === 1"
+          ref="sectorPanelRef"
+          :holdings="holdings"
+          :review-date="currentReviewDate"
+        />
+
         <!-- 环节1：渠道商股票判断（新建复盘流程首先展示，确认后进入板块分析） -->
         <ChannelConfirmStep
           v-if="activePhase === 0"
@@ -42,7 +50,6 @@
 
         <!-- 环节2：板块分析（渠道商确认后经 step=sector-ma38 进入，看完点「下一步」先落库再进入个股复盘） -->
         <div v-else-if="activePhase === 1" class="sector-ma38-step" data-toc-key="sectorMa38Step">
-          <SectorMa38ScorePanel ref="sectorPanelRef" :holdings="holdings" />
           <div class="wizard-actions">
             <el-button type="success" size="large" @click="handleSectorNext">
               下一步，进入个股复盘
@@ -130,16 +137,13 @@
             </div>
           </div>
 
-          <!-- 环节4：关注股票检查（全部个股复盘完成后展示） -->
+          <!-- 环节4：关注股票检查（全部个股复盘完成后展示，须用户确认后才放行到环节5） -->
           <div v-else-if="activePhase === 3" class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
             <WatchlistPurchaseCheck
               :check="watchlistPurchaseCheck"
               :loading="purchaseCheckLoading"
               :ai-loading="purchaseCheckAiLoading"
-              :saving="purchaseCheckSaving"
               @run-ai="runWatchlistPurchaseAi"
-              @update:item="updatePurchaseCheckItem"
-              @confirm="handleConfirmWatchlistPurchase"
               @add-plan="handleAddPlanForStock"
             />
             <div class="wizard-actions">
@@ -148,6 +152,9 @@
                 返回
               </el-button>
               <div class="wizard-actions-right">
+                <el-button type="primary" @click="confirmWatchlistCheckStep">
+                  确认，进入渠道商股票检查
+                </el-button>
                 <el-button
                   type="success"
                   @click="handleComplete"
@@ -285,10 +292,9 @@ const {
   strategyForm,
   currentHolding, currentReviewDate,
   canPersonalReview, completedCount, uneditedHoldings, allDraft, progress,
-  watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
-  purchaseCheckConfirmed,
+  watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
   channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
-  runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
+  runWatchlistPurchaseAi,
   runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
   exitChannelConfirmMode, removeChannelStock,
   retryAiAnalysis,
@@ -297,6 +303,8 @@ const {
   confirmSectorMa38Step,
   // 环节进度条（5 环节导航）
   REVIEW_PHASES, activePhase, maxReachedPhase, setPhase,
+  // 环节4（关注股票检查）人工确认
+  confirmWatchlistCheckStep,
 } = ctx
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
@@ -311,47 +319,50 @@ function handleAddPlanForStock(stock: { stockCode: string; stockName?: string })
 }
 
 /**
- * 关注股购入检查确认：保存成功后由 realPhase/activePhase 数据推进自动切到环节5「渠道商股票检查」
- * 保存失败则留在原页（错误已由内部提示），保证操作状态正确保存后再切换
- */
-async function handleConfirmWatchlistPurchase() {
-  await confirmWatchlistPurchaseCheck()
-}
-
-/**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名
- * 渠道商参考仅渠道商来源展示；单股「AI 复盘」仅有评估结果时展示
+ * 目录项严格跟随当前展示环节（activePhase），与页面实际渲染的内容保持同步：
+ * 环节3（个股分析 index=2）展示逐股卡片；环节4（关注股检查 index=3）展示检查面板；
+ * 环节5（渠道商股票检查 index=4）展示渠道商检查面板；其余环节返回空（目录隐藏）。
+ * 渠道商参考仅渠道商来源展示
  */
 const tocItems = computed(() => {
-  if (allDraft.value) {
-    const items = [
+  // 环节4：关注股票检查（仅 WatchlistPurchaseCheck 该环节渲染）
+  if (activePhase.value === 3) {
+    return [
       { key: 'aiReview', label: 'AI 复盘总览' },
       { key: 'watchlistPurchase', label: '关注股购入检查' },
     ]
-    // 渠道商持仓检查：关注股购入检查确认后展示时加入目录
-    if (purchaseCheckConfirmed.value) {
-      items.push({ key: 'channelHoldingCheck', label: '渠道商持仓检查' })
-    }
-    return items
   }
-  const items = [
-    { key: 'aiReview', label: 'AI 复盘总览' },
-    { key: 'holding', label: '持仓信息' },
-    { key: 'eventTracking', label: '关联事件' },
-    { key: 'planReview', label: '关联计划' },
-    { key: 'assessment', label: '股票评估' },
-    { key: 'strategyConfig', label: '策略配置' },
-    { key: 'kline', label: '指标图' },
-    { key: 'stockAiReview', label: 'AI 复盘' },
-    { key: 'indicator', label: '股票指标' },
-    { key: 'conditionTrading', label: '条件交易' },
-    { key: 'channelRef', label: '渠道商参考' },
-    { key: 'reviewNotes', label: '复盘笔记' },
-  ]
-  return items.filter((i) => {
-    if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
-    return true
-  })
+  // 环节5：渠道商股票检查（仅 ChannelHoldingCheck 该环节渲染）
+  if (activePhase.value === 4) {
+    return [
+      { key: 'aiReview', label: 'AI 复盘总览' },
+      { key: 'channelHoldingCheck', label: '渠道商持仓检查' },
+    ]
+  }
+  // 环节3：个股分析，逐股复盘卡片目录
+  if (activePhase.value === 2) {
+    const items = [
+      { key: 'aiReview', label: 'AI 复盘总览' },
+      { key: 'holding', label: '持仓信息' },
+      { key: 'eventTracking', label: '关联事件' },
+      { key: 'planReview', label: '关联计划' },
+      { key: 'assessment', label: '股票评估' },
+      { key: 'strategyConfig', label: '策略配置' },
+      { key: 'kline', label: '指标图' },
+      { key: 'stockAiReview', label: 'AI 复盘' },
+      { key: 'indicator', label: '股票指标' },
+      { key: 'conditionTrading', label: '条件交易' },
+      { key: 'channelRef', label: '渠道商参考' },
+      { key: 'reviewNotes', label: '复盘笔记' },
+    ]
+    return items.filter((i) => {
+      if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
+      return true
+    })
+  }
+  // 环节0/1/2（渠道商确认/板块分析等）无对应目录，返回空由 showFloatingToc 兜底隐藏
+  return []
 })
 const floatingTocRef = ref()
 /** 板块38评分面板 ref：用于「下一步」时触发评分落库 */

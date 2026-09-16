@@ -1,4 +1,4 @@
-import { post } from './request'
+import { post, get } from './request'
 import type { AiModeRunResult } from '@/types'
 import type { StockAiAssessmentStock } from '@/types/stockAi'
 
@@ -33,4 +33,23 @@ export interface StockEvalAiQueryResult {
 /** 调用股票测评 AI 查询（超时放宽；多 Agent 更慢） */
 export function aiQueryStockEval(data: StockEvalAiQueryDto) {
   return post<StockEvalAiQueryResult>('/investment/stocks/ai-query', data, { timeout: 300000 })
+}
+
+/** 个股各战法方向明细（落库 stock_strategy_direction，供个股详情信号栏合并方向展示） */
+export interface StockStrategyDirectionItem {
+  strategyKey: string
+  strategyName: string | null
+  signal: string | null
+  direction: '看涨' | '看跌' | '中性' | string | null
+}
+
+/** 个股战法方向查询结果 */
+export interface StockStrategyDirectionResult {
+  code: string
+  list: StockStrategyDirectionItem[]
+}
+
+/** 查询个股各战法方向 */
+export function getStrategyDirection(code: string) {
+  return get<StockStrategyDirectionResult>('/investment/stocks/strategy-direction', { code })
 }

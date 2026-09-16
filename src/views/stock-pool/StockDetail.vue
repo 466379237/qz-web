@@ -413,6 +413,7 @@ import {
   deleteRoundRecord,
 } from '@/api/stockPool'
 import { getWatchlist } from '@/api/watchlist'
+import { getStrategyDirection, type StockStrategyDirectionItem } from '@/api/stockEval'
 import { mapToStockAiAssessment, type StockAiAssessmentStock } from '@/types/stockAi'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import AddRoundRecordDialog from './AddRoundRecordDialog.vue'
@@ -445,6 +446,9 @@ const stockName = ref('')
 /** 关注列表中的该股记录（用于顶部「是否关注」状态与 AI 评估数据源） */
 const watchEntry = ref<WatchlistItem | null>(null)
 
+/** 该股各战法方向按 strategyKey 映射（来源 stock_strategy_direction 落库明细，供信号栏合并「方向」列） */
+const stockDirMap = ref<Map<string, StockStrategyDirectionItem>>(new Map())
+
 /** 编辑模式：false=查看模式（默认），true=编辑模式 */
 const isEditing = ref(false)
 
@@ -456,7 +460,7 @@ const expandedSections = ref({
   round: true,
   assessment: true,
   ai: true,
-  history: false, // 历史记录默认收起，避免初始加载请求轮次数据
+  history: true, // 历史记录默认展开（用户要求；TradeHistorySection 挂载即加载轮次数据）
   charts: true,   // 图表（K线/指标/38战法均线）默认展开
 })
 
@@ -476,16 +480,22 @@ const assessmentConditions = ref<{ met: string[]; unmatched: string[] }>({ met: 
 async function loadData() {
   loading.value = true
   try {
-    const [poolRes, recordsRes, watchRes] = await Promise.all([
+    const [poolRes, recordsRes, watchRes, dirRes] = await Promise.all([
       getStockPoolByCode(stockCode),
       getRoundRecords(stockCode),
       getWatchlist({ stockCode }),
+      // 拉取各战法方向（落库明细，失败不阻塞主流程，best-effort）
+      getStrategyDirection(stockCode).catch(() => null),
     ])
     item.value = poolRes.data
     stockName.value = poolRes.data.stockName || ''
     roundRecords.value = recordsRes.data || []
     // 取关注列表中该股的首条记录（供顶部「是否关注」状态与 AI 评估）
     watchEntry.value = (watchRes.data || []).find(w => w.stockCode === stockCode) || null
+    // 战法方向按 strategyKey 建映射，供 viewAssessment 信号栏合并「方向」列
+    stockDirMap.value = new Map(
+      (dirRes?.data?.list || []).map(d => [String(d.strategyKey), d] as [string, StockStrategyDirectionItem]),
+    )
     // 同步编辑表单
     await syncFromData(poolRes.data)
     // 根据证券类型设置网格交易字典键
@@ -801,6 +811,13 @@ const viewAssessment = computed<StockAiAssessmentStock | null>(() => {
     aiAnalysis: w.aiSummary,
     aiSuggestion: w.note,
   })
+  // 合并落库战法方向：aiRaw 内若无方向，用 stock_strategy_direction 明细回填，使信号栏「方向」列完整
+  if (mapped && Array.isArray(mapped.strategyAnalysis)) {
+    mapped.strategyAnalysis = mapped.strategyAnalysis.map((it) => {
+      const dir = stockDirMap.value.get(String(it.dimension))
+      return { ...it, direction: it.direction ?? dir?.direction ?? null }
+    })
+  }
   const hasBody = !!(
     mapped
     && (mapped.suggest || mapped.assessment || mapped.advice || mapped.roleViews

@@ -8,7 +8,6 @@ import { ElMessage } from 'element-plus'
 import {
   getWatchlistPurchaseCheck,
   runWatchlistPurchaseCheckAi,
-  saveWatchlistPurchaseCheck,
   getChannelHoldingCheck,
   runChannelHoldingCheckAi,
 } from '@/api/review'
@@ -25,16 +24,14 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
   const watchlistPurchaseCheck = ref(null)
   const purchaseCheckLoading = ref(false)
   const purchaseCheckAiLoading = ref(false)
-  const purchaseCheckSaving = ref(false)
   const purchaseCheckLoaded = ref(false)
 
-  /** 无候选或已确认 → 允许完成个人复盘 */
+  /** 无候选或 AI 已完成（自动确认） → 允许完成个人复盘 */
   const purchaseCheckReady = computed(() => {
     const check = watchlistPurchaseCheck.value
     if (!check) return false
     if (!Array.isArray(check.items) || check.items.length === 0) return true
-    return check.status === 'CONFIRMED'
-      && check.items.every((it) => Boolean(String(it.manualDecision || '').trim()))
+    return check.status === 'CONFIRMED' || check.status === 'AI_DONE'
   })
 
   /**
@@ -82,60 +79,6 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
     }
   }
 
-  /** 本地更新单条人工决策 */
-  function updatePurchaseCheckItem({ watchlistId, manualDecision, manualNote }) {
-    const check = watchlistPurchaseCheck.value
-    if (!check?.items) return
-    const idx = check.items.findIndex((it) => Number(it.watchlistId) === Number(watchlistId))
-    if (idx < 0) return
-    check.items[idx] = {
-      ...check.items[idx],
-      manualDecision: manualDecision || '',
-      manualNote: manualNote || '',
-    }
-    if (check.status === 'CONFIRMED') {
-      check.status = 'AI_DONE'
-    }
-  }
-
-  /**
-   * 确认关注股购入检查：持久化人工决策与确认状态
-   * @returns {Promise<boolean>} 是否确认成功（供页面判断是否跳转独立渠道商持仓检查页）
-   */
-  async function confirmWatchlistPurchaseCheck() {
-    if (!reviewId.value || !watchlistPurchaseCheck.value) return false
-    const items = (watchlistPurchaseCheck.value.items || []).map((it) => ({
-      watchlistId: it.watchlistId,
-      stockCode: it.stockCode,
-      manualDecision: it.manualDecision || '',
-      manualNote: it.manualNote || '',
-    }))
-    purchaseCheckSaving.value = true
-    try {
-      const res = await saveWatchlistPurchaseCheck(reviewId.value, { items, confirm: true })
-      if (res.code === 0) {
-        watchlistPurchaseCheck.value = res.data
-        ElMessage.success('关注股购入检查已确认')
-        // 本次累计积分触发达标自动退出的关注股提示
-        const exited = Array.isArray(res.data?.exitedStocks) ? res.data.exitedStocks.filter(Boolean) : []
-        if (exited.length > 0) {
-          const names = exited.map((it) => `${it.stockName}(${it.stockCode})`).join('、')
-          ElMessage.warning(`${exited.length} 只关注股累计分已达 -5，已自动退出关注：${names}`)
-        }
-        return true
-      } else {
-        ElMessage.error(res.message || '确认失败')
-        return false
-      }
-    } catch (e) {
-      console.error('确认关注股购入检查失败:', e)
-      ElMessage.error(e?.message || '确认失败')
-      return false
-    } finally {
-      purchaseCheckSaving.value = false
-    }
-  }
-
   // 全部持股草稿完成后加载购入检查
   watch(allDraft, (ready) => {
     if (ready && canPersonalReview.value && !purchaseCheckLoaded.value) {
@@ -150,13 +93,12 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
   const channelHoldingCheckAiLoading = ref(false)
   const channelHoldingCheckLoaded = ref(false)
 
-  /** 关注股购入检查已确认（无候选或 CONFIRMED）——渠道商持仓检查的前置条件 */
+  /** 关注股购入检查 AI 已完成（无候选或 CONFIRMED/AI_DONE）——渠道商持仓检查的前置条件 */
   const purchaseCheckConfirmed = computed(() => {
     const check = watchlistPurchaseCheck.value
     if (!check) return false
     if (!Array.isArray(check.items) || check.items.length === 0) return true
-    return check.status === 'CONFIRMED'
-      && check.items.every((it) => Boolean(String(it.manualDecision || '').trim()))
+    return check.status === 'CONFIRMED' || check.status === 'AI_DONE'
   })
 
   /**
@@ -358,9 +300,9 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
   }
 
   return {
-    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading, purchaseCheckSaving,
+    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
     purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
-    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi, updatePurchaseCheckItem, confirmWatchlistPurchaseCheck,
+    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi,
     channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
     channelHoldingCheckLoaded,
     loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
