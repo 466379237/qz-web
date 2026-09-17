@@ -216,6 +216,7 @@
     :default-content="planDefaultContent"
     :loading="planSubmitting"
     @confirm="handlePlanConfirm"
+    @memo="handleMemoConfirm"
   />
 
   <!-- 计划复盘弹窗 -->
@@ -298,7 +299,7 @@ const {
   runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
   exitChannelConfirmMode, removeChannelStock,
   retryAiAnalysis,
-  handleAddPlan, handlePlanConfirm, handleReviewPlanConfirm,
+  handleAddPlan, handlePlanConfirm, handleMemoConfirm, handleReviewPlanConfirm,
   handleComplete, handleBack, handleTabClick, handlePrev, handleNext,
   confirmSectorMa38Step,
   // 环节进度条（5 环节导航）

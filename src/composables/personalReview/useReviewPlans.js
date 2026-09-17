@@ -10,6 +10,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createWeeklyPlan, createBatchPlans, getWeeklyPlans, reviewWeeklyPlan } from '@/api/weeklyPlan'
+import { createMemo } from '@/api/memo'
 import { extractTomorrowPlanContent } from './noteParser'
 
 /**
@@ -195,12 +196,26 @@ export function useReviewPlans({ currentHolding, currentNote }) {
     }
   }
 
+  /** 备忘确认提交：调 memos API，成功关弹窗提示；备忘不参与计划缓存刷新 */
+  const handleMemoConfirm = async (payload) => {
+    planSubmitting.value = true
+    try {
+      await createMemo(payload)
+      showPlanDialog.value = false
+      ElMessage.success('备忘已保存')
+    } catch {
+      ElMessage.error('保存备忘失败')
+    } finally {
+      planSubmitting.value = false
+    }
+  }
+
   return {
     showPlanDialog, planSubmitting, planDefaultContent, planStock,
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
     fetchStockPlans, handleReviewPlan, handleReviewPlanConfirm,
-    handleAddPlan, handlePlanConfirm,
+    handleAddPlan, handlePlanConfirm, handleMemoConfirm,
   }
 }

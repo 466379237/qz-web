@@ -48,7 +48,7 @@
       </div>
     </BaseCard>
 
-    <!-- 内容 Tab 切换：汇总 / 持仓 / 关注 / 渠道商推荐 -->
+    <!-- 内容 Tab 切换：汇总 / 渠道商推荐 / 板块分析 / 持仓 / 关注（贴合复盘环节顺序） -->
     <BaseCard
       body-padding="10px"
       style="margin-bottom: 8px;"
@@ -99,260 +99,7 @@
           </el-alert>
         </el-tab-pane>
 
-        <!-- 持仓：普通持仓分组 -->
-        <el-tab-pane label="持仓" name="holdings">
-          <template v-if="groupedHoldings.normal.length">
-            <div class="holding-list">
-              <div class="holding-group normal-group">
-                <div class="group-header" :data-toc-key="'normal-group'">
-                  <span class="group-title">📈 普通持仓</span>
-                  <el-tag size="small">{{ groupedHoldings.normal.length }} 只</el-tag>
-                </div>
-                <div
-                  v-for="(holding, index) in groupedHoldings.normal"
-                  :key="holding.id"
-                  class="holding-item"
-                  :data-toc-key="holding.stockCode"
-                >
-                  <div class="holding-header">
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                      <span class="stock-index">{{ index + 1 }}</span>
-                      <span class="stock-name">{{ holding.stockName }}</span>
-                      <span class="stock-code">{{ holding.stockCode }}</span>
-                      <el-tag size="small" :type="getSecurityTypeMeta(holding.stockCode).tagType">
-                        {{ getSecurityTypeMeta(holding.stockCode).label }}
-                      </el-tag>
-                    </div>
-                    <div v-if="holding.pnlRatio !== undefined && holding.pnlRatio !== null" :class="['pnl-badge', Number(holding.pnlRatio) >= 0 ? 'profit' : 'loss']">
-                      {{ Number(holding.pnlRatio) >= 0 ? '+' : '' }}{{ Number(holding.pnlRatio).toFixed(2) }}%
-                    </div>
-                  </div>
-
-                  <div class="holding-grid">
-                    <div class="info-item" v-if="holding.quantity !== undefined && holding.quantity !== null">
-                      <span class="label">持仓数量</span>
-                      <span class="value">{{ holding.quantity }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
-                      <span class="label">成本价</span>
-                      <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
-                      <span class="label">现价</span>
-                      <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
-                      <span class="label">市值</span>
-                      <span class="value">¥{{ Number(holding.marketValue).toFixed(2) }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.unrealizedPnl !== undefined && holding.unrealizedPnl !== null">
-                      <span class="label">盈亏</span>
-                      <span :class="['value', Number(holding.unrealizedPnl) >= 0 ? 'profit-text' : 'loss-text']">
-                        {{ Number(holding.unrealizedPnl) >= 0 ? '+' : '' }}¥{{ Number(holding.unrealizedPnl).toFixed(2) }}
-                      </span>
-                    </div>
-                    <div class="info-item" v-if="holding.trendType">
-                      <span class="label">股价趋势</span>
-                      <span :class="['value', trendValueClass(holding.trendType)]">
-                        {{ holding.trendType === '无' ? '无' : `${holding.trendType} 第${holding.trendDays}天` }}
-                      </span>
-                    </div>
-                    <div class="info-item" v-if="holding.gridTier || getPoolField(holding.stockCode, 'gridTier')">
-                      <span class="label">使用档位</span>
-                      <span class="value">{{ holding.gridTier || getPoolField(holding.stockCode, 'gridTier') }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
-                      <span class="label">警戒价格</span>
-                      <span class="value warning-price">
-                        {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
-                      </span>
-                    </div>
-                    <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
-                      <span class="label">撤离价格</span>
-                      <span class="value withdrawal-price">
-                        {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div class="personal-note-section">
-                    <div class="section-label"><el-icon><EditPen /></el-icon> 个人复盘笔记</div>
-                    <div v-if="review?.status === 'PENDING'" class="note-edit">
-                      <el-input
-                        v-model="holding.personalNote"
-                        type="textarea"
-                        :rows="2"
-                        placeholder="记录你对这只股票的复盘想法..."
-                        @blur="saveNote(holding)"
-                      />
-                    </div>
-                    <div v-else class="note-view">
-                      {{ holding.personalNote || '暂无笔记' }}
-                    </div>
-                  </div>
-
-                  <AiStockAssessmentPanel
-                    v-if="getAiAssessment(holding)"
-                    title="AI 复盘"
-                    :stock="getAiAssessment(holding)!"
-                  />
-                </div>
-              </div>
-            </div>
-          </template>
-          <el-empty v-else class="tab-empty" description="暂无普通持仓" :image-size="60" />
-        </el-tab-pane>
-
-        <!-- 关注：关注股票 + 关注股票购入检查 -->
-        <el-tab-pane label="关注" name="watchlist">
-          <!-- 关注股购入检查（只读） -->
-          <div v-if="purchaseCheckItems.length" class="purchase-check-section">
-            <div class="section-title">
-              <span>关注股票购入检查</span>
-              <el-tag size="small" type="success">已确认</el-tag>
-            </div>
-            <div class="purchase-check-list">
-              <div
-                v-for="item in purchaseCheckItems"
-                :key="item.watchlistId"
-                class="purchase-check-item"
-              >
-                <div class="purchase-check-head">
-                  <span class="stock-name">{{ item.stockName }}</span>
-                  <span class="stock-code">{{ item.stockCode }}</span>
-                  <el-tag
-                    v-if="item.aiSuggest"
-                    size="small"
-                    :type="purchaseSuggestType(item.aiSuggest)"
-                  >AI：{{ item.aiSuggest }}</el-tag>
-                  <el-tag
-                    v-if="item.manualDecision"
-                    size="small"
-                    effect="dark"
-                    :type="purchaseSuggestType(item.manualDecision)"
-                  >人工：{{ item.manualDecision }}</el-tag>
-                </div>
-                <div v-if="item.aiReason" class="purchase-check-reason">
-                  <span class="label">AI 理由</span>
-                  <span>{{ item.aiReason }}</span>
-                </div>
-                <div v-if="item.manualNote" class="purchase-check-reason">
-                  <span class="label">备注</span>
-                  <span>{{ item.manualNote }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <template v-if="groupedHoldings.watchlist.length">
-            <div class="holding-list">
-              <div class="holding-group watchlist-group">
-                <div class="group-header" :data-toc-key="'watchlist-group'">
-                  <span class="group-title">⭐ 关注股票</span>
-                  <el-tag size="small">{{ groupedHoldings.watchlist.length }} 只</el-tag>
-                </div>
-                <div
-                  v-for="(holding, index) in groupedHoldings.watchlist"
-                  :key="holding.id"
-                  class="holding-item"
-                  :data-toc-key="holding.stockCode"
-                >
-                  <div class="holding-header">
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                      <span class="stock-index">{{ index + 1 }}</span>
-                      <span class="stock-name">{{ holding.stockName }}</span>
-                      <span class="stock-code">{{ holding.stockCode }}</span>
-                      <el-tag size="small" :type="getSecurityTypeMeta(holding.stockCode).tagType">
-                        {{ getSecurityTypeMeta(holding.stockCode).label }}
-                      </el-tag>
-                    </div>
-                    <div v-if="holding.pnlRatio !== undefined && holding.pnlRatio !== null" :class="['pnl-badge', Number(holding.pnlRatio) >= 0 ? 'profit' : 'loss']">
-                      {{ Number(holding.pnlRatio) >= 0 ? '+' : '' }}{{ Number(holding.pnlRatio).toFixed(2) }}%
-                    </div>
-                  </div>
-
-                  <!-- 关注检查信息 -->
-                  <div v-if="getWatchlistInfo(holding.stockCode)" class="channel-info">
-                    <el-tag v-if="getWatchlistInfo(holding.stockCode)?.aiSuggest" size="small" effect="dark" type="info">AI: {{ getWatchlistInfo(holding.stockCode)?.aiSuggest }}</el-tag>
-                    <el-tag v-if="getWatchlistInfo(holding.stockCode)?.manualDecision" size="small" effect="dark" :type="getWatchlistInfo(holding.stockCode)?.manualDecision === '不购入' ? 'danger' : getWatchlistInfo(holding.stockCode)?.manualDecision === '观望' ? 'warning' : 'success'">人工: {{ getWatchlistInfo(holding.stockCode)?.manualDecision }}</el-tag>
-                  </div>
-
-                  <div class="holding-grid">
-                    <div class="info-item" v-if="holding.quantity !== undefined && holding.quantity !== null">
-                      <span class="label">持仓数量</span>
-                      <span class="value">{{ holding.quantity }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
-                      <span class="label">成本价</span>
-                      <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
-                      <span class="label">现价</span>
-                      <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
-                      <span class="label">市值</span>
-                      <span class="value">¥{{ Number(holding.marketValue).toFixed(2) }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.unrealizedPnl !== undefined && holding.unrealizedPnl !== null">
-                      <span class="label">盈亏</span>
-                      <span :class="['value', Number(holding.unrealizedPnl) >= 0 ? 'profit-text' : 'loss-text']">
-                        {{ Number(holding.unrealizedPnl) >= 0 ? '+' : '' }}¥{{ Number(holding.unrealizedPnl).toFixed(2) }}
-                      </span>
-                    </div>
-                    <div class="info-item" v-if="holding.trendType">
-                      <span class="label">股价趋势</span>
-                      <span :class="['value', trendValueClass(holding.trendType)]">
-                        {{ holding.trendType === '无' ? '无' : `${holding.trendType} 第${holding.trendDays}天` }}
-                      </span>
-                    </div>
-                    <div class="info-item" v-if="holding.gridTier || getPoolField(holding.stockCode, 'gridTier')">
-                      <span class="label">使用档位</span>
-                      <span class="value">{{ holding.gridTier || getPoolField(holding.stockCode, 'gridTier') }}</span>
-                    </div>
-                    <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
-                      <span class="label">警戒价格</span>
-                      <span class="value warning-price">
-                        {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
-                      </span>
-                    </div>
-                    <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
-                      <span class="label">撤离价格</span>
-                      <span class="value withdrawal-price">
-                        {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div class="personal-note-section">
-                    <div class="section-label"><el-icon><EditPen /></el-icon> 个人复盘笔记</div>
-                    <div v-if="review?.status === 'PENDING'" class="note-edit">
-                      <el-input
-                        v-model="holding.personalNote"
-                        type="textarea"
-                        :rows="2"
-                        placeholder="记录你对这只股票的复盘想法..."
-                        @blur="saveNote(holding)"
-                      />
-                    </div>
-                    <div v-else class="note-view">
-                      {{ holding.personalNote || '暂无笔记' }}
-                    </div>
-                  </div>
-
-                  <AiStockAssessmentPanel
-                    v-if="getAiAssessment(holding)"
-                    title="AI 复盘"
-                    :stock="getAiAssessment(holding)!"
-                  />
-                </div>
-              </div>
-            </div>
-          </template>
-          <el-empty v-else-if="!purchaseCheckItems.length" class="tab-empty" description="暂无关注股票" :image-size="60" />
-        </el-tab-pane>
-
-        <!-- 渠道商推荐：全量推荐股票（含未持有），已持有的特别标注 -->
+        <!-- 渠道商推荐：全量推荐股票（含未持有），已持有的特别标注（复盘环节1后进入） -->
         <el-tab-pane label="渠道商推荐" name="channel">
           <template v-if="channelCheckGroups.length">
             <div class="holding-list">
@@ -531,7 +278,7 @@
                           />
                         </div>
                         <div v-else class="note-view">
-                          {{ getHolding(item.stockCode)!.personalNote || '暂无笔记' }}
+                          <ReviewNoteView :note="getHolding(item.stockCode)!.personalNote" />
                         </div>
                       </div>
 
@@ -547,6 +294,264 @@
             </div>
           </template>
           <el-empty v-else class="tab-empty" description="暂无渠道商推荐" :image-size="60" />
+        </el-tab-pane>
+
+        <!-- 板块分析：全部概念板块38评分（复盘环节2，按复盘日期+持仓代码取数；点击卡片看日K/MA3/MA8） -->
+        <el-tab-pane label="板块分析" name="sector">
+          <SectorMa38ScorePanel :holdings="review.holdings || []" :review-date="reviewDate" />
+        </el-tab-pane>
+
+        <!-- 持仓：普通持仓分组 -->
+        <el-tab-pane label="持仓" name="holdings">
+          <template v-if="groupedHoldings.normal.length">
+            <div class="holding-list">
+              <div class="holding-group normal-group">
+                <div class="group-header" :data-toc-key="'normal-group'">
+                  <span class="group-title">📈 普通持仓</span>
+                  <el-tag size="small">{{ groupedHoldings.normal.length }} 只</el-tag>
+                </div>
+                <div
+                  v-for="(holding, index) in groupedHoldings.normal"
+                  :key="holding.id"
+                  class="holding-item"
+                  :data-toc-key="holding.stockCode"
+                >
+                  <div class="holding-header">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                      <span class="stock-index">{{ index + 1 }}</span>
+                      <span class="stock-name">{{ holding.stockName }}</span>
+                      <span class="stock-code">{{ holding.stockCode }}</span>
+                      <el-tag size="small" :type="getSecurityTypeMeta(holding.stockCode).tagType">
+                        {{ getSecurityTypeMeta(holding.stockCode).label }}
+                      </el-tag>
+                    </div>
+                    <div v-if="holding.pnlRatio !== undefined && holding.pnlRatio !== null" :class="['pnl-badge', Number(holding.pnlRatio) >= 0 ? 'profit' : 'loss']">
+                      {{ Number(holding.pnlRatio) >= 0 ? '+' : '' }}{{ Number(holding.pnlRatio).toFixed(2) }}%
+                    </div>
+                  </div>
+
+                  <div class="holding-grid">
+                    <div class="info-item" v-if="holding.quantity !== undefined && holding.quantity !== null">
+                      <span class="label">持仓数量</span>
+                      <span class="value">{{ holding.quantity }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
+                      <span class="label">成本价</span>
+                      <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
+                      <span class="label">现价</span>
+                      <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
+                      <span class="label">市值</span>
+                      <span class="value">¥{{ Number(holding.marketValue).toFixed(2) }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.unrealizedPnl !== undefined && holding.unrealizedPnl !== null">
+                      <span class="label">盈亏</span>
+                      <span :class="['value', Number(holding.unrealizedPnl) >= 0 ? 'profit-text' : 'loss-text']">
+                        {{ Number(holding.unrealizedPnl) >= 0 ? '+' : '' }}¥{{ Number(holding.unrealizedPnl).toFixed(2) }}
+                      </span>
+                    </div>
+                    <div class="info-item" v-if="holding.trendType">
+                      <span class="label">股价趋势</span>
+                      <span :class="['value', trendValueClass(holding.trendType)]">
+                        {{ holding.trendType === '无' ? '无' : `${holding.trendType} 第${holding.trendDays}天` }}
+                      </span>
+                    </div>
+                    <div class="info-item" v-if="holding.gridTier || getPoolField(holding.stockCode, 'gridTier')">
+                      <span class="label">使用档位</span>
+                      <span class="value">{{ holding.gridTier || getPoolField(holding.stockCode, 'gridTier') }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
+                      <span class="label">警戒价格</span>
+                      <span class="value warning-price">
+                        {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
+                      </span>
+                    </div>
+                    <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
+                      <span class="label">撤离价格</span>
+                      <span class="value withdrawal-price">
+                        {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="personal-note-section">
+                    <div class="section-label"><el-icon><EditPen /></el-icon> 个人复盘笔记</div>
+                    <div v-if="review?.status === 'PENDING'" class="note-edit">
+                      <el-input
+                        v-model="holding.personalNote"
+                        type="textarea"
+                        :rows="2"
+                        placeholder="记录你对这只股票的复盘想法..."
+                        @blur="saveNote(holding)"
+                      />
+                    </div>
+                    <div v-else class="note-view">
+                      <ReviewNoteView :note="holding.personalNote" />
+                    </div>
+                  </div>
+
+                  <AiStockAssessmentPanel
+                    v-if="getAiAssessment(holding)"
+                    title="AI 复盘"
+                    :stock="getAiAssessment(holding)!"
+                  />
+                </div>
+              </div>
+            </div>
+          </template>
+          <el-empty v-else class="tab-empty" description="暂无普通持仓" :image-size="60" />
+        </el-tab-pane>
+
+        <!-- 关注：关注股票 + 关注股票购入检查 -->
+        <el-tab-pane label="关注" name="watchlist">
+          <!-- 关注股购入检查（只读） -->
+          <div v-if="purchaseCheckItems.length" class="purchase-check-section">
+            <div class="section-title">
+              <span>关注股票购入检查</span>
+              <el-tag size="small" type="success">已确认</el-tag>
+            </div>
+            <div class="purchase-check-list">
+              <div
+                v-for="item in purchaseCheckItems"
+                :key="item.watchlistId"
+                class="purchase-check-item"
+              >
+                <div class="purchase-check-head">
+                  <span class="stock-name">{{ item.stockName }}</span>
+                  <span class="stock-code">{{ item.stockCode }}</span>
+                  <el-tag
+                    v-if="item.aiSuggest"
+                    size="small"
+                    :type="purchaseSuggestType(item.aiSuggest)"
+                  >AI：{{ item.aiSuggest }}</el-tag>
+                  <el-tag
+                    v-if="item.manualDecision"
+                    size="small"
+                    effect="dark"
+                    :type="purchaseSuggestType(item.manualDecision)"
+                  >人工：{{ item.manualDecision }}</el-tag>
+                </div>
+                <div v-if="item.aiReason" class="purchase-check-reason">
+                  <span class="label">AI 理由</span>
+                  <span>{{ item.aiReason }}</span>
+                </div>
+                <div v-if="item.manualNote" class="purchase-check-reason">
+                  <span class="label">备注</span>
+                  <span>{{ item.manualNote }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <template v-if="groupedHoldings.watchlist.length">
+            <div class="holding-list">
+              <div class="holding-group watchlist-group">
+                <div class="group-header" :data-toc-key="'watchlist-group'">
+                  <span class="group-title">⭐ 关注股票</span>
+                  <el-tag size="small">{{ groupedHoldings.watchlist.length }} 只</el-tag>
+                </div>
+                <div
+                  v-for="(holding, index) in groupedHoldings.watchlist"
+                  :key="holding.id"
+                  class="holding-item"
+                  :data-toc-key="holding.stockCode"
+                >
+                  <div class="holding-header">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                      <span class="stock-index">{{ index + 1 }}</span>
+                      <span class="stock-name">{{ holding.stockName }}</span>
+                      <span class="stock-code">{{ holding.stockCode }}</span>
+                      <el-tag size="small" :type="getSecurityTypeMeta(holding.stockCode).tagType">
+                        {{ getSecurityTypeMeta(holding.stockCode).label }}
+                      </el-tag>
+                    </div>
+                    <div v-if="holding.pnlRatio !== undefined && holding.pnlRatio !== null" :class="['pnl-badge', Number(holding.pnlRatio) >= 0 ? 'profit' : 'loss']">
+                      {{ Number(holding.pnlRatio) >= 0 ? '+' : '' }}{{ Number(holding.pnlRatio).toFixed(2) }}%
+                    </div>
+                  </div>
+
+                  <!-- 关注检查信息 -->
+                  <div v-if="getWatchlistInfo(holding.stockCode)" class="channel-info">
+                    <el-tag v-if="getWatchlistInfo(holding.stockCode)?.aiSuggest" size="small" effect="dark" type="info">AI: {{ getWatchlistInfo(holding.stockCode)?.aiSuggest }}</el-tag>
+                    <el-tag v-if="getWatchlistInfo(holding.stockCode)?.manualDecision" size="small" effect="dark" :type="getWatchlistInfo(holding.stockCode)?.manualDecision === '不购入' ? 'danger' : getWatchlistInfo(holding.stockCode)?.manualDecision === '观望' ? 'warning' : 'success'">人工: {{ getWatchlistInfo(holding.stockCode)?.manualDecision }}</el-tag>
+                  </div>
+
+                  <div class="holding-grid">
+                    <div class="info-item" v-if="holding.quantity !== undefined && holding.quantity !== null">
+                      <span class="label">持仓数量</span>
+                      <span class="value">{{ holding.quantity }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
+                      <span class="label">成本价</span>
+                      <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
+                      <span class="label">现价</span>
+                      <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
+                      <span class="label">市值</span>
+                      <span class="value">¥{{ Number(holding.marketValue).toFixed(2) }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.unrealizedPnl !== undefined && holding.unrealizedPnl !== null">
+                      <span class="label">盈亏</span>
+                      <span :class="['value', Number(holding.unrealizedPnl) >= 0 ? 'profit-text' : 'loss-text']">
+                        {{ Number(holding.unrealizedPnl) >= 0 ? '+' : '' }}¥{{ Number(holding.unrealizedPnl).toFixed(2) }}
+                      </span>
+                    </div>
+                    <div class="info-item" v-if="holding.trendType">
+                      <span class="label">股价趋势</span>
+                      <span :class="['value', trendValueClass(holding.trendType)]">
+                        {{ holding.trendType === '无' ? '无' : `${holding.trendType} 第${holding.trendDays}天` }}
+                      </span>
+                    </div>
+                    <div class="info-item" v-if="holding.gridTier || getPoolField(holding.stockCode, 'gridTier')">
+                      <span class="label">使用档位</span>
+                      <span class="value">{{ holding.gridTier || getPoolField(holding.stockCode, 'gridTier') }}</span>
+                    </div>
+                    <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
+                      <span class="label">警戒价格</span>
+                      <span class="value warning-price">
+                        {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
+                      </span>
+                    </div>
+                    <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
+                      <span class="label">撤离价格</span>
+                      <span class="value withdrawal-price">
+                        {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="personal-note-section">
+                    <div class="section-label"><el-icon><EditPen /></el-icon> 个人复盘笔记</div>
+                    <div v-if="review?.status === 'PENDING'" class="note-edit">
+                      <el-input
+                        v-model="holding.personalNote"
+                        type="textarea"
+                        :rows="2"
+                        placeholder="记录你对这只股票的复盘想法..."
+                        @blur="saveNote(holding)"
+                      />
+                    </div>
+                    <div v-else class="note-view">
+                      <ReviewNoteView :note="holding.personalNote" />
+                    </div>
+                  </div>
+
+                  <AiStockAssessmentPanel
+                    v-if="getAiAssessment(holding)"
+                    title="AI 复盘"
+                    :stock="getAiAssessment(holding)!"
+                  />
+                </div>
+              </div>
+            </div>
+          </template>
+          <el-empty v-else-if="!purchaseCheckItems.length" class="tab-empty" description="暂无关注股票" :image-size="60" />
         </el-tab-pane>
       </el-tabs>
     </BaseCard>
@@ -575,6 +580,8 @@ import { ArrowLeft, EditPen, MagicStick, Refresh } from '@element-plus/icons-vue
 import { BaseCard } from '@/components/base'
 import AiStockAssessmentPanel from '@/components/AiStockAssessmentPanel.vue'
 import FloatingToc from '@/components/FloatingToc.vue'
+import SectorMa38ScorePanel from '@/components/reviews/SectorMa38ScorePanel.vue'
+import ReviewNoteView from '@/components/reviews/ReviewNoteView.vue'
 import { getReviewDetail, deleteReview, completeReview, updateHoldingNote } from '@/api/review'
 import { getStockPoolByCode } from '@/api/stockPool'
 import type { ReviewRecord, ReviewHolding, ChannelHoldingCheckItem } from '@/types'
@@ -588,7 +595,13 @@ const loading = ref(false)
 const aiLoading = ref(false)
 const review = ref<ReviewRecord | null>(null)
 
-/** 当前激活 Tab：summary-汇总 / holdings-持仓 / watchlist-关注 / channel-渠道商推荐 */
+/** 复盘日期（YYYY-MM-DD）：板块38评分按该日期取数（reviewTime 可能是 ISO 串或 "YYYY-MM-DD HH:mm"，统一取前10位） */
+const reviewDate = computed(() => {
+  const t = review.value?.reviewTime
+  return t ? String(t).slice(0, 10) : ''
+})
+
+/** 当前激活 Tab：summary-汇总 / channel-渠道商推荐 / sector-板块分析 / holdings-持仓 / watchlist-关注（贴合复盘环节顺序） */
 const activeTab = ref('summary')
 
 /** 关注股购入检查条目（有数据才展示） */

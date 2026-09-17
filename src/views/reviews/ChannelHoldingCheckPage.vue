@@ -122,7 +122,7 @@ const defaultPlanDate = computed(() => getNextWorkingDay(reviewDate.value || und
 
 const {
   showPlanDialog, planSubmitting, planDefaultContent, planStock,
-  handleAddPlan, handlePlanConfirm,
+  handleAddPlan, handlePlanConfirm, handleMemoConfirm,
 } = useReviewPlans({ currentHolding: null, currentNote: null })
 
 /** 每只股票行内「添加计划」：以选中股票打开计划弹窗 */
@@ -193,6 +193,7 @@ watch(reviewId, (id, prevId) => {
     :default-content="planDefaultContent"
     :loading="planSubmitting"
     @confirm="handlePlanConfirm"
+    @memo="handleMemoConfirm"
   />
 </template>
 

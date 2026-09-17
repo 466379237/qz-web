@@ -360,7 +360,7 @@ export function usePersonalReview() {
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
     fetchStockPlans, handleReviewPlan, handleReviewPlanConfirm,
-    handleAddPlan, handlePlanConfirm,
+    handleAddPlan, handlePlanConfirm, handleMemoConfirm,
   } = useReviewPlans({ currentHolding, currentNote })
 
   // 关联计划/关联事件折叠状态由数据驱动：无数据（加载完成且为空）自动收起，有数据自动展开；
@@ -1738,7 +1738,7 @@ export function usePersonalReview() {
     runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
     // 渠道商确认前置步骤 + 检查项 AI 自动启动链
     channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
-    handlePrev, handleNext, handleAddPlan, handlePlanConfirm,
+    handlePrev, handleNext, handleAddPlan, handlePlanConfirm, handleMemoConfirm,
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
     toggleSection,

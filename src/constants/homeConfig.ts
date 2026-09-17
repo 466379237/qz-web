@@ -16,6 +16,7 @@ export const HOME_CARD_CONFIG_GROUP = 'home'
 /** 各卡片组件（懒加载，避免首页全量预加载） */
 const MarketBreadthCard = defineAsyncComponent(() => import('@/views/home/components/MarketBreadthCard.vue'))
 const PendingPlansCard = defineAsyncComponent(() => import('@/views/home/components/PendingPlansCard.vue'))
+const MemoCard = defineAsyncComponent(() => import('@/views/home/components/MemoCard.vue'))
 const StopLossRiskCard = defineAsyncComponent(() => import('@/views/home/components/StopLossRiskCard.vue'))
 const HotspotTodayCard = defineAsyncComponent(() => import('@/views/home/components/HotspotTodayCard.vue'))
 const WeekAnalysisCard = defineAsyncComponent(() => import('@/views/home/components/WeekAnalysisCard.vue'))
@@ -29,6 +30,7 @@ const SectorMa38DirectionCard = defineAsyncComponent(() => import('@/views/home/
 export const HOME_CARD_DEFAULT_ORDER: string[] = [
   'marketBreadth',
   'pendingPlans',
+  'memos',
   'stopLossRisk',
   'hotspotToday',
   'weekAnalysis',
@@ -45,6 +47,7 @@ export const HOME_CARD_DEFAULT_ORDER: string[] = [
 export const HOME_CARD_NAME_MAP: Record<string, string> = {
   marketBreadth: '风向（大盘广度）',
   pendingPlans: '待办事件',
+  memos: '备忘录',
   stopLossRisk: '临近止损',
   hotspotToday: '热点风向·今天',
   weekAnalysis: '周分析',
@@ -61,6 +64,7 @@ export const HOME_CARD_NAME_MAP: Record<string, string> = {
 export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   marketBreadth: MarketBreadthCard,
   pendingPlans: PendingPlansCard,
+  memos: MemoCard,
   stopLossRisk: StopLossRiskCard,
   hotspotToday: HotspotTodayCard,
   weekAnalysis: WeekAnalysisCard,

@@ -340,6 +340,29 @@ export interface ReviewPlanDto {
   reviewNote?: string
 }
 
+/** 备忘录（无固定日期，个人复盘「添加备忘」留存，靠完成状态管理） */
+export interface Memo {
+  id: number
+  uuid: string
+  stockCode?: string
+  stockName?: string
+  title?: string
+  content?: string | null
+  priority?: number
+  isDone: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** 新建/编辑备忘录 */
+export interface MemoDto {
+  title?: string
+  content?: string
+  priority?: 1 | 2 | 3
+  stockCode?: string
+  stockName?: string
+}
+
 /** 定时计划周期类型 */
 export type ScheduledRecurType = 'WEEKLY' | 'MONTHLY' | 'DELIVERY' | 'WORKDAY'
 

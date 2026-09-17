@@ -94,6 +94,7 @@ declare module 'vue' {
     PlanFormDialog: typeof import('./src/components/PlanFormDialog.vue')['default']
     PlanReminderHost: typeof import('./src/components/PlanReminder/PlanReminderHost.vue')['default']
     ProfitDrawdownChart: typeof import('./src/components/stock/ProfitDrawdownChart.vue')['default']
+    ReviewNoteView: typeof import('./src/components/reviews/ReviewNoteView.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     ScheduleExecDialog: typeof import('./src/components/PlanReminder/ScheduleExecDialog.vue')['default']
