@@ -70,17 +70,6 @@ export const CONDITION_TRADING_GROUPS = [
   { key: 'lock', label: '锁定', props: ['stockLock', 'amountLock'] },
 ]
 
-/**
- * 渠道商参考字段配置（调入区间/止损区间）
- * 独立折叠卡片展示（个人复盘页「渠道商参考」），仅北向大师/乘风而上/早盘之星时显示
- * 自选、可转债池、ETF池不显示；也供股池新增弹窗拼接在策略字段后使用（弹窗内用 visible 显隐）
- * 注：仓位字段已按需求从卡片移除，但数据/标签/保存链路仍保留（见 CHANNEL_FIELD_PROPS）
- */
-export const CHANNEL_CONFIG_FIELDS = [
-  { prop: 'channelBuyRange', label: '调入区间', type: 'input', placeholder: '如 10.50-12.80', width: '150px' },
-  { prop: 'channelStopLossRange', label: '止损区间', type: 'input', placeholder: '如 9.50-10.00', width: '150px' },
-]
-
 /** 策略配置表单默认值 */
 export const STRATEGY_CONFIG_DEFAULTS = {
   pullbackLinePackage: '40_70',  // 默认套餐（警戒线40/撤离线70）
@@ -125,12 +114,16 @@ export const CONDITION_TRADING_DEFAULTS = {
   amountLock: undefined,           // 金额锁定（与股票锁定二选一）
 }
 
-/** 渠道商字段 prop 列表（调入区间/止损区间/仓位） */
+/**
+ * 渠道商字段 prop 列表（调入区间/止损区间/仓位）
+ * 「渠道商参考」卡片已按需求删除，数据/标签/保存链路仍保留（指标图头部标签展示），
+ * 该列表仅用于股票来源切到非渠道商时清空残留值
+ */
 export const CHANNEL_FIELD_PROPS = ['channelBuyRange', 'channelStopLossRange', 'channelPosition']
 
 /**
  * 渠道商来源白名单（北向大师 / 乘风而上 / 早盘之星）
- * 自选、可转债池(CB_POOL)、ETF池(ETF_POOL) 等非渠道商来源不展示「渠道商参考」
+ * 自选、可转债池(CB_POOL)、ETF池(ETF_POOL) 等非渠道商来源不参与渠道商信息自动回填
  * 兼容历史中文值
  */
 export const CHANNEL_STOCK_SOURCES = [

@@ -52,11 +52,11 @@
               </div>
               <div class="detail-item">
                 <span class="label">成本价</span>
-                <span class="value">{{ formatMoney(item?.costPrice) }}</span>
+                <span class="value">{{ formatPrice(item?.costPrice, stockCode) }}</span>
               </div>
               <div class="detail-item">
                 <span class="label">最新价</span>
-                <span class="value">{{ formatMoney(item?.latestPrice) }}</span>
+                <span class="value">{{ formatPrice(item?.latestPrice, stockCode) }}</span>
               </div>
               <div class="detail-item">
                 <span class="label">市值</span>
@@ -75,15 +75,15 @@
               </div>
               <div class="detail-item">
                 <span class="label">最高价</span>
-                <span class="value">{{ formatMoney(item?.highestPrice) }}</span>
+                <span class="value">{{ formatPrice(item?.highestPrice, stockCode) }}</span>
               </div>
               <div class="detail-item">
                 <span class="label">警戒价格</span>
-                <span class="value">{{ item?.warningPrice ? formatMoney(item.warningPrice) + '/股' : '-' }}</span>
+                <span class="value">{{ item?.warningPrice ? formatPrice(item.warningPrice, stockCode) + '/股' : '-' }}</span>
               </div>
               <div class="detail-item">
                 <span class="label">撤离价格</span>
-                <span class="value">{{ item?.withdrawalPrice ? formatMoney(item.withdrawalPrice) + '/股' : '-' }}</span>
+                <span class="value">{{ item?.withdrawalPrice ? formatPrice(item.withdrawalPrice, stockCode) + '/股' : '-' }}</span>
               </div>
               <div class="detail-item">
                 <span class="label">当前跌落</span>
@@ -400,7 +400,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { BaseCard, BaseForm, ConfirmDialog } from '@/components/base'
-import { formatMoney, formatPercent } from '@/utils/format'
+import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
 import { useStockIndicator } from '@/composables/useStockIndicator'
 import { getCachedDictOptions } from '@/composables/useDataDict'

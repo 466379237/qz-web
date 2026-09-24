@@ -3,9 +3,12 @@
  * 关注股票购入检查面板
  * 个人复盘末尾：AI 建议展示，AI 分析完成后自动确认放行（无需人工确认）
  */
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import type { WatchlistPurchaseCheck } from '@/types'
+import { updateWatchlist } from '@/api/watchlist'
+import { formatPrice } from '@/utils/format'
+import type { WatchlistPurchaseCheck, WatchlistPurchaseCheckItem } from '@/types'
 
 const props = defineProps<{
   check: WatchlistPurchaseCheck | null
@@ -59,11 +62,6 @@ function formatScore(score?: number | null) {
   return `${sign}${n}`
 }
 
-function formatPrice(val: number | null | undefined) {
-  if (val == null || !Number.isFinite(Number(val))) return '-'
-  return Number(val).toFixed(2)
-}
-
 function formatChange(val: number | null | undefined) {
   if (val == null || !Number.isFinite(Number(val))) return '-'
   const n = Number(val)
@@ -76,6 +74,63 @@ function suggestTagType(suggest: string | null | undefined) {
   if (suggest === '不购入') return 'danger'
   if (suggest === '观望') return 'warning'
   return 'info'
+}
+
+/* ========== 关注等级双击手动调整 ========== */
+
+/** 关注等级 → 累计积分代表值（取档位边界，派生回同一档位且远离 -5 自动退出线） */
+const LEVEL_SCORE: Record<string, number> = { ACTIVE: 2, NORMAL: 0, CAUTION: -1 }
+
+/** 关注等级下拉选项 */
+const LEVEL_OPTIONS = [
+  { label: '积极关注', value: 'ACTIVE' },
+  { label: '普通关注', value: 'NORMAL' },
+  { label: '谨慎关注', value: 'CAUTION' },
+]
+
+const editingWatchlistId = ref<number | null>(null) // 正在编辑的关注股 ID
+const editingLevel = ref('') // 下拉当前选中等级
+const levelSaving = ref(false) // 等级保存中
+const levelSelectRefs = new Map<number, any>() // watchlistId → el-select 实例（用于自动展开下拉）
+
+/** 退出编辑态，恢复为标签展示 */
+function cancelEditLevel() {
+  editingWatchlistId.value = null
+  editingLevel.value = ''
+}
+
+/** 双击等级标签进入编辑态，并自动展开下拉 */
+function startEditLevel(item: WatchlistPurchaseCheckItem) {
+  editingWatchlistId.value = item.watchlistId
+  editingLevel.value = item.watchLevel || 'NORMAL'
+  nextTick(() => levelSelectRefs.get(item.watchlistId)?.toggleMenu?.())
+}
+
+/** 选择等级后写库：直接改写累计积分，后端同步派生关注等级 */
+async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
+  const target = editingLevel.value
+  // 同档位不发请求，避免无意义改分
+  if (!target || target === item.watchLevel) {
+    cancelEditLevel()
+    return
+  }
+  const score = LEVEL_SCORE[target]
+  levelSaving.value = true
+  try {
+    const res = await updateWatchlist(item.watchlistId, { watchScore: score })
+    if (res.code === 0) {
+      item.watchScore = score
+      item.watchLevel = target
+      ElMessage.success(`已将 ${item.stockName || item.stockCode} 调整为「${watchLevelLabel(target)}」`)
+    } else {
+      ElMessage.error(res.message || '调整关注等级失败')
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.message || '调整关注等级失败')
+  } finally {
+    levelSaving.value = false
+    cancelEditLevel()
+  }
 }
 </script>
 
@@ -138,19 +193,41 @@ function suggestTagType(suggest: string | null | undefined) {
       </div>
 
       <div class="wpc-list">
-        <div v-for="item in items" :key="item.watchlistId" class="wpc-item">
+        <!-- data-toc-key：供右侧悬浮目录的股票子项滚动定位（key 与目录子项一一对应） -->
+        <div
+          v-for="item in items"
+          :key="item.watchlistId"
+          :data-toc-key="`wpc-stock-${item.watchlistId}`"
+          class="wpc-item"
+        >
           <div class="wpc-item-head">
             <span class="wpc-name">{{ item.stockName }}</span>
             <el-tag size="small" type="info">{{ item.stockCode }}</el-tag>
-            <!-- 关注级别 + 累计积分：源自关注股 watch_score/watch_level -->
-            <el-tag
-              v-if="item.watchLevel"
+            <!-- 关注级别 + 累计积分：源自关注股 watch_score/watch_level；双击标签可手动调整等级 -->
+            <el-select
+              v-if="item.watchLevel && editingWatchlistId === item.watchlistId"
+              :ref="(el: any) => { if (el) levelSelectRefs.set(item.watchlistId, el); else levelSelectRefs.delete(item.watchlistId) }"
+              v-model="editingLevel"
               size="small"
+              class="wpc-level-select"
+              :loading="levelSaving"
+              :disabled="levelSaving"
+              @change="handleLevelChange(item)"
+              @visible-change="(visible: boolean) => { if (!visible && !levelSaving) cancelEditLevel() }"
+            >
+              <el-option v-for="opt in LEVEL_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+            </el-select>
+            <el-tag
+              v-else-if="item.watchLevel"
+              size="small"
+              class="wpc-level-tag"
               :type="watchLevelTagType(item.watchLevel)"
+              title="双击可调整关注等级"
+              @dblclick.stop="startEditLevel(item)"
             >{{ watchLevelLabel(item.watchLevel) }}</el-tag>
             <span v-if="item.watchScore != null" class="wpc-score">{{ formatScore(item.watchScore) }}分</span>
             <span class="wpc-quote">
-              {{ formatPrice(item.price) }}
+              {{ formatPrice(item.price, item.stockCode) }}
               <span :class="['wpc-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
                 {{ formatChange(item.changePct) }}
               </span>
@@ -253,6 +330,14 @@ function suggestTagType(suggest: string | null | undefined) {
   font-size: 12px;
   font-weight: 600;
   color: var(--el-text-color-regular);
+}
+/* 关注等级标签：双击可编辑的视觉提示 */
+.wpc-level-tag {
+  cursor: pointer;
+}
+/* 关注等级下拉：宽度与标签接近，避免行内跳动 */
+.wpc-level-select {
+  width: 104px;
 }
 .wpc-chg.up { color: var(--rise); }
 .wpc-chg.down { color: var(--fall); }

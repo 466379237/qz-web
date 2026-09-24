@@ -81,11 +81,11 @@
               </div>
               <div class="info-item">
                 <span class="label">成本价</span>
-                <span class="value">{{ formatMoney(detail?.avgCostPrice || 0) }}</span>
+                <span class="value">¥{{ formatPrice(detail?.avgCostPrice || 0, stockCode) }}</span>
               </div>
               <div class="info-item">
                 <span class="label">现价</span>
-                <span class="value">{{ formatMoney(detail?.latestPrice || 0) }}</span>
+                <span class="value">¥{{ formatPrice(detail?.latestPrice || 0, stockCode) }}</span>
               </div>
               <div class="info-item">
                 <span class="label">市值</span>
@@ -134,13 +134,13 @@
               <div class="info-item">
                 <span class="label">警戒价格</span>
                 <span class="value warning-price">
-                  {{ stockPoolData?.warningPrice != null ? Number(stockPoolData.warningPrice).toFixed(3) : '-' }}
+                  {{ stockPoolData?.warningPrice != null ? formatPrice(stockPoolData.warningPrice, stockCode) : '-' }}
                 </span>
               </div>
               <div class="info-item">
                 <span class="label">撤离价格</span>
                 <span class="value withdrawal-price">
-                  {{ stockPoolData?.withdrawalPrice != null ? Number(stockPoolData.withdrawalPrice).toFixed(3) : '-' }}
+                  {{ stockPoolData?.withdrawalPrice != null ? formatPrice(stockPoolData.withdrawalPrice, stockCode) : '-' }}
                 </span>
               </div>
               <div class="info-item">
@@ -296,7 +296,7 @@ import { getStockPoolByCode } from '@/api/stockPool'
 import { getDataDicts } from '@/api/dataDict'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { getSysConfigByKey } from '@/api/sysConfig'
-import { formatMoney, formatPercent } from '@/utils/format'
+import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
 import { useHoldingStore } from '@/stores/holding'
 import StatCard from '@/views/dashboard/StatCard.vue'
 import RiskConfigDialog from './RiskConfigDialog.vue'
@@ -479,8 +479,8 @@ watch(roundGroups, (groups) => {
 const snapshotColumns: ColumnConfig[] = [
   { prop: 'snapshotDate', label: '快照日期', width: 110 },
   { prop: 'quantity', label: '持仓数量', width: 90, align: 'right', formatter: (row) => `${row.quantity} 股` },
-  { prop: 'costPrice', label: '成本价', width: 100, align: 'right', formatter: (row) => `¥${Number(row.costPrice).toFixed(3)}` },
-  { prop: 'latestPrice', label: '最新价', width: 100, align: 'right', formatter: (row) => `¥${Number(row.latestPrice).toFixed(3)}` },
+  { prop: 'costPrice', label: '成本价', width: 100, align: 'right', formatter: (row) => `¥${formatPrice(row.costPrice, stockCode)}` },
+  { prop: 'latestPrice', label: '最新价', width: 100, align: 'right', formatter: (row) => `¥${formatPrice(row.latestPrice, stockCode)}` },
   { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
   { prop: 'unrealizedPnl', label: '盈亏', width: 130, align: 'right' },
   { prop: 'assessedStatus', label: '持股状态', width: 85 },

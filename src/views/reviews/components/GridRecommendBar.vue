@@ -35,6 +35,7 @@ import { usePersonalReviewContext } from '../composables/usePersonalReviewContex
 import { buildCurrentAiAssessment } from '../reviewFormatters'
 import { getSysConfigByKey } from '@/api/sysConfig'
 import { splitGridTradingValue } from '@/utils/gridTradingDict'
+import { getPriceDigits } from '@/utils/format'
 
 /** 网格金额配置键（常用设置「网格交易」分组） */
 const GRID_AMOUNT_CONFIG_KEY = 'grid_trading_amount'
@@ -82,13 +83,16 @@ onMounted(async () => {
   } catch (_) { /* 读取失败保留默认值 5000 */ }
 })
 
-/** 文案格式化：数值缺失显示 '-'（股票3位小数与警戒价卡片一致） */
-const fmt = (val, digits = 3) => (val == null || !Number.isFinite(Number(val)) ? '-' : Number(val).toFixed(digits))
+/** 价格小数位（股票 2 位 / ETF·转债 3 位），随当前持仓类型变化 */
+const priceDigits = computed(() => getPriceDigits(currentHolding.value?.stockCode))
+
+/** 文案格式化：数值缺失显示 '-'；价格默认按证券类型取小数位（可显式传 digits 覆盖） */
+const fmt = (val, digits = priceDigits.value) => (val == null || !Number.isFinite(Number(val)) ? '-' : Number(val).toFixed(digits))
 
 const warningPriceText = computed(() => fmt(currentWarningPrice.value))
-const ma3Text = computed(() => fmt(ma38Values.value.ma3, 2))
-const ma8Text = computed(() => fmt(ma38Values.value.ma8, 2))
-const closeText = computed(() => fmt(currentClose.value, 2))
+const ma3Text = computed(() => fmt(ma38Values.value.ma3))
+const ma8Text = computed(() => fmt(ma38Values.value.ma8))
+const closeText = computed(() => fmt(currentClose.value))
 
 /** 相差文案：带符号百分比 + 较昨日放大/缩小（口径与 AI 面板胶囊一致） */
 const diffText = computed(() => {

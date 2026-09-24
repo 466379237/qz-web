@@ -140,4 +140,13 @@ function goDetail(stockCode: string) {
 .down {
   color: var(--el-color-success);
 }
+
+/* 方向标签边框与文字同色：EP plain 效果默认边框为浅蓝，这里覆盖变量对齐文字色 */
+.el-tag.up {
+  --el-tag-border-color: var(--el-color-danger);
+}
+
+.el-tag.down {
+  --el-tag-border-color: var(--el-color-success);
+}
 </style>

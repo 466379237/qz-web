@@ -42,7 +42,7 @@
           <el-sub-menu index="/investment">
             <template #title><el-icon><TrendCharts /></el-icon><span>投资意向</span></template>
             <el-menu-item index="/investment/hotspots"><span>热点风向</span></el-menu-item>
-            <el-menu-item index="/investment/month-sectors"><span>本月投资板块</span></el-menu-item>
+            <el-menu-item index="/investment/sectors"><span>投资板块</span></el-menu-item>
             <el-menu-item index="/investment/events"><span>关注事件</span></el-menu-item>
             <el-menu-item index="/investment/channels"><span>渠道商管理</span></el-menu-item>
             <el-menu-item index="/investment/stocks"><span>关注股票</span></el-menu-item>

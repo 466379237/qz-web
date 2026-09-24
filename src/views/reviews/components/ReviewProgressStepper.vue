@@ -6,7 +6,7 @@
       :key="ph.key"
       class="review-step"
       :class="stepClass(i)"
-      :aria-disabled="i > reached"
+      :aria-disabled="i > clickLimit"
       @click="handleClick(i)"
     >
       <div class="review-step__head">
@@ -19,6 +19,8 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+
 defineOptions({ name: 'ReviewProgressStepper' })
 
 const props = defineProps({
@@ -26,27 +28,34 @@ const props = defineProps({
   current: { type: Number, required: true },
   /** 数据实际已达的最高环节序号（0-4，-1 表示 AI 未完成锁定） */
   reached: { type: Number, default: -1 },
+  /** 可点击上限（默认等于 reached）：用于「已达进入条件、尚待人工确认」的下一环节提前放开点击 */
+  clickable: { type: Number, default: null },
   /** 环节元数据（[{ key, label }, ...]，顺序即序号） */
   phases: { type: Array, required: true },
 })
 
 const emit = defineEmits(['select'])
 
+/** 实际可点击上限：未显式传入时与 reached 一致（保持旧行为） */
+const clickLimit = computed(() => (props.clickable == null ? props.reached : props.clickable))
+
 /**
- * 环节状态：current 高亮 / done 已到达可回跳 / idle 未到达置灰
+ * 环节状态：current 高亮 / done 已到达可回跳 / pending 已达进入条件待确认（可点击） / idle 未达置灰
  * done 判定为「非当前且 index <= reached」：即使回跳到早期环节，
  * 所有到达过的后续环节也保持可回跳（避免最末端被误判为 idle）
  */
 const stepClass = (i) => (i === props.current
   ? 'review-step--current'
-  : i <= props.reached ? 'review-step--done' : 'review-step--idle')
+  : i <= props.reached
+    ? 'review-step--done'
+    : i <= clickLimit.value ? 'review-step--pending' : 'review-step--idle')
 
 /** 圆点文本：当前环节显示序号，已到达环节显示对勾 */
 const stepDot = (i) => (i === props.current || i > props.reached ? i + 1 : '✓')
 
-/** 仅允许点击当前或已到达环节（未达环节禁止前跳） */
+/** 仅允许点击当前或可点击上限内的环节（未达环节禁止前跳） */
 const handleClick = (i) => {
-  if (i <= props.reached) emit('select', i)
+  if (i <= clickLimit.value) emit('select', i)
 }
 </script>
 
@@ -162,6 +171,26 @@ const handleClick = (i) => {
 
 .review-step--idle .review-step__label {
   color: var(--el-text-color-placeholder);
+}
+
+/* pending：已达进入条件但尚未人工确认的下一环节，可点击进入（与 idle 的灰色不可点明确区分） */
+.review-step--pending {
+  cursor: pointer;
+}
+
+.review-step--pending .review-step__dot {
+  color: var(--el-color-primary);
+  border: 2px dashed var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+}
+
+.review-step--pending .review-step__label {
+  color: var(--text-secondary);
+}
+
+.review-step--pending:hover .review-step__dot {
+  border-style: solid;
+  border-color: var(--el-color-primary);
 }
 
 /* ===== 交互反馈：可点击步骤 hover 放大、按压回弹，idle 无反馈 ===== */

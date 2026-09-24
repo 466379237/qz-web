@@ -143,10 +143,10 @@
             <el-tag type="warning" size="small">{{ viewingPlan.completionRate }}%</el-tag>
           </el-descriptions-item>
           <el-descriptions-item v-if="viewingPlan.targetPrice" label="目标价格">
-            ¥{{ viewingPlan.targetPrice?.toFixed(3) }}
+            ¥{{ formatPrice(viewingPlan.targetPrice, viewingPlan.stockCode) }}
           </el-descriptions-item>
           <el-descriptions-item v-if="viewingPlan.actualPrice" label="实际价格">
-            ¥{{ viewingPlan.actualPrice?.toFixed(3) }}
+            ¥{{ formatPrice(viewingPlan.actualPrice, viewingPlan.stockCode) }}
           </el-descriptions-item>
           <el-descriptions-item v-if="viewingPlan.reviewedAt" label="复盘时间">
             {{ formatDateTime(viewingPlan.reviewedAt) }}
@@ -205,6 +205,7 @@ import PlanListDialog from './PlanListDialog.vue'
 import ReviewPlanDialog from './ReviewPlanDialog.vue'
 // @ts-ignore - holidays.js 无类型声明
 import { getHolidayMap } from '@/utils/holidays'
+import { formatPrice } from '@/utils/format'
 
 const store = useWeeklyPlanStore()
 const eventStore = useCalendarEventStore()
@@ -547,7 +548,7 @@ async function handleExportNextWorkday() {
     const lines = plans.map((p) => {
       const action = actionLabel(p.action)
       const status = statusLabel(p.status)
-      const priceStr = p.targetPrice != null ? ` @ ¥${p.targetPrice.toFixed(3)}` : ''
+      const priceStr = p.targetPrice != null ? ` @ ¥${formatPrice(p.targetPrice, p.stockCode)}` : ''
       const noteStr = p.note ? ` | ${p.note}` : ''
       return `${action} ${p.stockName}(${p.stockCode})${priceStr} | ${status}${noteStr}`
     })

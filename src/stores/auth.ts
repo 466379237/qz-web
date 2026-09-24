@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { login as loginApi, logout as logoutApi, getProfile, changePassword as changePasswordApi } from '@/api/auth'
+import { warmupSectorMa38 } from '@/api/monthlySector'
 import type { User, LoginDto, ChangePasswordDto } from '@/types'
 import { useTabsStore } from '@/stores/tabs'
 
@@ -11,6 +12,51 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => !!token.value)
   /** 是否为超级管理员（可建号） */
   const isSuperAdmin = computed(() => user.value?.role === 'SUPER_ADMIN')
+
+  /** 板块38自动分析起始小时（与后端 MA38_AUTO_START_HOUR 对齐）：15:00 前只登记定时器，到点再触发 */
+  const MA38_WARMUP_HOUR = 15
+  /** 预热定时器 + 「当日已触发」标记（页面会话级，刷新后重置；后端为幂等，重复触发不会重复分析） */
+  let ma38WarmupTimer: ReturnType<typeof setTimeout> | null = null
+  let ma38WarmupFiredDay = ''
+
+  /** 本地日期键 YYYY-MM-DD（用于「当日只触发一次」判定，避免时区偏移） */
+  function localDayKey(d: Date = new Date()): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+
+  /** 清除预热定时器（登出 / 登录态失效时调用，停止「登录状态中」的自动分析） */
+  function clearMa38WarmupTimer() {
+    if (ma38WarmupTimer) {
+      clearTimeout(ma38WarmupTimer)
+      ma38WarmupTimer = null
+    }
+  }
+
+  /** 触发一次预热（当日仅一次；后端按开关与时间门禁决定是否真正启动后台分析） */
+  function fireMa38Warmup() {
+    ma38WarmupTimer = null
+    const day = localDayKey()
+    if (!token.value || ma38WarmupFiredDay === day) return
+    ma38WarmupFiredDay = day
+    void warmupSectorMa38().catch(() => {})
+  }
+
+  /**
+   * 登记板块38自动分析（仅登录态下生效，幂等）：
+   * 15:00 前 → 设「今天 15:00」定时器，保持登录在线到点自动触发；
+   * 15:00 后 → 立即触发（后端读库优先，已成功板块当日不会重复分析）
+   */
+  function scheduleSectorMa38Warmup() {
+    clearMa38WarmupTimer()
+    const day = localDayKey()
+    if (!token.value || ma38WarmupFiredDay === day) return
+    const now = new Date()
+    const target = new Date(now)
+    target.setHours(MA38_WARMUP_HOUR, 0, 0, 0)
+    const delay = target.getTime() - now.getTime()
+    if (delay <= 0) fireMa38Warmup()
+    else ma38WarmupTimer = setTimeout(fireMa38Warmup, delay)
+  }
 
   /**
    * 清理 localStorage 与 sessionStorage 中的 token/user
@@ -38,12 +84,15 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const res = await getProfile()
       user.value = res.data
+      // 已登录进入系统（含刷新页面）：登记板块38自动分析（幂等，15:00 前只登记定时器）
+      scheduleSectorMa38Warmup()
       return true
     } catch {
       // token 无效或后端不可用，清除登录态
       token.value = null
       user.value = null
       clearAuthStorage()
+      clearMa38WarmupTimer()
       useTabsStore().clearTabs()
       return false
     }
@@ -69,6 +118,9 @@ export const useAuthStore = defineStore('auth', () => {
     // （因为 request 拦截器是 localStorage || sessionStorage 顺序读取，这一步可以彻底防止串号）
     oppositeStorage.removeItem('token')
     oppositeStorage.removeItem('user')
+    // 4. 板块38自动分析：15:00 前只登记定时器（保持登录在线到点触发），15:00 后登录立即触发；
+    //    不 await、失败静默（后端另有开关与时间门禁，仅预热加速，不影响业务跳转）
+    scheduleSectorMa38Warmup()
     return res
   }
 
@@ -78,6 +130,8 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = null
     user.value = null
     clearAuthStorage()
+    // 停止「登录状态中」的板块38自动分析（15:00 定时器随之作废）
+    clearMa38WarmupTimer()
     // 清空多页签缓存，避免下次登录残留
     useTabsStore().clearTabs()
   }

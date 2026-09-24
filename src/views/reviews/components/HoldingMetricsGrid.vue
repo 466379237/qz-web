@@ -4,7 +4,7 @@
     <!-- 收盘价：来自接口日K，副文案为复盘/交易日 -->
     <div class="metric-item">
       <span class="metric-label">收盘价</span>
-      <span class="metric-value">{{ formatClosePrice(currentHolding.latestPrice) }}</span>
+      <span class="metric-value">{{ formatClosePrice(currentHolding.latestPrice, currentHolding.stockCode) }}</span>
       <span v-if="currentReviewDate" class="metric-sub">收盘 {{ currentReviewDate }}</span>
     </div>
     <!-- 成本卡片：主显成本价；右上角悬停提示持有股价成本 / 持有成本 -->
@@ -26,11 +26,11 @@
     </div>
     <div class="metric-item">
       <span class="metric-label">警戒价格</span>
-      <span class="metric-value warning-price">{{ currentWarningPrice != null ? currentWarningPrice.toFixed(3) : '-' }}</span>
+      <span class="metric-value warning-price">{{ formatPrice(currentWarningPrice, currentHolding.stockCode) }}</span>
     </div>
     <div class="metric-item">
       <span class="metric-label">撤离价格</span>
-      <span class="metric-value withdrawal-price">{{ currentWithdrawalPrice != null ? currentWithdrawalPrice.toFixed(3) : '-' }}</span>
+      <span class="metric-value withdrawal-price">{{ formatPrice(currentWithdrawalPrice, currentHolding.stockCode) }}</span>
     </div>
     <div class="metric-item">
       <span class="metric-label">持仓数量</span>
@@ -103,7 +103,7 @@ import { computed } from 'vue'
 import { QuestionFilled, Edit } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
-  formatClosePrice, formatHighestProfit, formatPnlClass,
+  formatClosePrice, formatHighestProfit, formatPnlClass, formatPrice,
 } from '../reviewFormatters'
 
 /** 点击「调整」按钮：由父页面打开调整最高盈利弹窗 */

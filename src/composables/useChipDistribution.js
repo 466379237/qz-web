@@ -6,6 +6,7 @@
  */
 import { ref, computed, unref, watch } from 'vue'
 import { getChipDistribution, getChipDistributionHistory } from '@/api/stockKline'
+import { getPriceDigits } from '@/utils/format'
 
 /** 阶段 → el-tag 类型映射（红=强势/风险离场绿=警示语义按笔记色卡，建仓/拉升红、洗盘橙、破位/出货绿、观望灰） */
 export const STAGE_TAG_TYPE = {
@@ -22,12 +23,14 @@ export const STAGE_TAG_TYPE = {
  * yAxis=价格档（category，下低上高），获利盘（价≤现价）红、套牢盘蓝
  * markLine 标现价与平均成本；tooltip 显示档位筹码占比
  */
-export function buildChipOption(dist) {
+export function buildChipOption(dist, code) {
   if (!dist || !dist.bins?.length) return null
 
   const total = dist.bins.reduce((s, b) => s + (b.shares || 0), 0) || 1
-  // 价格档标签（保留2位小数；80 档仅隔档显示避免拥挤）
-  const priceLabels = dist.bins.map((b) => b.price.toFixed(2))
+  // 价格小数位按证券类型（股票 2 位 / ETF·转债 3 位）
+  const digits = getPriceDigits(code)
+  // 价格档标签（80 档仅隔档显示避免拥挤）
+  const priceLabels = dist.bins.map((b) => b.price.toFixed(digits))
 
   // category 轴上 markLine 必须精确命中档位标签：把现价/成本吸附到最近 bin
   const snapLabel = (price) => {
@@ -54,7 +57,7 @@ export function buildChipOption(dist) {
         const pct = ((bin.shares / total) * 100).toFixed(2)
         const color = bin.isProfit ? '#f56c6c' : '#409eff'
         return [
-          `<div style="font-weight:500;margin-bottom:2px">¥${bin.price.toFixed(2)}</div>`,
+          `<div style="font-weight:500;margin-bottom:2px">¥${bin.price.toFixed(digits)}</div>`,
           `<div style="color:${color}">${bin.isProfit ? '获利盘' : '套牢盘'}：${pct}%</div>`,
         ].join('')
       },
@@ -108,13 +111,13 @@ export function buildChipOption(dist) {
               yAxis: currentLabel,
               name: '现价',
               lineStyle: { color: '#e6a23c' },
-              label: { formatter: `现价 ${dist.currentPrice.toFixed(2)}`, color: '#e6a23c' },
+              label: { formatter: `现价 ${dist.currentPrice.toFixed(digits)}`, color: '#e6a23c' },
             },
             {
               yAxis: costLabel,
               name: '平均成本',
               lineStyle: { color: '#909399' },
-              label: { formatter: `成本 ${dist.avgCost.toFixed(2)}`, color: '#909399' },
+              label: { formatter: `成本 ${dist.avgCost.toFixed(digits)}`, color: '#909399' },
             },
           ],
         },
@@ -225,7 +228,7 @@ export function useChipDistribution(params) {
   const stageReasons = computed(() => stage.value?.reasons || [])
 
   /** 今日实时筹码峰 option */
-  const chipOption = computed(() => buildChipOption(distribution.value))
+  const chipOption = computed(() => buildChipOption(distribution.value, stockCodeValue.value))
 
   // ===== 历史回溯 =====
   /** 最近一条已存快照（= 今日/最新基准） */
@@ -247,7 +250,7 @@ export function useChipDistribution(params) {
     selectedSnapshot.value ? selectedSnapshot.value.distribution : distribution.value,
   )
   /** 展示用 option（历史/实时共用同一构造器） */
-  const displayOption = computed(() => buildChipOption(displayedDistribution.value))
+  const displayOption = computed(() => buildChipOption(displayedDistribution.value, stockCodeValue.value))
 
   /** 展示用阶段信息 */
   const displayStage = computed(() => (selectedSnapshot.value ? selectedSnapshot.value.stage : stage.value))

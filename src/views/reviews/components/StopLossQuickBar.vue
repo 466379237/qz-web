@@ -21,7 +21,7 @@
         v-if="activeSourceRef === 'CUSTOM'"
         v-model="customPriceRef"
         :min="0"
-        :precision="3"
+        :precision="priceDigits"
         :controls="false"
         size="small"
         placeholder="自定义价"
@@ -63,6 +63,7 @@ defineOptions({ name: 'StopLossQuickBar' })
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { isChannelStockSource } from '@/constants/strategyConfig'
+import { getPriceDigits } from '@/utils/format'
 import { parsePriceRange } from '@/composables/useHoldingTrendCharts'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { buildCurrentAiAssessment } from '../reviewFormatters'
@@ -73,6 +74,9 @@ const {
   currentWarningPrice, currentWithdrawalPrice,
   officialQuote, aiReviewResult,
 } = usePersonalReviewContext()
+
+/** 当前持仓的价格小数位（股票 2 位 / ETF·转债 3 位），驱动自定义止损价输入精度与展示 */
+const priceDigits = computed(() => getPriceDigits(currentHolding.value?.stockCode))
 
 /** 止损来源选项定义（key 与后端 stop_loss_source 落库值一致）；「推荐」仅在渠道商来源且止损区间有值时动态追加 */
 const BASE_SOURCE_DEFS = [
@@ -138,9 +142,9 @@ function toPrice(val) {
   return Number.isFinite(n) && n > 0 ? n : null
 }
 
-/** 价格文案：股票3位小数（与止损价 precision 对齐），缺失 '-' */
+/** 价格文案：按证券类型取小数位（股票 2 位 / ETF·转债 3 位），缺失 '-' */
 function priceText(val) {
-  return val == null ? '-' : Number(val).toFixed(3)
+  return val == null ? '-' : Number(val).toFixed(getPriceDigits(currentHolding.value?.stockCode))
 }
 
 /**

@@ -4,6 +4,7 @@
  * 有状态的计算（trendText/currentVolume 等）保留在使用它们的子组件内。
  */
 import { mapToStockAiAssessment } from '@/types/stockAi'
+import { getPriceDigits } from '@/utils/format'
 
 /**
  * 构建当前持股的统一 AI 评估结构（与股票测评页一致）
@@ -71,11 +72,18 @@ export function formatPnlClass(val) {
   return ''
 }
 
-/** 收盘价格式化：无值显示 -（禁止用假数据凑数） */
-export function formatClosePrice(val) {
+/** 收盘价格式化：按证券类型取小数位，无值或非正数显示 -（禁止用假数据凑数） */
+export function formatClosePrice(val, code) {
   const num = Number(val)
   if (val == null || val === '' || isNaN(num) || num <= 0) return '-'
-  return num.toFixed(3)
+  return num.toFixed(getPriceDigits(code))
+}
+
+/** 价格格式化：按证券类型取小数位（股票 2 / ETF·转债 3），支持负值，空值显示 - */
+export function formatPrice(val, code) {
+  const num = Number(val)
+  if (val == null || val === '' || isNaN(num)) return '-'
+  return num.toFixed(getPriceDigits(code))
 }
 
 /** 日期归一为 YYYY-MM-DD（关联事件评估/关注时间展示） */

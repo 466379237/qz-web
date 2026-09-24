@@ -1,6 +1,6 @@
 /**
- * 本月投资板块 API
- * 用户按月从概念板块库中多选投资方向（1~5 个）
+ * 投资板块 API
+ * 用户从概念板块库中多选投资方向（1~5 个，用户级单一选择，不按月隔离）
  */
 import { get, post, put } from './request'
 import type {
@@ -10,16 +10,22 @@ import type {
   SectorHeatItem,
   SectorMa38IndicatorItem,
   SectorMa38Indicators,
+  SectorMa38ScoreHistoryItem,
 } from '@/types'
 
-/** 查询某年月的已选投资板块 */
-export function getMonthlySectorSelections(params: { year: number; month: number }) {
-  return get<MonthlySectorSelectionItem[]>('/monthly-sectors', params)
+/** 查询用户已选投资板块 */
+export function getMonthlySectorSelections() {
+  return get<MonthlySectorSelectionItem[]>('/monthly-sectors')
 }
 
-/** 保存某年月的投资板块（替换式，conceptIds 为该月完整选择） */
+/** 保存投资板块（替换式，conceptIds 为完整选择） */
 export function saveMonthlySectorSelections(data: SaveMonthlySectorSelectionDto) {
   return put<MonthlySectorSelectionItem[]>('/monthly-sectors', data)
+}
+
+/** 登录后板块38评分预热（后端按 sys_configs.ma38_auto_query 开关决定是否真正启动后台查询） */
+export function warmupSectorMa38() {
+  return post<{ started: boolean; reason?: string }>('/monthly-sectors/ma38-warmup', {})
 }
 
 /** 概念板块热度列表（有效期窗口内积分，可为负）；lastScoredAt=最近一次打分时间 */
@@ -92,9 +98,22 @@ export function saveSectorMa38Scores(data: {
 /** 单/多板块手动重算（无法获取数据的板块手动重触发），成功后返回这些板块的最新状态供就地更新
  *  date：复盘日期（YYYY-MM-DD，可空）；单板块合成也可能偏慢，沿用 300s 超时 */
 export function retrySectorMa38Scores(conceptIds: number[], date?: string) {
-  return post<Array<{ conceptId: number; name: string; boardCode: string | null; stockCount: number; indicators: SectorMa38Indicators | null; dataStatus: 'ok' | 'no_data' }>>(
+  return post<Array<{ conceptId: number; name: string; boardCode: string | null; stockCount: number; indicators: SectorMa38Indicators | null; dataStatus: 'ok' | 'no_data'; dataSource?: 'mx' | 'eastmoney' | null }>>(
     '/monthly-sectors/ma38-retry',
     { conceptIds, date: date || undefined },
     { timeout: 300000 },
   )
+}
+
+/** 某板块的38评分落库记录（按交易日倒序，含每日热度分值），供「加分项明细」弹窗列表 */
+export function getSectorMa38ScoreHistory(conceptId: number) {
+  return get<SectorMa38ScoreHistoryItem[]>('/monthly-sectors/ma38-score-history', { conceptId })
+}
+
+/** 删除某板块某交易日的38评分记录 + 该日热度分值记录（热度为全市场公共数据，删除后影响所有热度聚合口径） */
+export function deleteSectorMa38ScoreRecord(conceptId: number, tradeDate: string) {
+  return post<{ scoreDeleted: number; heatDeleted: number }>('/monthly-sectors/ma38-score-delete', {
+    conceptId,
+    tradeDate,
+  })
 }

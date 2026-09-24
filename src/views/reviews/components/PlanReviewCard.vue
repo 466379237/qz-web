@@ -50,7 +50,7 @@
                   <el-tag :type="actionTagType(plan.action)" size="small" effect="light">
                     {{ actionLabel(plan.action) }}
                   </el-tag>
-                  <span v-if="plan.targetPrice" class="plan-item__price">¥{{ plan.targetPrice?.toFixed(3) }} 目标价</span>
+                  <span v-if="plan.targetPrice" class="plan-item__price">¥{{ formatPrice(plan.targetPrice, plan.stockCode || currentHolding?.stockCode) }} 目标价</span>
                   <span class="plan-item__date">📅 {{ normalizePlanDate(plan.planDate) }}</span>
                   <el-tag :type="planStatusTagType(plan.status)" size="small" effect="plain">
                     {{ planStatusLabel(plan.status) }}
@@ -117,7 +117,7 @@ import { ElMessage } from 'element-plus'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
-  actionLabel, actionTagType, planStatusLabel, planStatusTagType,
+  actionLabel, actionTagType, planStatusLabel, planStatusTagType, formatPrice,
 } from '../reviewFormatters'
 
 /** 个人复盘共享上下文 */
@@ -125,6 +125,7 @@ const {
   sectionCollapseMap, toggleSection,
   stockPlansLoading, currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
   handleAddPlan, handleReviewPlan,
+  currentHolding,
 } = usePersonalReviewContext()
 
 /** 已复盘组折叠状态（默认折叠） */

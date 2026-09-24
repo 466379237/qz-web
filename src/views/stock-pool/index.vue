@@ -103,7 +103,7 @@ import { backfillSectors } from '@/api/stockPool'
 import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
-import { formatMoney, formatPercent } from '@/utils/format'
+import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
 import { getCachedDictOptions } from '@/composables/useDataDict'
 import { STRATEGY_CONFIG_DEFAULTS, parsePullbackLinePackage } from '@/constants/strategyConfig'
 import { getGridTradingDictKey } from '@/utils/gridTradingDict'
@@ -204,9 +204,9 @@ const columns = computed<ColumnConfig[]>(() => [
   { prop: 'quantity', label: '持仓数量', width: 90, align: 'right',
     formatter: (row) => row.quantity ?? '-', sortable: 'custom' },
   { prop: 'costPrice', label: '成本价', width: 100, align: 'right',
-    formatter: (row) => formatMoney(row.costPrice), sortable: 'custom' },
+    formatter: (row) => (row.costPrice != null ? `¥${formatPrice(row.costPrice, row.stockCode)}` : '-'), sortable: 'custom' },
   { prop: 'latestPrice', label: '最新价', width: 100, align: 'right',
-    formatter: (row) => formatMoney(row.latestPrice), sortable: 'custom' },
+    formatter: (row) => (row.latestPrice != null ? `¥${formatPrice(row.latestPrice, row.stockCode)}` : '-'), sortable: 'custom' },
   { prop: 'marketValue', label: '市值', width: 120, align: 'right',
     formatter: (row) => formatMoney(row.marketValue), sortable: 'custom' },
 
@@ -225,7 +225,7 @@ const columns = computed<ColumnConfig[]>(() => [
   { prop: 'currentDrawdown', label: '当前跌落', width: 100, align: 'right',
     formatter: (row) => row.currentDrawdown != null ? `${row.currentDrawdown}%` : '-', sortable: 'custom' },
   { prop: 'highestPrice', label: '最高价', width: 100, align: 'right',
-    formatter: (row) => formatMoney(row.highestPrice), sortable: 'custom' },
+    formatter: (row) => (row.highestPrice != null ? `¥${formatPrice(row.highestPrice, row.stockCode)}` : '-'), sortable: 'custom' },
 
   // --- 风控配置 ---
   { prop: 'warningLine', label: '警戒线(%)', width: 100, align: 'right',
@@ -235,9 +235,9 @@ const columns = computed<ColumnConfig[]>(() => [
 
   // --- 风控价格 ---
   { prop: 'warningPrice', label: '警戒价格', width: 110, align: 'right',
-    formatter: (row) => row.warningPrice ? formatMoney(row.warningPrice) + '/股' : '-', sortable: 'custom' },
+    formatter: (row) => (row.warningPrice ? `¥${formatPrice(row.warningPrice, row.stockCode)}/股` : '-'), sortable: 'custom' },
   { prop: 'withdrawalPrice', label: '撤离价格', width: 110, align: 'right',
-    formatter: (row) => row.withdrawalPrice ? formatMoney(row.withdrawalPrice) + '/股' : '-', sortable: 'custom' },
+    formatter: (row) => (row.withdrawalPrice ? `¥${formatPrice(row.withdrawalPrice, row.stockCode)}/股` : '-'), sortable: 'custom' },
 
   // --- 状态 & 元数据 ---
   { prop: 'stockSource', label: '股票来源', width: 100,

@@ -118,7 +118,7 @@
           <el-table-column prop="name" label="名称" min-width="96" show-overflow-tooltip />
           <el-table-column prop="impact" label="影响" width="72" />
           <el-table-column label="现价" width="80" align="right">
-            <template #default="{ row }">{{ formatPrice(row.price) }}</template>
+            <template #default="{ row }">{{ formatPrice(row.price, row.code) }}</template>
           </el-table-column>
           <el-table-column label="涨跌幅" width="88" align="right">
             <template #default="{ row }">
@@ -161,7 +161,7 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { InvestmentEvent, InvestmentEventAiResult } from '@/types'
 import { updateInvestmentEvent } from '@/api/investmentEvent'
-import { formatDateTime } from '@/utils/format'
+import { formatDateTime, formatPrice } from '@/utils/format'
 import {
   levelLabel,
   levelTagType,
@@ -238,11 +238,6 @@ async function handleSyncAffected() {
   } finally {
     syncingAffected.value = false
   }
-}
-
-function formatPrice(price: number | null | undefined) {
-  if (price == null) return '-'
-  return Number(price).toFixed(2)
 }
 
 function formatPct(pct: number | null | undefined) {

@@ -52,12 +52,13 @@
     <BaseCard
       body-padding="10px"
       style="margin-bottom: 8px;"
-      v-if="review?.holdings?.length || purchaseCheckItems.length || todayClearedReminders.length"
+      v-if="hasTabsContent"
       class="detail-tabs-card"
     >
       <el-tabs v-model="activeTab">
-        <!-- 汇总：复盘信息 + 今日清仓提醒 -->
-        <el-tab-pane label="汇总" name="summary">
+        <!-- 汇总：复盘信息 + 今日清仓提醒
+             data-toc-key 仅激活 Tab 才挂载：隐藏面板（v-show）的锚点 rect 为 0，会干扰悬浮目录高亮计算 -->
+        <el-tab-pane label="汇总" name="summary" :data-toc-key="activeTab === 'summary' ? 'tab-summary' : null">
           <el-descriptions :column="2" border>
             <el-descriptions-item label="复盘时间">
               {{ review ? formatDateTime(review.reviewTime) : '' }}
@@ -100,16 +101,16 @@
         </el-tab-pane>
 
         <!-- 渠道商推荐：全量推荐股票（含未持有），已持有的特别标注（复盘环节1后进入） -->
-        <el-tab-pane label="渠道商推荐" name="channel">
+        <el-tab-pane label="渠道商推荐" name="channel" :data-toc-key="activeTab === 'channel' ? 'tab-channel' : null">
           <template v-if="channelCheckGroups.length">
             <div class="holding-list">
               <div class="holding-group channel-group">
-                <div class="group-header" :data-toc-key="'channel-group'">
+                <div class="group-header">
                   <span class="group-title">🏷️ 渠道商推荐</span>
                   <el-tag size="small">{{ channelTotalCount }} 只</el-tag>
                 </div>
                 <div v-for="group in channelCheckGroups" :key="group.channelId" class="channel-subgroup">
-                  <div class="subgroup-header" :data-toc-key="`channel-${group.channelId}`">
+                  <div class="subgroup-header">
                     <el-tag type="warning" size="small">{{ group.channelName }}</el-tag>
                     <span class="subgroup-count">{{ group.items.length }} 只</span>
                   </div>
@@ -119,7 +120,7 @@
                     :key="item.stockCode"
                     class="holding-item"
                     :class="{ 'is-holding': !!getHolding(item.stockCode) }"
-                    :data-toc-key="item.stockCode"
+                    :data-toc-key="`channel-stock-${item.stockCode}`"
                   >
                     <div class="holding-header">
                       <div style="display: flex; align-items: center; gap: 6px;">
@@ -132,7 +133,7 @@
                       </div>
                       <!-- 行情（红涨绿跌）+ 持有/未持有状态 -->
                       <div class="channel-quote">
-                        <span class="num">{{ formatPrice(item.price) }}</span>
+                        <span class="num">{{ formatPrice(item.price, item.stockCode) }}</span>
                         <span :class="['channel-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
                           {{ formatChange(item.changePct) }}
                         </span>
@@ -226,11 +227,11 @@
                         </div>
                         <div class="info-item" v-if="getHolding(item.stockCode)!.costPrice !== undefined && getHolding(item.stockCode)!.costPrice !== null">
                           <span class="label">成本价</span>
-                          <span class="value">¥{{ Number(getHolding(item.stockCode)!.costPrice).toFixed(3) }}</span>
+                          <span class="value">¥{{ formatPrice(getHolding(item.stockCode)!.costPrice, item.stockCode) }}</span>
                         </div>
                         <div class="info-item" v-if="getHolding(item.stockCode)!.latestPrice !== undefined && getHolding(item.stockCode)!.latestPrice !== null">
                           <span class="label">现价</span>
-                          <span class="value">¥{{ Number(getHolding(item.stockCode)!.latestPrice).toFixed(3) }}</span>
+                          <span class="value">¥{{ formatPrice(getHolding(item.stockCode)!.latestPrice, item.stockCode) }}</span>
                         </div>
                         <div class="info-item" v-if="getHolding(item.stockCode)!.marketValue !== undefined && getHolding(item.stockCode)!.marketValue !== null">
                           <span class="label">市值</span>
@@ -255,13 +256,13 @@
                         <div class="info-item" v-if="getHolding(item.stockCode)!.warningPrice != null || getPoolField(item.stockCode, 'warningPrice') != null">
                           <span class="label">警戒价格</span>
                           <span class="value warning-price">
-                            {{ Number(getHolding(item.stockCode)!.warningPrice ?? getPoolField(item.stockCode, 'warningPrice')).toFixed(3) }}
+                            {{ formatPrice(getHolding(item.stockCode)!.warningPrice ?? getPoolField(item.stockCode, 'warningPrice'), item.stockCode) }}
                           </span>
                         </div>
                         <div class="info-item" v-if="getHolding(item.stockCode)!.withdrawalPrice != null || getPoolField(item.stockCode, 'withdrawalPrice') != null">
                           <span class="label">撤离价格</span>
                           <span class="value withdrawal-price">
-                            {{ Number(getHolding(item.stockCode)!.withdrawalPrice ?? getPoolField(item.stockCode, 'withdrawalPrice')).toFixed(3) }}
+                            {{ formatPrice(getHolding(item.stockCode)!.withdrawalPrice ?? getPoolField(item.stockCode, 'withdrawalPrice'), item.stockCode) }}
                           </span>
                         </div>
                       </div>
@@ -297,16 +298,16 @@
         </el-tab-pane>
 
         <!-- 板块分析：全部概念板块38评分（复盘环节2，按复盘日期+持仓代码取数；点击卡片看日K/MA3/MA8） -->
-        <el-tab-pane label="板块分析" name="sector">
+        <el-tab-pane label="板块分析" name="sector" :data-toc-key="activeTab === 'sector' ? 'tab-sector' : null">
           <SectorMa38ScorePanel :holdings="review.holdings || []" :review-date="reviewDate" />
         </el-tab-pane>
 
         <!-- 持仓：普通持仓分组 -->
-        <el-tab-pane label="持仓" name="holdings">
+        <el-tab-pane label="持仓" name="holdings" :data-toc-key="activeTab === 'holdings' ? 'tab-holdings' : null">
           <template v-if="groupedHoldings.normal.length">
             <div class="holding-list">
               <div class="holding-group normal-group">
-                <div class="group-header" :data-toc-key="'normal-group'">
+                <div class="group-header">
                   <span class="group-title">📈 普通持仓</span>
                   <el-tag size="small">{{ groupedHoldings.normal.length }} 只</el-tag>
                 </div>
@@ -314,7 +315,7 @@
                   v-for="(holding, index) in groupedHoldings.normal"
                   :key="holding.id"
                   class="holding-item"
-                  :data-toc-key="holding.stockCode"
+                  :data-toc-key="`holding-stock-${holding.stockCode}`"
                 >
                   <div class="holding-header">
                     <div style="display: flex; align-items: center; gap: 6px;">
@@ -337,11 +338,11 @@
                     </div>
                     <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
                       <span class="label">成本价</span>
-                      <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
+                      <span class="value">¥{{ formatPrice(holding.costPrice, holding.stockCode) }}</span>
                     </div>
                     <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
                       <span class="label">现价</span>
-                      <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
+                      <span class="value">¥{{ formatPrice(holding.latestPrice, holding.stockCode) }}</span>
                     </div>
                     <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
                       <span class="label">市值</span>
@@ -366,13 +367,13 @@
                     <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
                       <span class="label">警戒价格</span>
                       <span class="value warning-price">
-                        {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
+                        {{ formatPrice(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice'), holding.stockCode) }}
                       </span>
                     </div>
                     <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
                       <span class="label">撤离价格</span>
                       <span class="value withdrawal-price">
-                        {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
+                        {{ formatPrice(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice'), holding.stockCode) }}
                       </span>
                     </div>
                   </div>
@@ -406,7 +407,7 @@
         </el-tab-pane>
 
         <!-- 关注：关注股票 + 关注股票购入检查 -->
-        <el-tab-pane label="关注" name="watchlist">
+        <el-tab-pane label="关注" name="watchlist" :data-toc-key="activeTab === 'watchlist' ? 'tab-watchlist' : null">
           <!-- 关注股购入检查（只读） -->
           <div v-if="purchaseCheckItems.length" class="purchase-check-section">
             <div class="section-title">
@@ -418,6 +419,7 @@
                 v-for="item in purchaseCheckItems"
                 :key="item.watchlistId"
                 class="purchase-check-item"
+                :data-toc-key="`watchlist-stock-${item.watchlistId}`"
               >
                 <div class="purchase-check-head">
                   <span class="stock-name">{{ item.stockName }}</span>
@@ -449,7 +451,7 @@
           <template v-if="groupedHoldings.watchlist.length">
             <div class="holding-list">
               <div class="holding-group watchlist-group">
-                <div class="group-header" :data-toc-key="'watchlist-group'">
+                <div class="group-header">
                   <span class="group-title">⭐ 关注股票</span>
                   <el-tag size="small">{{ groupedHoldings.watchlist.length }} 只</el-tag>
                 </div>
@@ -457,7 +459,6 @@
                   v-for="(holding, index) in groupedHoldings.watchlist"
                   :key="holding.id"
                   class="holding-item"
-                  :data-toc-key="holding.stockCode"
                 >
                   <div class="holding-header">
                     <div style="display: flex; align-items: center; gap: 6px;">
@@ -486,11 +487,11 @@
                     </div>
                     <div class="info-item" v-if="holding.costPrice !== undefined && holding.costPrice !== null">
                       <span class="label">成本价</span>
-                      <span class="value">¥{{ Number(holding.costPrice).toFixed(3) }}</span>
+                      <span class="value">¥{{ formatPrice(holding.costPrice, holding.stockCode) }}</span>
                     </div>
                     <div class="info-item" v-if="holding.latestPrice !== undefined && holding.latestPrice !== null">
                       <span class="label">现价</span>
-                      <span class="value">¥{{ Number(holding.latestPrice).toFixed(3) }}</span>
+                      <span class="value">¥{{ formatPrice(holding.latestPrice, holding.stockCode) }}</span>
                     </div>
                     <div class="info-item" v-if="holding.marketValue !== undefined && holding.marketValue !== null">
                       <span class="label">市值</span>
@@ -515,13 +516,13 @@
                     <div class="info-item" v-if="holding.warningPrice != null || getPoolField(holding.stockCode, 'warningPrice') != null">
                       <span class="label">警戒价格</span>
                       <span class="value warning-price">
-                        {{ Number(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice')).toFixed(3) }}
+                        {{ formatPrice(holding.warningPrice ?? getPoolField(holding.stockCode, 'warningPrice'), holding.stockCode) }}
                       </span>
                     </div>
                     <div class="info-item" v-if="holding.withdrawalPrice != null || getPoolField(holding.stockCode, 'withdrawalPrice') != null">
                       <span class="label">撤离价格</span>
                       <span class="value withdrawal-price">
-                        {{ Number(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice')).toFixed(3) }}
+                        {{ formatPrice(holding.withdrawalPrice ?? getPoolField(holding.stockCode, 'withdrawalPrice'), holding.stockCode) }}
                       </span>
                     </div>
                   </div>
@@ -561,11 +562,13 @@
       <el-empty description="暂无持股明细" />
     </BaseCard>
 
-    <!-- 右侧股票目录：点击跳转到当前 Tab 下的持股卡片 -->
+    <!-- 右侧悬浮目录：5 个 Tab 模块项 + 当前 Tab 的股票子项（含 AI 建议标签），结构与个人复盘页目录一致 -->
     <FloatingToc
       ref="tocRef"
-      v-if="review?.holdings?.length"
-      :items="stockTocItems"
+      v-if="hasTabsContent"
+      :items="tocItems"
+      :scroll-delay="300"
+      @select="handleTocSelect"
     />
   </div>
 </template>
@@ -585,8 +588,9 @@ import ReviewNoteView from '@/components/reviews/ReviewNoteView.vue'
 import { getReviewDetail, deleteReview, completeReview, updateHoldingNote } from '@/api/review'
 import { getStockPoolByCode } from '@/api/stockPool'
 import type { ReviewRecord, ReviewHolding, ChannelHoldingCheckItem } from '@/types'
-import { formatDateTime } from '@/utils/format'
+import { formatDateTime, formatPrice } from '@/utils/format'
 import { getSecurityTypeMeta } from '@/utils/securityType'
+import { CHANNEL_SUGGEST_TAG, WATCHLIST_SUGGEST_TAG } from '@/utils/reviewCheckGroup'
 import { mapToStockAiAssessment, type StockAiAssessmentStock } from '@/types/stockAi'
 
 const route = useRoute()
@@ -613,6 +617,15 @@ const purchaseCheckItems = computed(() => {
 /** 今日清仓提醒（卖完的股票条件交易已自动清空，后端仅当天返回；为空时不渲染横幅） */
 const todayClearedReminders = computed(() =>
   (review.value?.watchlistPurchaseCheck?.todayClearedReminders || []).filter(Boolean)
+)
+
+/** 内容 Tab 卡是否有可展示内容（Tab 卡与悬浮目录共用同一条件，避免目录指向不存在的锚点） */
+const hasTabsContent = computed(() =>
+  Boolean(
+    review.value?.holdings?.length ||
+    purchaseCheckItems.value.length ||
+    todayClearedReminders.value.length,
+  )
 )
 
 function purchaseSuggestType(suggest: string | null | undefined) {
@@ -721,36 +734,75 @@ function holdingPnlRatio(stockCode: string): number | undefined {
   return getHolding(stockCode)?.pnlRatio
 }
 
-/** 股票目录项：按当前激活 Tab 动态生成（仅显示当前 Tab 下的分组） */
-const stockTocItems = computed(() => {
-  const items: Array<{ key: string; label: string; indent?: number }> = []
-  if (activeTab.value === 'channel') {
-    // 渠道商分组（全量条目，含未持有的推荐股票）
-    for (const group of channelCheckGroups.value) {
-      items.push({ key: `channel-${group.channelId}`, label: `🏷️ ${group.channelName}` })
-      for (const it of group.items) {
-        items.push({ key: it.stockCode, label: it.stockName, indent: 1 })
-      }
-    }
-  } else if (activeTab.value === 'watchlist') {
-    // 关注股票
-    if (groupedHoldings.value.watchlist.length) {
-      items.push({ key: 'watchlist-group', label: '⭐ 关注股票' })
-      for (const h of groupedHoldings.value.watchlist) {
-        items.push({ key: h.stockCode, label: h.stockName, indent: 1 })
-      }
-    }
-  } else if (activeTab.value === 'holdings') {
-    // 普通持仓
-    if (groupedHoldings.value.normal.length) {
-      items.push({ key: 'normal-group', label: '📈 普通持仓' })
-      for (const h of groupedHoldings.value.normal) {
-        items.push({ key: h.stockCode, label: h.stockName, indent: 1 })
-      }
-    }
+/** 目录模块项（= 5 个内容 Tab）：key 与 el-tab-pane 的 data-toc-key 对应，tab 用于点击时切换 Tab */
+const TOC_MODULES = [
+  { key: 'tab-summary', label: '汇总', tab: 'summary' },
+  { key: 'tab-channel', label: '渠道商推荐', tab: 'channel' },
+  { key: 'tab-sector', label: '板块分析', tab: 'sector' },
+  { key: 'tab-holdings', label: '持仓', tab: 'holdings' },
+  { key: 'tab-watchlist', label: '关注', tab: 'watchlist' },
+] as const
+
+/** 目录子项（股票级）：key 对应页面锚点，tag 为 AI 建议标签（与个人复盘页目录同款配色） */
+interface TocStockChild {
+  key: string
+  label: string
+  tag?: { text: string; type: string }
+}
+
+/**
+ * 当前 Tab 的股票子项：
+ * 渠道商推荐 / 关注 分别复用个人复盘环节4/环节3的检查条目与建议标签色表，保证两页目录一致；
+ * 顺序取页面实际渲染顺序（渠道商按后端分组顺序），避免目录与页面错位
+ */
+function buildStockTocChildren(tab: string): TocStockChild[] {
+  if (tab === 'channel') {
+    return channelCheckGroups.value.flatMap((group) =>
+      group.items.map((item) => ({
+        key: `channel-stock-${item.stockCode}`,
+        label: item.stockName || item.stockCode,
+        tag: item.aiSuggest
+          ? { text: item.aiSuggest, type: CHANNEL_SUGGEST_TAG[item.aiSuggest] || 'info' }
+          : { text: '待分析', type: 'info' },
+      })),
+    )
   }
-  return items
-})
+  if (tab === 'holdings') {
+    return groupedHoldings.value.normal.map((h) => ({
+      key: `holding-stock-${h.stockCode}`,
+      label: h.stockName || h.stockCode,
+    }))
+  }
+  if (tab === 'watchlist') {
+    return purchaseCheckItems.value.map((item) => ({
+      key: `watchlist-stock-${item.watchlistId}`,
+      label: item.stockName || item.stockCode,
+      tag: item.aiSuggest
+        ? { text: item.aiSuggest, type: WATCHLIST_SUGGEST_TAG[item.aiSuggest] || 'info' }
+        : { text: '待分析', type: 'info' },
+    }))
+  }
+  return []
+}
+
+/**
+ * 悬浮目录项：5 个 Tab 模块项恒常展示，股票子项仅挂在当前激活 Tab 的模块下
+ * （非激活 Tab 的面板被 v-show 隐藏，锚点不可测量，故不生成子项）
+ */
+const tocItems = computed(() =>
+  TOC_MODULES.map((m) => {
+    const children = m.tab === activeTab.value ? buildStockTocChildren(m.tab) : []
+    return children.length
+      ? { key: m.key, label: m.label, children }
+      : { key: m.key, label: m.label }
+  }),
+)
+
+/** 点击目录模块项：先切到对应 Tab，滚动由 FloatingToc（scrollDelay=300）等锚点渲染后再执行 */
+function handleTocSelect(key: string) {
+  const target = TOC_MODULES.find((m) => m.key === key)
+  if (target && target.tab !== activeTab.value) activeTab.value = target.tab
+}
 
 /** 悬浮目录组件引用：切换 Tab 后旧面板转 display:none，锚点位置失效需主动刷新高亮 */
 const tocRef = ref<InstanceType<typeof FloatingToc> | null>(null)
@@ -768,12 +820,6 @@ function getChannelInfo(stockCode: string) {
 /** 获取持股对应的关注检查信息 */
 function getWatchlistInfo(stockCode: string) {
   return watchlistStockMap.value[stockCode]
-}
-
-/** 渠道商推荐行情：价格格式化（无效返回 '-'，保留两位） */
-function formatPrice(val: number | null | undefined) {
-  if (val == null || !Number.isFinite(Number(val))) return '-'
-  return Number(val).toFixed(2)
 }
 
 /** 渠道商推荐行情：涨跌幅格式化（无效返回 '-'，带 +/- 号） */

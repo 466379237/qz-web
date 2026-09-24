@@ -7,7 +7,7 @@
  *   setupWatchers()  // 在 setup 中调用一次，设置 stockLock ↔ amountLock 互斥监听
  */
 import { reactive, ref, watch } from 'vue'
-import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CONDITION_TRADING_FIELDS, CONDITION_TRADING_DEFAULTS, CONDITION_TRADING_GROUPS, CHANNEL_CONFIG_FIELDS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
+import { STRATEGY_CONFIG_FIELDS, STRATEGY_CONFIG_DEFAULTS, CONDITION_TRADING_FIELDS, CONDITION_TRADING_DEFAULTS, CONDITION_TRADING_GROUPS, parsePullbackLinePackage, CHANNEL_FIELD_PROPS, isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { getGridTradingDictKey, splitGridTradingValue, mergeGridTradingValue } from '@/utils/gridTradingDict'
 
@@ -91,9 +91,6 @@ export function useStrategyConfig() {
 
   /** 条件交易字段配置（独立折叠卡片展示） */
   const conditionFields = reactive(CONDITION_TRADING_FIELDS.map(copyConditionField))
-
-  /** 渠道商参考字段配置（调入区间/止损区间/仓位，独立卡片展示，仅渠道商来源显示） */
-  const channelFields = reactive(CHANNEL_CONFIG_FIELDS.map(f => ({ ...f })))
 
   /**
    * 条件交易类型启动状态（多选栏勾选 = 启动，页签展示）
@@ -214,29 +211,19 @@ export function useStrategyConfig() {
    */
   function resetForm() {
     Object.assign(form, { ...STRATEGY_CONFIG_DEFAULTS, ...CONDITION_TRADING_DEFAULTS, industry: [] })
-    // 渠道商字段默认隐藏（stockSource 为 ''，若 watch 未触发则显式兜底）
-    CHANNEL_FIELD_PROPS.forEach(prop => {
-      const field = channelFields.find(f => f.prop === prop)
-      if (field) field.visible = false
-    })
     // 重置启动类型为空数组（无数据时全空）
     conditionActiveTypes.value = []
   }
 
   /**
-   * 切换渠道商字段显隐（联动股票来源）：
-   * - 渠道商（北向大师/乘风而上/早盘之星）→ 3 个字段显示
-   * - 非渠道商（自选/可转债池/ETF池等）→ 隐藏并清空值
+   * 渠道商信息联动（渠道商参考卡片已按需求删除，仅保留数据清理）：
+   * 股票来源切到非渠道商（自选/可转债池/ETF池等）时清空调入区间/止损区间/仓位，
+   * 避免残留值随保存写入并在指标图「渠道商参考信息」标签中展示
    * @param {string} stockSource 股票来源值
    */
-  function syncChannelFieldsVisibility(stockSource) {
-    const isChannel = isChannelStockSource(stockSource)
-    CHANNEL_FIELD_PROPS.forEach(prop => {
-      // 字段级显隐针对 channelFields（独立卡片），策略字段数组已不含渠道商字段
-      const field = channelFields.find(f => f.prop === prop)
-      if (field) field.visible = isChannel
-      if (!isChannel) form[prop] = ''
-    })
+  function clearChannelFieldsIfNotChannelSource(stockSource) {
+    if (isChannelStockSource(stockSource)) return
+    CHANNEL_FIELD_PROPS.forEach(prop => { form[prop] = '' })
   }
 
   /**
@@ -307,9 +294,9 @@ export function useStrategyConfig() {
         form.withdrawalLine = parsed.withdrawalLine
       }
     })
-    // 渠道商字段显隐联动：股票来源切换为渠道商时显示，非渠道商时隐藏并清空
+    // 渠道商信息清理：股票来源切到非渠道商时清空残留值（渠道商参考卡片已删除）
     watch(() => form.stockSource, (val) => {
-      syncChannelFieldsVisibility(val)
+      clearChannelFieldsIfNotChannelSource(val)
     })
   }
 
@@ -332,8 +319,6 @@ export function useStrategyConfig() {
     conditionActiveTypes,
     // 条件交易类型分组（含字段配置，页签展示用）
     conditionTypeGroups,
-    // 渠道商参考字段（独立卡片展示用，仅渠道商来源时渲染）
-    channelFields,
     syncFromData,
     resetForm,
     getSaveData,
@@ -344,7 +329,5 @@ export function useStrategyConfig() {
     // 根据证券类型动态设置网格交易字典键
     setGridTradingDictKey,
     setupWatchers,
-    // 供外部表单（如股池新增弹窗）复用渠道商字段显隐逻辑
-    syncChannelFieldsVisibility,
   }
 }

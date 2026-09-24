@@ -232,11 +232,12 @@ const GROUP_MAP: Record<string, string> = {
   ai: 'AI 设置',
   holding: '持仓成本',
   hotspot: '热点风向',
+  sector: '投资板块',
   home: '首页配置',
 }
 
 /** 已知分组展示顺序 */
-const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot', 'home']
+const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot', 'sector', 'home']
 
 function groupLabel(key: string) {
   return GROUP_MAP[key] || key

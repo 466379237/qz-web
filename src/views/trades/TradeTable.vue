@@ -32,7 +32,7 @@
 
 <script setup lang="ts">
 import type { TradeItem } from '@/types'
-import { formatMoney, formatDateTime } from '@/utils/format'
+import { formatMoney, formatDateTime, formatPrice } from '@/utils/format'
 import { BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 
@@ -61,7 +61,7 @@ const columns: ColumnConfig[] = [
     class: row.direction === 'BUY' ? 'badge-buy' : 'badge-sell',
   }) },
   { prop: 'quantity', label: '数量', width: 80, align: 'right' },
-  { prop: 'price', label: '价格', width: 100, align: 'right', formatter: (row) => formatMoney(row.price) },
+  { prop: 'price', label: '价格', width: 100, align: 'right', formatter: (row) => (row.price != null ? `¥${formatPrice(row.price, row.stockCode)}` : '-') },
   { prop: 'amount', label: '金额', width: 120, align: 'right', formatter: (row) => formatMoney(row.amount) },
   { prop: 'note', label: '备注', minWidth: 120 },
 ]

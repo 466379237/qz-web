@@ -293,7 +293,7 @@ import dayjs from 'dayjs'
 import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'
-import { formatMoney, formatPercent } from '@/utils/format'
+import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
 import { useGoStockDetail } from '@/utils/stockLink'
 import { uploadSnapshot, checkSnapshotDate, batchAiAssessment, updateStockSource, updateStockTags, syncStockPrices } from '@/api/holding'
 import { getDataDicts } from '@/api/dataDict'
@@ -632,9 +632,9 @@ function handleSizeChange(size: number) {
 const columns: ColumnConfig[] = [
   { prop: 'stockName', label: '股票名称', width: 120 },
   { prop: 'holdingQuantity', label: '数量', width: 70, align: 'right' },
-  { prop: 'avgCostPrice', label: '成本价', width: 90, align: 'right', formatter: (row) => formatMoney(row.avgCostPrice) },
+  { prop: 'avgCostPrice', label: '成本价', width: 90, align: 'right', formatter: (row) => (row.avgCostPrice != null ? `¥${formatPrice(row.avgCostPrice, row.stockCode)}` : '-') },
   { prop: 'roundHoldingCost', label: '本轮持有成本', width: 110, align: 'right', formatter: (row) => formatMoney(row.roundHoldingCost || 0) },
-  { prop: 'latestPrice', label: '现价', width: 90, align: 'right', formatter: (row) => formatMoney(row.latestPrice) },
+  { prop: 'latestPrice', label: '现价', width: 90, align: 'right', formatter: (row) => (row.latestPrice != null ? `¥${formatPrice(row.latestPrice, row.stockCode)}` : '-') },
   { prop: 'marketValue', label: '市值', width: 110, align: 'right', formatter: (row) => formatMoney(row.marketValue) },
   { prop: 'unrealizedPnl', label: '盈亏', width: 120, align: 'right' },
   { prop: 'holdingStatus', label: '股票评估', width: 85 },

@@ -23,7 +23,7 @@
           </div>
           <div class="risk-item__body">
             <span class="risk-item__dist">距止损 <b>{{ row.distanceToStopLossPct.toFixed(2) }}%</b></span>
-            <span class="risk-item__price">最新 {{ formatNumber(row.latestPrice) }} / 止损 {{ formatNumber(row.stopLossPrice) }}</span>
+            <span class="risk-item__price">最新 {{ formatPrice(row.latestPrice, row.stockCode) }} / 止损 {{ formatPrice(row.stopLossPrice, row.stockCode) }}</span>
           </div>
           <div class="risk-item__foot">
             <span class="pnl-down">{{ formatMoney(row.unrealizedPnl) }}</span>
@@ -43,7 +43,7 @@
           </div>
           <div class="risk-item__body">
             <span class="risk-item__dist">距止损 <b>{{ row.distanceToStopLossPct.toFixed(2) }}%</b></span>
-            <span class="risk-item__price">最新 {{ formatNumber(row.latestPrice) }} / 止损 {{ formatNumber(row.stopLossPrice) }}</span>
+            <span class="risk-item__price">最新 {{ formatPrice(row.latestPrice, row.stockCode) }} / 止损 {{ formatPrice(row.stopLossPrice, row.stockCode) }}</span>
           </div>
           <div class="risk-item__foot">
             <span class="pnl-down">{{ formatMoney(row.unrealizedPnl) }}</span>
@@ -72,7 +72,7 @@ defineOptions({ name: 'StopLossRiskCard' })
 
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { formatMoney, formatNumber } from '@/utils/format'
+import { formatMoney, formatPrice } from '@/utils/format'
 import { useGoStockDetail } from '@/utils/stockLink'
 import { BaseCard } from '@/components/base'
 import type { HomeRiskStock } from '@/types'

@@ -100,7 +100,11 @@
                 <el-table-column prop="stockName" label="名称" min-width="100" />
                 <el-table-column prop="direction" label="方向" width="90" />
                 <el-table-column prop="quantity" label="数量" width="80" align="right" />
-                <el-table-column prop="avgPrice" label="均价" width="90" align="right" />
+                <el-table-column prop="avgPrice" label="均价" width="90" align="right">
+                  <template #default="{ row }">
+                    {{ formatPrice(row.avgPrice, row.stockCode) }}
+                  </template>
+                </el-table-column>
                 <el-table-column prop="shareBalance" label="股份余额" width="90" align="right">
                   <template #default="{ row }">
                     {{ row.shareBalance ?? '—' }}
@@ -115,7 +119,7 @@
                 <el-table-column prop="quantity" label="数量" width="100" align="right" />
                 <el-table-column prop="brokerCostPrice" label="混合成本价" width="120" align="right">
                   <template #default="{ row }">
-                    {{ Number(row.brokerCostPrice).toFixed(3) }}
+                    {{ formatPrice(row.brokerCostPrice, row.stockCode) }}
                   </template>
                 </el-table-column>
                 <el-table-column prop="source" label="来源" width="100">
@@ -154,6 +158,7 @@ import { BaseCard } from '@/components/base'
 import { createReview } from '@/api/review'
 import { uploadSnapshot, checkSnapshotDate } from '@/api/holding'
 import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/operationRecord'
+import { formatPrice } from '@/utils/format'
 import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
 import dayjs from 'dayjs'
 

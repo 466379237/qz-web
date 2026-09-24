@@ -25,6 +25,7 @@ import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict
 import { getSysConfigByKey } from '@/api/sysConfig'
 import { SCORE_TAG, formatScoreLine } from '@/utils/stockScore'
 import { getSecurityType } from '@/utils/securityType'
+import { getPriceDigits } from '@/utils/format'
 import {
   REVIEW_NOTE_TEMPLATE,
   EXPECT_TAG,
@@ -83,7 +84,6 @@ export function usePersonalReview() {
     strategyConfig: true,
     conditionTrading: true,  // 条件交易卡片默认展开
     indicator: true,  // 股票指标卡片默认展开
-    channelRef: true,  // 渠道商参考卡片默认展开（仅渠道商来源渲染）
     reviewNotes: true,
     planReview: true,  // 关联计划卡片默认展开
     eventTracking: true,  // 关联事件卡片默认展开
@@ -95,8 +95,6 @@ export function usePersonalReview() {
   /**
    * 策略配置表单校验规则
    * 股票来源为保存必填项
-   * 渠道商 3 字段（调入区间/止损区间/仓位）抽离为独立「渠道商参考」卡片，
-   * 必填校验由 channelRules 提供，仅在股票来源为渠道商时校验（见 validateBeforeSave）
    * 点击「下一只」/「完成个人复盘」时触发校验
    */
   const strategyRules = {
@@ -104,15 +102,6 @@ export function usePersonalReview() {
       { required: true, message: '请选择股票来源', trigger: 'change' }
     ],
   }
-
-  /** 渠道商参考表单校验规则（调入区间/止损区间，渠道商来源时必填；仓位已从卡片移除不再校验） */
-  const channelRules = {
-    channelBuyRange: [{ required: true, message: '请填写调入区间', trigger: 'blur' }],
-    channelStopLossRange: [{ required: true, message: '请填写止损区间', trigger: 'blur' }],
-  }
-
-  /** 渠道商参考 BaseForm 组件 ref（独立卡片，仅渠道商来源渲染） */
-  const channelFormRef = ref()
 
   /** 股票指标表单校验规则（DK状态、BOLL为保存必填项） */
   const indicatorRules = {
@@ -136,7 +125,7 @@ export function usePersonalReview() {
   /** 关联事件/公告、上一条记录、行情域见下方「子域 composables」 */
 
   /** 策略配置组合式函数（共享字段配置、表单模型、同步/重置逻辑） */
-  const { form: strategyForm, fields: strategyFields, channelFields, conditionActiveTypes, conditionTypeGroups, applyConditionTypeClearing, inferActiveTypesFromData, syncFromData, resetForm, getSaveData, setupWatchers, setGridTradingDictKey } = useStrategyConfig()
+  const { form: strategyForm, fields: strategyFields, conditionActiveTypes, conditionTypeGroups, applyConditionTypeClearing, inferActiveTypesFromData, syncFromData, resetForm, getSaveData, setupWatchers, setGridTradingDictKey } = useStrategyConfig()
   setupWatchers()
 
   /** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
@@ -268,11 +257,13 @@ export function usePersonalReview() {
     const warningLine = Number(pool.warningLine) || 0
     const warningPrice = costPrice + (-totalCost * warningLine / 100) / quantity
     const currentPrice = costPrice + pnl / quantity
+    // 价格按证券类型取小数位（股票 2 位 / ETF·转债 3 位）
+    const digits = getPriceDigits(code)
     // 未破警戒线且距警戒价在容忍度内 → 视为「接近」
     if (warningPrice > 0 && currentPrice >= warningPrice && currentPrice <= warningPrice * (1 + LOSS_WARNING_TOLERANCE)) {
       remindedKeys.add(warnKey)
       ElMessageBox.alert(
-        `「${holding.stockName}（${code}）」接近警戒线：当前价 ${currentPrice.toFixed(3)} 元，距警戒价 ${warningPrice.toFixed(3)} 元仅 ${((currentPrice / warningPrice - 1) * 100).toFixed(2)}% 以内，请注意控制风险。`,
+        `「${holding.stockName}（${code}）」接近警戒线：当前价 ${currentPrice.toFixed(digits)} 元，距警戒价 ${warningPrice.toFixed(digits)} 元仅 ${((currentPrice / warningPrice - 1) * 100).toFixed(2)}% 以内，请注意控制风险。`,
         '接近警戒线提醒',
         { type: 'warning', confirmButtonText: '知道了' }
       ).catch(() => {})
@@ -294,7 +285,7 @@ export function usePersonalReview() {
    * 顶栏动态标题：完整标题 + 当前股票 + 成本价 + 最新价
    * 随「上一只/下一只」切换实时变化，写入 layout store 驱动 AppLayout 顶栏
    * 加载中/无复盘时回退为「个人复盘」
-   * 成本价取摊入持有成本后的每股成本（costBreakdown.costPrice，3位小数，与持仓指标网格「成本价」同口径）
+   * 成本价取摊入持有成本后的每股成本（costBreakdown.costPrice，与持仓指标网格「成本价」同口径，按证券类型保留小数位）
    * 最新价取权威日K收盘价（officialQuote），按证券类型保留小数位（股票2位/ETF·转债3位）
    */
   const dynamicPageTitle = computed(() => {
@@ -304,12 +295,11 @@ export function usePersonalReview() {
     const priceParts = []
     const cost = Number(costBreakdown.value?.costPrice)
     if (Number.isFinite(cost) && cost > 0) {
-      priceParts.push(`成本价 ${cost.toFixed(3)}`)
+      priceParts.push(`成本价 ${cost.toFixed(getPriceDigits(h?.stockCode))}`)
     }
     const close = Number(officialQuote.value?.close)
     if (Number.isFinite(close) && close > 0) {
-      const digits = h?.stockCode && getSecurityType(h.stockCode) === 'STOCK' ? 2 : 3
-      priceParts.push(`最新价 ${close.toFixed(digits)}`)
+      priceParts.push(`最新价 ${close.toFixed(getPriceDigits(h?.stockCode))}`)
     }
     const pricePart = priceParts.length ? ` ${priceParts.join('  ')}` : ''
     return `个人复盘${reviewTitle}${stockPart}${pricePart}`
@@ -437,48 +427,23 @@ export function usePersonalReview() {
   } = useReviewChannelConfirm({
     route, router, canPersonalReview, aiReviewResult,
     startCheckAiTask, refreshChannelHoldingCheck,
-    // 懒包装：enterSectorMa38Step 在下方定义（含清 pinned + 强制 activePhase=1），避免 TDZ
-    goToSectorStep: () => enterSectorMa38Step(),
   })
 
   /* ========== 向导步骤（路由 step 驱动） ==========
-     状态机：''(个股复盘) | 'channel-confirm'(渠道商确认) | 'sector-ma38'(板块38评分)
+     状态机：''(个股复盘) | 'channel-confirm'(渠道商确认)
      由 route.query.step 实时驱动：watch 后地址栏手动改 step 或复制 URL 打开均能落到对应步骤
-     channelConfirmMode 由 useReviewChannelConfirm 单独管理（逻辑复用），板块评分步骤用 currentStep 派生 */
+     channelConfirmMode 由 useReviewChannelConfirm 单独管理（逻辑复用）
+     注：原 'sector-ma38'（板块38评分）步骤已迁至「投资板块」页，此处按未知 step 处理（置空=个股复盘） */
   const currentStep = ref('')
-  /** 是否处于「板块38评分」步骤（派生自 route step） */
-  const sectorMa38Step = computed(() => currentStep.value === 'sector-ma38')
 
   /** 从路由同步当前步骤（仅接受已知 `<step>` 值，其余置空=个股复盘） */
   function syncStepFromRoute() {
     const s = String(route.query.step || '')
-    currentStep.value = s === 'channel-confirm' || s === 'sector-ma38' ? s : ''
+    currentStep.value = s === 'channel-confirm' ? s : ''
   }
 
   // 核心：监听路由 step 变化，手动改地址栏或复制 URL 打开时实时切换步骤
   watch(() => route.query.step, syncStepFromRoute, { immediate: true })
-
-  /** 进入「板块38评分」步骤（手动兜底入口，正常由 exitChannelConfirmMode 经路由进入）
-   * 同时显式推进渲染环节：清除 pinned（避免进度条回跳钉住导致无法前进）并强制 activePhase=1，
-   * 使即使个人复盘 AI 未完成也能立即进入板块评分环节，不再依赖 realPhase 监听的脆弱传播 */
-  function enterSectorMa38Step() {
-    pinned.value = false
-    activePhase.value = 1
-    // 同步落 currentStep，避免 exitChannelConfirmMode 先置空 channelConfirmMode 后、
-    // 路由 step 尚未异步更新期间，realPhase 短暂计算为 2（个股分析）并把 activePhase 顶到第3环节
-    // （router.replace 更新 route.query.step 是异步的，实时从 route 同步会晚一拍）
-    currentStep.value = 'sector-ma38'
-    router.replace({ query: { uuid: route.query.uuid, step: 'sector-ma38' } })
-  }
-
-  /** 结束板块评分步骤，进入个股复盘（去 step）：
-   *  显式推进渲染环节：清 pinned（解除进度条回跳钉住导致的卡死）+ 按真实环节落位，
-   *  AI 总览未完成时落到 -1 锁定态（展示「AI 总览尚未完成」），完成后由 watch 自动推进到个股分析 */
-  function confirmSectorMa38Step() {
-    pinned.value = false
-    activePhase.value = realPhase.value
-    router.replace({ query: { uuid: route.query.uuid } })
-  }
 
   /* 渠道商持仓检查 / 关注股检查轮询 / 渠道商确认前置步骤 + AI 自动启动链
      已抽离至 personalReview/useReviewChecks.js、useReviewChannelConfirm.js */
@@ -488,19 +453,19 @@ export function usePersonalReview() {
     return Math.round((completedCount.value / holdings.value.length) * 100)
   })
 
-  /* ========== 环节进度条域（5 环节显式导航） ==========
+  /* ========== 环节进度条域（4 环节显式导航） ==========
      将页面渲染由「数据自动驱动」改为「由进度条选中的环节显式驱动」：
-     - realPhase      数据实际所处的最新环节（-1=AI 未完成锁定；0..4 对应 5 环节）
+     - realPhase      数据实际所处的最新环节（-1=AI 未完成锁定；0..3 对应 4 环节）
      - maxReachedPhase 历史到达的最高环节（只增不减，进度条「可回跳上限」）
      - activePhase    用户当前正在查看的环节（可回跳停留，默认跟随最新环节）
      - pinned         用户手动停留在较早环节时为 true，暂停自动前进，避免打断回跳查看
      - setPhase       进度条点击：禁止跳越未达环节，同步路由 step 与 channelConfirmMode */
 
-  /** 环节4（关注股票检查）人工确认标记：全部个股复盘完成后须用户点击「确认」才放行到环节5（渠道商股票检查）。
-   *  与 useReviewChecks 的数据就绪态 purchaseCheckConfirmed（AI 自动确认）解耦，避免环节4被自动跳过 */
+  /** 环节2（关注股票检查）人工确认标记：全部个股复盘完成后须用户点击「确认」才放行到环节3（渠道商股票检查）。
+   *  与 useReviewChecks 的数据就绪态 purchaseCheckConfirmed（AI 自动确认）解耦，避免该环节被自动跳过 */
   const watchlistCheckConfirmed = ref(false)
 
-  /** 环节4「确认」：检查就绪（无候选或 AI 完成）后置标记放行到环节5；未就绪弹提示拦截 */
+  /** 环节2「确认」：检查就绪（无候选或 AI 完成）后置标记放行到环节3；未就绪弹提示拦截 */
   function confirmWatchlistCheckStep() {
     if (!purchaseCheckReady.value) {
       ElMessage.warning('请先完成关注股票购入检查（AI 分析）后再确认')
@@ -509,15 +474,14 @@ export function usePersonalReview() {
     watchlistCheckConfirmed.value = true
   }
 
-  /** 数据实际所处的最新环节（受 channelConfirmMode/sectorMa38Step 驱动，回跳时会回落）
-   * 环节0(渠道商确认)/环节1(板块38评分)为独立中间环节，不依赖个人复盘 AI 完成，故其判断先于 canPersonalReview 门禁；
-   * 仅环节2(个股复盘)/环节3(关注股)/环节4(渠道商持仓检查)需要等个人复盘 AI 完成后才可达 */
+  /** 数据实际所处的最新环节（受 channelConfirmMode 驱动，回跳时会回落）
+   * 环节0(渠道商确认)为独立中间环节，不依赖个人复盘 AI 完成，故其判断先于 canPersonalReview 门禁；
+   * 仅环节1(个股复盘)/环节2(关注股)/环节3(渠道商持仓检查)需要等个人复盘 AI 完成后才可达 */
   const realPhase = computed(() => {
     if (channelConfirmMode.value) return 0
-    if (sectorMa38Step.value) return 1
     if (!canPersonalReview.value) return -1
-    if (allDraft.value) return watchlistCheckConfirmed.value ? 4 : 3
-    return 2
+    if (allDraft.value) return watchlistCheckConfirmed.value ? 3 : 2
+    return 1
   })
 
   /**
@@ -528,6 +492,16 @@ export function usePersonalReview() {
   const maxReachedPhase = ref(realPhase.value)
   watch(realPhase, (p) => {
     if (p > maxReachedPhase.value) maxReachedPhase.value = p
+  })
+
+  /**
+   * 进度条可点击上限：
+   * - 常规取「历史最高到达环节」与「数据真实环节」的较大值，保证回跳后仍能点回已到达环节；
+   * - 关注股检查已完成（allDraft）但尚未人工确认时，第4环节已具备进入条件，提前放开点击（点击即确认放行）
+   */
+  const maxClickablePhase = computed(() => {
+    if (canPersonalReview.value && allDraft.value && !watchlistCheckConfirmed.value) return 3
+    return Math.max(maxReachedPhase.value, realPhase.value)
   })
 
   /** 用户当前正在查看的环节（初始跟随真实环节，回跳后可停留） */
@@ -544,31 +518,36 @@ export function usePersonalReview() {
     if (!pinned.value && p > old) activePhase.value = p
   }, { immediate: true })
 
-  // 真正进入「个股分析」环节（环节3，index=2）时，对当前展示的股票补一次多模式提醒：
-  // 仅当由「板块分析」（环节2 → 环节3，old===1）持续推进而来时触发，符合「用户开始逐股复盘」的时机；
+  // 真正进入「个股分析」环节（index=1）时，对当前展示的股票补一次多模式提醒：
+  // 仅当由「渠道商股票判断」（环节0 → 环节1，old===0）持续推进而来时触发，符合「用户开始逐股复盘」的时机；
   // 直接加载个股复盘（页面初始化 old=-1）仍是 init 跳变，保持「页面初始化不弹」。
-  // 原来在 exitChannelConfirmMode 中于「板块分析」环节就提前弹出，被判定为错误，因此移到这里
   watch(activePhase, (p, old) => {
-    if (p === 2 && old === 1) checkMultiModeReminder(currentHolding.value)
+    if (p === 1 && old === 0) checkMultiModeReminder(currentHolding.value)
   })
 
   /** 切换当前展示环节（进度条点击）：前跳拦截 + 同步路由与确认模式 */
   function setPhase(index) {
-    const reached = maxReachedPhase.value
-    if (index < 0 || index > reached) return
+    // 第4环节（渠道商股票检查）需先完成关注股检查的人工确认：
+    // 点步骤条第4步与点「确认，进入渠道商股票检查」按钮等价（AI 未完成时给出同样提示并停留在原环节）
+    if (index === 3 && !watchlistCheckConfirmed.value) {
+      confirmWatchlistCheckStep()
+      if (!watchlistCheckConfirmed.value) return
+    }
+    const limit = maxClickablePhase.value
+    if (index < 0 || index > limit) return
     activePhase.value = index
     // 停留在较早环节=钉住暂停自动前进；点回最新环节自动解除
-    pinned.value = index < reached
-    // 同步 channelConfirmMode：仅环节 1 进入渠道商确认，其余关闭
+    // （确认动作由 watch(realPhase) 异步补齐 maxReachedPhase，此处用 max() 兜底取到真实最高环节）
+    pinned.value = index < Math.max(maxReachedPhase.value, realPhase.value)
+    // 同步 channelConfirmMode：仅环节 0 进入渠道商确认，其余关闭
     channelConfirmMode.value = index === 0
-    // 同步路由 step，保持 URL / FloatingToc 感知（环节 3/4/5 均为空 step）
+    // 同步路由 step，保持 URL / FloatingToc 感知（环节 1/2/3 均为空 step）
     const q = { uuid: route.query.uuid }
     if (index === 0) q.step = 'channel-confirm'
-    else if (index === 1) q.step = 'sector-ma38'
     router.replace({ query: q })
     // 进入检查环节时按需加载对应检查数据（幂等）
-    if (index === 3 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
-    if (index === 4 && !channelHoldingCheckLoaded.value) loadChannelHoldingCheck()
+    if (index === 2 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
+    if (index === 3 && !channelHoldingCheckLoaded.value) loadChannelHoldingCheck()
   }
 
   /* 风险/价格/成本域（pnlInfo、currentRiskStatus、警戒/撤离价、成本拆解、调整最高盈利）
@@ -1089,7 +1068,6 @@ export function usePersonalReview() {
   /**
    * 保存前必填校验：股票来源（策略配置）、DK状态（股票指标）、复盘笔记
    * - 股票来源、DK状态：分别通过策略配置/股票指标 BaseForm 的 validate 方法触发 rules 校验
-   * - 渠道商参考：股票来源为渠道商时，校验调入区间/止损区间/仓位（独立卡片 BaseForm）
    * - 复盘笔记：手动校验非空，且不能只是模板原文（避免用户未补充内容直接提交）
    * @returns {Promise<boolean>} 校验是否通过
    */
@@ -1104,17 +1082,7 @@ export function usePersonalReview() {
       }
     }
 
-    // 2. 股票来源为渠道商时，校验「渠道商参考」卡片（调入区间/止损区间/仓位）
-    if (isChannelStockSource(strategyForm.stockSource) && channelFormRef?.value) {
-      try {
-        await channelFormRef.value.validate()
-      } catch {
-        ElMessage.error('请完善渠道商参考必填项（调入区间/止损区间/仓位）')
-        return false
-      }
-    }
-
-    // 3. 校验股票指标 BaseForm（DK状态）
+    // 2. 校验股票指标 BaseForm（DK状态）
     if (indicatorFormRef?.value) {
       try {
         await indicatorFormRef.value.validate()
@@ -1124,14 +1092,14 @@ export function usePersonalReview() {
       }
     }
 
-    // 4. 手动校验复盘笔记非空
+    // 3. 手动校验复盘笔记非空
     const note = currentNote.value?.trim() || ''
     if (!note) {
       await showNoteRequired('复盘笔记为空', actionText)
       return false
     }
 
-    // 5. 额外校验：复盘笔记不能只是模板骨架（标题 + 今日涨跌注入 + 结构化行），避免用户未补充内容直接提交
+    // 4. 额外校验：复盘笔记不能只是模板骨架（标题 + 今日涨跌注入 + 结构化行），避免用户未补充内容直接提交
     //    用 isTemplateOnlyNote 替代 buildBaseTemplate 全等比较：原实现依赖 todayChangeText 加载状态，
     //    officialQuote 未就绪时「模板+今日涨跌」≠「无今日行的模板」，无正文笔记会被放行保存（窗口期漏洞）
     if (isTemplateOnlyNote(note)) {
@@ -1701,8 +1669,6 @@ export function usePersonalReview() {
     strategyForm, strategyFields, strategyRules,
     // 条件交易（多选栏 + 页签展示：启动类型状态 / 类型分组）
     conditionActiveTypes, conditionTypeGroups, applyConditionTypeClearing,
-    // 渠道商参考（独立卡片）
-    channelFields, channelRules, channelFormRef,
     // 股票指标
     indicatorForm, indicatorFields, indicatorRules, indicatorFormRef,
     // Store
@@ -1742,10 +1708,9 @@ export function usePersonalReview() {
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
     toggleSection,
-    sectorMa38Step, enterSectorMa38Step, confirmSectorMa38Step,
-    // 环节进度条（5 环节导航）：常量/当前环节/实际可达环节/历史最高环节/切换方法
-    REVIEW_PHASES, realPhase, activePhase, maxReachedPhase, setPhase,
-    // 环节4（关注股票检查）人工确认：标记 + 确认放行方法
+    // 环节进度条（4 环节导航）：常量/当前环节/实际可达环节/历史最高环节/可点击上限/切换方法
+    REVIEW_PHASES, realPhase, activePhase, maxReachedPhase, maxClickablePhase, setPhase,
+    // 环节2（关注股票检查）人工确认：标记 + 确认放行方法
     watchlistCheckConfirmed, confirmWatchlistCheckStep,
     previewAdjustHighestProfit, handleAdjustHighestProfit, loadAdjustPreludeConfigs,
   }

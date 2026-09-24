@@ -56,8 +56,8 @@
           <VChart :option="displayOption" autoresize style="height: 320px;" />
           <div v-if="displayedDistribution" class="chip-metrics">
             <span>获利比例：<b :class="displayedDistribution.profitRatio >= 50 ? 'chip-metrics--profit' : 'chip-metrics--loss'">{{ displayedDistribution.profitRatio }}%</b></span>
-            <span>平均成本：<b>¥{{ displayedDistribution.avgCost.toFixed(2) }}</b></span>
-            <span>主峰价位：<b>¥{{ displayedDistribution.peakPrice.toFixed(2) }}</b></span>
+            <span>平均成本：<b>¥{{ formatPrice(displayedDistribution.avgCost, stockCode) }}</b></span>
+            <span>主峰价位：<b>¥{{ formatPrice(displayedDistribution.peakPrice, stockCode) }}</b></span>
             <span>90%集中度：<b>{{ displayedDistribution.concentration90 }}%</b></span>
             <span v-if="displayHolderInfo">股东户数：<b>{{ formatWan(displayHolderInfo.holderNum) }}</b><span class="chip-metrics__sub" v-if="displayHolderInfo.holderDataDate">（{{ displayHolderInfo.holderDataDate }}）</span></span>
           </div>
@@ -86,6 +86,7 @@ import { ArrowDown, VideoPlay, VideoPause } from '@element-plus/icons-vue'
 import VChart from 'vue-echarts'
 import 'echarts'
 import { useChipDistribution } from '@/composables/useChipDistribution'
+import { formatPrice } from '@/utils/format'
 
 defineOptions({ name: 'ChipDistributionCard' })
 

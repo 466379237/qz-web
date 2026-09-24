@@ -10,6 +10,7 @@ import { getDataDicts } from '@/api/dataDict'
 import { getCachedDictOptions } from '@/composables/useDataDict'
 import { getSysConfigByKey } from '@/api/sysConfig'
 import { getGridTradingDictKeyByCode } from '@/utils/gridTradingDict'
+import { getPriceDigits } from '@/utils/format'
 import { adjustHighestProfit as adjustHighestProfitApi } from '@/api/stockPool'
 import { STOCK_PLAN_PROFIT_DICT, STOCK_PLAN_LOSS_DICT } from './noteParser'
 
@@ -241,10 +242,10 @@ export function useReviewRisk({ currentHolding, holdings, stockPoolDataMap, curr
     }
   })
 
-  /** 成本价（摊入持有成本后的每股成本） */
+  /** 成本价（摊入持有成本后的每股成本），按证券类型取小数位（股票 2 / ETF·转债 3） */
   const costPriceText = computed(() => {
     const v = costBreakdown.value.costPrice
-    return v != null ? v.toFixed(3) : '-'
+    return v != null ? v.toFixed(getPriceDigits(currentHolding.value?.stockCode)) : '-'
   })
 
   /** 持有股价成本（券商总成本 = 总成本 - 本轮持有成本） */
@@ -306,9 +307,10 @@ export function useReviewRisk({ currentHolding, holdings, stockPoolDataMap, curr
       withdrawalPnl = -totalCost * withdrawalLine / 100
     }
 
-    // 保留 3 位小数，与后端 decimal(10,3) 对齐
-    data.warningPrice = Math.round((costPrice + warningPnl / quantity) * 1000) / 1000
-    data.withdrawalPrice = Math.round((costPrice + withdrawalPnl / quantity) * 1000) / 1000
+    // 按证券类型保留小数位，与后端落库口径一致（股票 2 位 / ETF·转债 3 位）
+    const digits = getPriceDigits(currentHolding.value?.stockCode)
+    data.warningPrice = Number((costPrice + warningPnl / quantity).toFixed(digits))
+    data.withdrawalPrice = Number((costPrice + withdrawalPnl / quantity).toFixed(digits))
   }
 
   // ========== 调整最高盈利相关（手动干预锚点，重算警戒/撤离线） ==========
@@ -439,8 +441,10 @@ export function useReviewRisk({ currentHolding, holdings, stockPoolDataMap, curr
       warningPnl = -totalCost * warningLine / 100
       withdrawalPnl = -totalCost * withdrawalLine / 100
     }
-    const warningPrice = Math.round((costPrice + warningPnl / quantity) * 1000) / 1000
-    const withdrawalPrice = Math.round((costPrice + withdrawalPnl / quantity) * 1000) / 1000
+    // 按证券类型保留小数位（股票 2 位 / ETF·转债 3 位），与后端落库口径一致
+    const digits = getPriceDigits(currentHolding.value?.stockCode)
+    const warningPrice = Number((costPrice + warningPnl / quantity).toFixed(digits))
+    const withdrawalPrice = Number((costPrice + withdrawalPnl / quantity).toFixed(digits))
 
     // 5. 旧值对比（用于预览卡片前后变化）
     const oldWarningPrice = Number(data.warningPrice) || 0

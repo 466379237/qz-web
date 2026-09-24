@@ -43,7 +43,7 @@
                 <template #content>
                   <div class="plan-tooltip">
                     <div><strong>{{ plan.title || plan.stockName }}</strong>{{ plan.stockCode && plan.stockCode !== 'POS_CTRL' ? ` (${plan.stockCode})` : '' }}</div>
-                    <div>{{ actionLabel(plan.action) }}{{ plan.targetPrice ? ' @ ¥' + plan.targetPrice.toFixed(3) : '' }}</div>
+                    <div>{{ actionLabel(plan.action) }}{{ plan.targetPrice ? ' @ ¥' + formatPrice(plan.targetPrice, plan.stockCode) : '' }}</div>
                     <div>状态：{{ statusLabel(plan.status) }}</div>
                     <div v-if="plan.note">备注：{{ plan.note }}</div>
                   </div>
@@ -93,6 +93,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { CalendarEvent, WeeklyPlan } from '@/types'
+import { formatPrice } from '@/utils/format'
 
 const MAX_VISIBLE_EVENTS = 2
 const MAX_VISIBLE_PLANS = 2

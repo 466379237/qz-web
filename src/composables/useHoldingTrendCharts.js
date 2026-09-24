@@ -4,7 +4,7 @@
  * 供 holding-detail 页面和 PersonalReview 页面共用，实现"改一处两边同步"
  */
 import { ref, computed, unref, watch } from 'vue'
-import { formatMoney } from '@/utils/format'
+import { formatMoney, formatPrice, getPriceDigits } from '@/utils/format'
 import { getStockKline } from '@/api/stockKline'
 import { calcTechIndicators, calcMa3Ma8, calcMa38Indicators } from '@/utils/techIndicators'
 
@@ -211,10 +211,11 @@ export function useHoldingTrendCharts(params) {
           const pnl = snap.unrealizedPnl ?? 0
           const pnlColor = pnl >= 0 ? '#67c23a' : '#f56c6c'
           const price = Number(snap.latestPrice) || 0
-          // 当日成本（摊入后），与持仓卡片一致用 3 位小数
+          // 计价口径：价格按证券类型取小数位（股票 2 位 / ETF·转债 3 位），金额固定 2 位
+          const digits = getPriceDigits(stockCodeValue.value)
           const dayCost = Number(snap.costPrice)
           const dayCostText = Number.isFinite(dayCost)
-            ? `¥${dayCost.toFixed(3)}`
+            ? `¥${dayCost.toFixed(digits)}`
             : '-'
           // 最高盈利：与后端一致，仅当历史峰值 > 0 时展示；全亏时不把「最小亏损」标成最高盈利
           let maxProfitLine = ''
@@ -230,7 +231,7 @@ export function useHoldingTrendCharts(params) {
             // 亏损模式：以价格为主信息（Y 轴显示价格）
             return [
               `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${(snap.snapshotDate || '').slice(0, 10)}</div>`,
-              `<div>价格：<b style="color:#409eff">¥${price.toFixed(3)}</b></div>`,
+              `<div>价格：<b style="color:#409eff">¥${price.toFixed(digits)}</b></div>`,
               `<div>盈亏：${formatMoney(pnl)}</div>`,
               maxProfitLine,
               `<div>当日成本：${dayCostText}</div>`,
@@ -243,7 +244,7 @@ export function useHoldingTrendCharts(params) {
             `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${(snap.snapshotDate || '').slice(0, 10)}</div>`,
             `<div>盈亏：<b style="color:${pnlColor}">${formatMoney(pnl)}</b></div>`,
             maxProfitLine,
-            `<div>价格：${formatMoney(snap.latestPrice ?? 0)}</div>`,
+            `<div>价格：${formatPrice(snap.latestPrice, stockCodeValue.value)}</div>`,
             `<div>当日成本：${dayCostText}</div>`,
             `<div>数量：${snap.quantity ?? 0}股</div>`,
           ].join('')
@@ -534,7 +535,7 @@ export function useHoldingTrendCharts(params) {
         type: 'value',
         scale: true,
         gridIndex: 0,
-        axisLabel: { formatter: (v) => `¥${v.toFixed(2)}` },
+        axisLabel: { formatter: (v) => `¥${v.toFixed(getPriceDigits(stockCodeValue.value))}` },
         splitNumber: 4,
       },
     ]
@@ -776,12 +777,13 @@ export function useHoldingTrendCharts(params) {
           const item = data[index]
           if (!item) return ''
           const changeColor = item.close >= item.open ? '#f56c6c' : '#67c23a'
+          const klineDigits = getPriceDigits(stockCodeValue.value)
           const lines = [
             `<div style="font-size:13px;font-weight:500;margin-bottom:4px">${item.date}</div>`,
-            `<div>开盘：<b>${item.open.toFixed(2)}</b></div>`,
-            `<div>收盘：<b style="color:${changeColor}">${item.close.toFixed(2)}</b></div>`,
-            `<div>最高：${item.high.toFixed(2)}</div>`,
-            `<div>最低：${item.low.toFixed(2)}</div>`,
+            `<div>开盘：<b>${item.open.toFixed(klineDigits)}</b></div>`,
+            `<div>收盘：<b style="color:${changeColor}">${item.close.toFixed(klineDigits)}</b></div>`,
+            `<div>最高：${item.high.toFixed(klineDigits)}</div>`,
+            `<div>最低：${item.low.toFixed(klineDigits)}</div>`,
           ]
           if (showVolume) {
             lines.push(`<div>成交量：${formatVolumeText(item.volume)}</div>`)

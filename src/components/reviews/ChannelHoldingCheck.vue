@@ -6,7 +6,9 @@
  */
 import { computed } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
-import type { ChannelHoldingCheck, ChannelHoldingSuggest, ChannelHoldingCheckItem } from '@/types'
+import { groupChannelHoldingItems, CHANNEL_SUGGEST_TAG } from '@/utils/reviewCheckGroup'
+import { formatPrice } from '@/utils/format'
+import type { ChannelHoldingCheck, ChannelHoldingCheckItem } from '@/types'
 
 const props = defineProps<{
   check: ChannelHoldingCheck | null
@@ -20,61 +22,15 @@ const emit = defineEmits<{
   'add-plan': [payload: { stockCode: string; stockName: string }]
 }>()
 
-/** AI 建议标签颜色映射 */
-const AI_SUGGEST_TAG: Record<string, string> = { 继续持有: 'success', 减仓: 'warning', 卖出: 'danger' }
-/** AI 建议优先级：越小越靠前（继续持有 > 减仓 > 卖出 > 未分析/其他） */
-const AI_SUGGEST_PRIORITY: Record<string, number> = { 继续持有: 0, 减仓: 1, 卖出: 2 }
-
 const items = computed(() => props.check?.items || [])
 const status = computed(() => props.check?.status || 'PENDING')
 const isEmpty = computed(() => !props.loading && items.value.length === 0)
 const aiDone = computed(() => status.value === 'AI_DONE' || status.value === 'CONFIRMED')
 
-/** 获取 AI 建议优先级（未分析/未知建议统一按最低优先级 3 处理） */
-function suggestPriority(suggest: string | null | undefined) {
-  const s = String(suggest || '').trim() as ChannelHoldingSuggest
-  return AI_SUGGEST_PRIORITY[s] ?? 3
-}
-
-/** 单只股票安全得分（安全优先：继续持有 2 分 > 减仓 1 分 > 卖出 0 分 > 未分析 0 分） */
-function safetyScore(suggest: string | null | undefined) {
-  const s = String(suggest || '').trim()
-  if (s === '继续持有') return 2
-  if (s === '减仓') return 1
-  return 0
-}
-
 /**
- * 按渠道商分组展示；组内按 AI 建议优先级排序（继续持有 > 减仓 > 卖出 > 未分析），
- * 渠道商间按安全均分降序（安全优先：继续持有占比越高的渠道商排越前；均分相同保持原顺序）
+ * 按渠道商分组展示（分组与排序规则抽到 utils，右侧悬浮目录复用同一实现保证顺序一致）
  */
-const groups = computed(() => {
-  const map = new Map<number, { channelId: number; channelName: string; items: ChannelHoldingCheckItem[] }>()
-  for (const it of items.value) {
-    let group = map.get(it.channelId)
-    if (!group) {
-      group = { channelId: it.channelId, channelName: it.channelName, items: [] }
-      map.set(it.channelId, group)
-    }
-    group.items.push(it)
-  }
-  const list = Array.from(map.values())
-  // 组内按 AI 建议优先级排序（Array.prototype.sort 稳定，同级保持原顺序）
-  for (const g of list) {
-    g.items.sort((a, b) => suggestPriority(a.aiSuggest) - suggestPriority(b.aiSuggest))
-  }
-  // 渠道商间按安全均分降序（安全优先；均分相同保持原顺序）
-  return list.sort((a, b) => {
-    const scoreA = a.items.reduce((s, it) => s + safetyScore(it.aiSuggest), 0) / a.items.length
-    const scoreB = b.items.reduce((s, it) => s + safetyScore(it.aiSuggest), 0) / b.items.length
-    return scoreB - scoreA
-  })
-})
-
-function formatPrice(val: number | null | undefined) {
-  if (val == null || !Number.isFinite(Number(val))) return '-'
-  return Number(val).toFixed(2)
-}
+const groups = computed(() => groupChannelHoldingItems(items.value))
 
 function formatChange(val: number | null | undefined) {
   if (val == null || !Number.isFinite(Number(val))) return '-'
@@ -84,7 +40,7 @@ function formatChange(val: number | null | undefined) {
 }
 
 function suggestTagType(suggest: string | null | undefined) {
-  return (suggest && AI_SUGGEST_TAG[suggest]) || 'info'
+  return (suggest && CHANNEL_SUGGEST_TAG[suggest]) || 'info'
 }
 
 /** 战法匹配度标签颜色（高=success/中=warning/低=info/danger） */
@@ -145,12 +101,18 @@ function hasDimensions(item: ChannelHoldingCheckItem) {
         </div>
 
         <div class="chc-list">
-          <div v-for="item in group.items" :key="item.stockId" class="chc-item">
+          <!-- data-toc-key：供右侧悬浮目录的股票子项滚动定位（key 与目录子项一一对应） -->
+          <div
+            v-for="item in group.items"
+            :key="item.stockId"
+            :data-toc-key="`chc-stock-${item.stockId}`"
+            class="chc-item"
+          >
             <div class="chc-item-head">
               <span class="chc-name">{{ item.stockName }}</span>
               <el-tag size="small" type="info">{{ item.stockCode }}</el-tag>
               <span class="chc-quote">
-                {{ formatPrice(item.price) }}
+                {{ formatPrice(item.price, item.stockCode) }}
                 <span :class="['chc-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
                   {{ formatChange(item.changePct) }}
                 </span>

@@ -1,8 +1,8 @@
 <!--
  * 首页-本月主力板块模块
  * 当前月份主力板块标签 + 板块分析 + 传统板块提醒（数据来自静态 monthSectorPlan）
- * 高热度板块：与 /investment/month-sectors 同源（GET /monthly-sectors/heat），按热度降序前 10
--->
+ * 高热度板块：与 /investment/sectors 同源（GET /monthly-sectors/heat），按热度降序前 10
+ -->
 <template>
   <BaseCard title="本月主力板块" body-padding="8px">
     <template #header>
@@ -10,9 +10,9 @@
       <el-button link type="primary" class="action-link" @click="goHeat">查看板块热度</el-button>
     </template>
 
-    <!-- 本月投资板块：用户按月选择（数据来自 /api/v1/monthly-sectors） -->
+    <!-- 投资板块：用户级单一选择（数据来自 /api/v1/monthly-sectors） -->
     <div class="plan-section">
-      <div class="plan-section__label">本月投资板块</div>
+      <div class="plan-section__label">投资板块</div>
       <div v-if="selections.length" class="plan-section__tags">
         <el-tag
           v-for="item in selections"
@@ -25,15 +25,15 @@
           {{ item.conceptName }}
         </el-tag>
       </div>
-      <el-empty v-else description="本月尚未设置投资板块" :image-size="60">
+      <el-empty v-else description="尚未设置投资板块" :image-size="60">
         <el-button type="primary" size="small" @click="goSelect">立即设置</el-button>
       </el-empty>
     </div>
 
-    <!-- 高热度板块：与 month-sectors 页同源热度积分，按热度降序前 10 -->
+    <!-- 高热度板块：与投资板块页同源热度分（归一化±7），按热度降序前 10 -->
     <div class="plan-section">
       <div class="plan-section__label">高热度板块</div>
-      <p class="hotspot-meta">板块热度积分 · 按热度降序前 10</p>
+      <p class="hotspot-meta">板块热度分 · 按热度降序前 10</p>
       <div v-if="heatRows.length" class="month-list">
         <div v-for="(row, idx) in heatRows" :key="row.conceptId" class="month-item">
           <span class="month-item__rank" :class="`rank-${idx + 1}`">{{ idx + 1 }}</span>
@@ -103,10 +103,10 @@ const router = useRouter()
 /** 当前月份板块策略（随系统时间自动切换） */
 const plan = computed(() => getMonthSectorPlan(new Date().getMonth() + 1))
 
-/** 本月已选投资板块（用户按月选择，合并自原「本月投资板块」卡片） */
+/** 已选投资板块（用户级单一选择，合并自原「本月投资板块」卡片） */
 const selections = ref<MonthlySectorSelectionItem[]>([])
 
-/** 板块热度列表（与 month-sectors 页同一接口，保证数据同步） */
+/** 板块热度列表（与投资板块页同一接口，保证数据同步） */
 const heatList = ref<SectorHeatItem[]>([])
 
 /** 高热度板块行：仅热度 > 0，按热度降序取前 10（映射后 heat 收窄为 number） */
@@ -118,7 +118,7 @@ const heatRows = computed(() =>
     .map((item) => ({ conceptId: item.conceptId, name: item.name, heat: item.heat }))
 )
 
-/** 热度积分文案：保留 1 位小数带符号（与 month-sectors 页一致） */
+/** 热度积分文案：保留 1 位小数带符号（与投资板块页一致） */
 function formatHeat(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(1)}`
 }
@@ -130,14 +130,10 @@ function barWidth(value: number): string {
   return `${Math.max(10, Math.min(100, ratio * 100))}%`
 }
 
-/** 拉取当月已选投资板块 */
+/** 拉取已选投资板块（用户级单一选择，不传年月） */
 async function fetchSelections() {
-  const now = new Date()
   try {
-    const res = await getMonthlySectorSelections({
-      year: now.getFullYear(),
-      month: now.getMonth() + 1,
-    })
+    const res = await getMonthlySectorSelections()
     selections.value = res.data || []
   } catch {
     selections.value = []
@@ -160,14 +156,14 @@ function loadCardData() {
   fetchHeat()
 }
 
-/** 跳转本月投资板块选择页 */
+/** 跳转投资板块页 */
 function goSelect() {
-  router.push('/investment/month-sectors')
+  router.push('/investment/sectors')
 }
 
 /** 跳转板块热度页（热度数据原生页面） */
 function goHeat() {
-  router.push('/investment/month-sectors')
+  router.push('/investment/sectors')
 }
 
 onMounted(loadCardData)

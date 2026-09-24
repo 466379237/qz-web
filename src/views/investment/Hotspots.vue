@@ -75,7 +75,7 @@
             {{ idx.name }} {{ fmtPct(idx.changePct) }}
           </span>
         </div>
-        <!-- 板块升温/降温：来自概念板块热度积分（与 month-sectors 页同源），升温红、降温绿 -->
+        <!-- 板块升温/降温：来自概念板块热度积分（与投资板块页同源），升温红、降温绿 -->
         <div v-if="heatUp.length || heatDown.length" class="ai-monitor__heat">
           <span class="ai-monitor__heat-label">热度板块</span>
           <span v-if="heatUp.length" class="ai-monitor__breadth-up">
@@ -509,7 +509,7 @@ const breadthIndices = computed(() => marketBreadth.value?.indices || [])
 
 /** 升温/降温板块各展示条数 */
 const HEAT_TOP_N = 10
-/** 用户概念板块热度（与 month-sectors 页同源，有效期内积分可为负） */
+/** 用户概念板块热度（与投资板块页同源，有效期内积分可为负） */
 const sectorHeat = ref<SectorHeatItem[]>([])
 
 /** 最近一次热度打分时间（定时任务落盘时间，非实时；缺失显示 -） */
@@ -543,7 +543,7 @@ function fmtNum(v: number | null | undefined): string {
   return String(v)
 }
 
-/** 热度格式化：与 month-sectors 一致，保留 1 位小数带符号；null 显示 '-' */
+/** 热度格式化：与投资板块页一致，保留 1 位小数带符号；null 显示 '-' */
 function fmtHeat(v: number | null | undefined): string {
   if (v == null || Number.isNaN(Number(v))) return '-'
   const n = Number(v)

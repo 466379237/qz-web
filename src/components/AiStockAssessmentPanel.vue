@@ -231,6 +231,7 @@ import { DataAnalysis } from '@element-plus/icons-vue'
 import type { StockAiAssessmentStock } from '@/types/stockAi'
 import { getMaDiffHistory } from '@/api/review'
 import { useStrategyStore } from '@/stores/strategy'
+import { getPriceDigits } from '@/utils/format'
 
 use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, MarkLineComponent])
 
@@ -515,7 +516,7 @@ const hasContent = computed(() => {
 
 function formatPrice(v: number | null | undefined) {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
-  return Number(v).toFixed(2)
+  return Number(v).toFixed(getPriceDigits(props.stock?.code))
 }
 
 /** 股东户数：千分位展示，如 16,481 */
@@ -710,5 +711,14 @@ function directionClass(dir: '看涨' | '看跌' | '中性' | string): string {
 
 .down {
   color: var(--el-color-success);
+}
+
+/* 方向标签边框与文字同色：EP plain 效果默认边框为浅蓝，这里覆盖变量对齐文字色 */
+.el-tag.up {
+  --el-tag-border-color: var(--el-color-danger);
+}
+
+.el-tag.down {
+  --el-tag-border-color: var(--el-color-success);
 }
 </style>

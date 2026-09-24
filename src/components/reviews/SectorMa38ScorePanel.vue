@@ -314,7 +314,7 @@ defineExpose({ saveScores })
   padding: 2px 0;
 }
 
-/* 板块卡片网格（参考 views/investment/MonthSectors.vue 的 sector-card 样式） */
+/* 板块卡片网格（参考 views/investment/Sectors.vue 的 sector-card 样式） */
 .sector-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

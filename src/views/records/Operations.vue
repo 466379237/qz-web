@@ -87,7 +87,7 @@
           <el-descriptions-item label="股票名称">{{ detailRow.stockName }}</el-descriptions-item>
           <el-descriptions-item label="委托方向">{{ detailRow.direction }}</el-descriptions-item>
           <el-descriptions-item label="成交数量">{{ detailRow.quantity }}</el-descriptions-item>
-          <el-descriptions-item label="成交均价">{{ formatPrice(detailRow.avgPrice) }}</el-descriptions-item>
+          <el-descriptions-item label="成交均价">{{ formatPrice(detailRow.avgPrice, detailRow.stockCode) }}</el-descriptions-item>
           <el-descriptions-item label="成交金额">{{ formatMoney(detailRow.amount) }}</el-descriptions-item>
           <el-descriptions-item label="佣金">{{ formatMoney(detailRow.commission) }}</el-descriptions-item>
           <el-descriptions-item label="其他费用">{{ formatMoney(detailRow.otherFee) }}</el-descriptions-item>
@@ -118,6 +118,7 @@ import {
   deleteOperationRecord,
 } from '@/api/operationRecord'
 import type { OperationRecord } from '@/types'
+import { formatPrice } from '@/utils/format'
 
 /** 当天 YYYY-MM-DD */
 function todayStr() {
@@ -175,7 +176,7 @@ const columns: ColumnConfig[] = [
     label: '均价',
     width: 100,
     align: 'right',
-    formatter: (row) => formatPrice(row.avgPrice),
+    formatter: (row) => formatPrice(row.avgPrice, row.stockCode),
   },
   {
     prop: 'amount',
@@ -185,11 +186,6 @@ const columns: ColumnConfig[] = [
     formatter: (row) => formatMoney(row.amount),
   },
 ]
-
-function formatPrice(v: string | number | null | undefined) {
-  if (v == null || v === '') return '—'
-  return Number(v).toFixed(3)
-}
 
 function formatMoney(v: string | number | null | undefined) {
   if (v == null || v === '') return '—'

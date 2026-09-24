@@ -103,7 +103,7 @@ const routes: RouteRecordRaw[] = [
         redirect: '/investment/hotspots',
         children: [
           { path: 'hotspots', name: 'InvestmentHotspots', component: () => import('@/views/investment/Hotspots.vue'), meta: { title: '热点风向' } },
-          { path: 'month-sectors', name: 'InvestmentMonthSectors', component: () => import('@/views/investment/MonthSectors.vue'), meta: { title: '本月投资板块' } },
+          { path: 'sectors', name: 'InvestmentSectors', component: () => import('@/views/investment/Sectors.vue'), meta: { title: '投资板块' } },
           { path: 'events', name: 'InvestmentEvents', component: () => import('@/views/investment/Events.vue'), meta: { title: '关注事件' } },
           { path: 'channels', name: 'InvestmentChannels', component: () => import('@/views/investment/Channels.vue'), meta: { title: '渠道商管理' } },
           { path: 'channels/detail', name: 'InvestmentChannelDetail', component: () => import('@/views/investment/ChannelDetail.vue'), meta: { title: '渠道商股票管理', noCache: true } },

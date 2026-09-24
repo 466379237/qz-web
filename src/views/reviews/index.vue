@@ -120,7 +120,11 @@ const statusFilter = ref('')
 
 /** AI 分析轮询间隔（ms）：列表存在运行中记录时定时刷新进度 */
 const AI_POLL_INTERVAL = 3000
-let pollTimer = null
+/** 轮询次数上限（约 20 分钟）：防后端进程重启后进度停留中间态导致死轮询 */
+const AI_POLL_MAX_COUNT = 400
+let pollTimer: ReturnType<typeof setInterval> | null = null
+/** 本轮轮询已执行次数：停止后清零，下一轮重新计数 */
+let pollCount = 0
 
 /** 是否 AI 分析运行中（后端 progress 的 overall 总览 / stock 逐股阶段） */
 function isAiRunning(row: ReviewRecord) {
@@ -190,15 +194,37 @@ async function fetchReviews() {
   }
 }
 
-/** 存在 AI 运行中记录则启动轮询刷新，否则停止 */
-function refreshPolling() {
+/** 停止轮询并复位计数 */
+function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
   }
-  if (reviewList.value.some(isAiRunning)) {
-    pollTimer = setInterval(fetchReviews, AI_POLL_INTERVAL)
+  pollCount = 0
+}
+
+/** 单轮轮询：先累加计数，超限即停并提示，避免长驻定时器 */
+function pollTick() {
+  pollCount++
+  if (pollCount > AI_POLL_MAX_COUNT) {
+    stopPolling()
+    ElMessage.warning('AI 分析时间过长，请稍后刷新页面或重新生成')
+    return
   }
+  fetchReviews()
+}
+
+/** 存在 AI 运行中记录则启动轮询刷新，否则停止 */
+function refreshPolling() {
+  if (!reviewList.value.some(isAiRunning)) {
+    stopPolling()
+    return
+  }
+  // 轮询进行中：保留定时器与计数，不重建
+  if (pollTimer) return
+  // 已达上限且未手动刷新：不再自动轮询
+  if (pollCount > AI_POLL_MAX_COUNT) return
+  pollTimer = setInterval(pollTick, AI_POLL_INTERVAL)
 }
 
 function goCreate() {
@@ -242,10 +268,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   // 离开列表页时停止 AI 进度轮询，避免定时器泄漏
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  stopPolling()
 })
 </script>
 

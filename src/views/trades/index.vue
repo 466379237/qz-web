@@ -55,10 +55,10 @@
           <el-table-column prop="stockName" label="名称" width="100" />
           <el-table-column prop="quantity" label="数量" width="80" align="right" />
           <el-table-column prop="costPrice" label="成本价(含持有)" width="120" align="right">
-            <template #default="{ row }">¥{{ Number(row.costPrice).toFixed(3) }}</template>
+            <template #default="{ row }">¥{{ formatPrice(row.costPrice, row.stockCode) }}</template>
           </el-table-column>
           <el-table-column prop="latestPrice" label="最新价" width="100" align="right">
-            <template #default="{ row }">¥{{ Number(row.latestPrice).toFixed(3) }}</template>
+            <template #default="{ row }">¥{{ formatPrice(row.latestPrice, row.stockCode) }}</template>
           </el-table-column>
           <el-table-column prop="marketValue" label="市值" width="110" align="right">
             <template #default="{ row }">¥{{ Number(row.marketValue).toFixed(2) }}</template>
@@ -94,6 +94,7 @@ import { createReview } from '@/api/review'
 import type { SnapshotBatch } from '@/types'
 import { ListPage, SearchBar, BaseTable } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
+import { formatPrice } from '@/utils/format'
 
 const router = useRouter()
 const loading = ref(false)

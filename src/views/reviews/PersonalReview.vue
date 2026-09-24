@@ -21,23 +21,17 @@
         <!-- AI 复盘总览 -->
         <AiReviewOverview />
 
-        <!-- 环节进度条：展示 5 环节，已完成可点击回跳，未完成置灰不可前跳 -->
+        <!-- 环节进度条：展示 4 环节，已完成可点击回跳，未完成置灰不可前跳；
+             clickable 用于「关注股检查已完成、待人工确认」时提前放开第4环节点击（点击即确认放行） -->
         <ReviewProgressStepper
           :current="activePhase"
           :reached="maxReachedPhase"
+          :clickable="maxClickablePhase"
           :phases="REVIEW_PHASES"
           @select="setPhase"
         />
 
-        <!-- 板块38评分面板：常驻挂载（v-show），打开复盘页即开始预加载分析，进入环节2时直接展示已算好的数据 -->
-        <SectorMa38ScorePanel
-          v-show="activePhase === 1"
-          ref="sectorPanelRef"
-          :holdings="holdings"
-          :review-date="currentReviewDate"
-        />
-
-        <!-- 环节1：渠道商股票判断（新建复盘流程首先展示，确认后进入板块分析） -->
+        <!-- 环节1：渠道商股票判断（新建复盘流程首先展示，确认后直接进入个股分析） -->
         <ChannelConfirmStep
           v-if="activePhase === 0"
           data-toc-key="channelConfirm"
@@ -48,16 +42,7 @@
           @remove-stock="removeChannelStock"
         />
 
-        <!-- 环节2：板块分析（渠道商确认后经 step=sector-ma38 进入，看完点「下一步」先落库再进入个股复盘） -->
-        <div v-else-if="activePhase === 1" class="sector-ma38-step" data-toc-key="sectorMa38Step">
-          <div class="wizard-actions">
-            <el-button type="success" size="large" @click="handleSectorNext">
-              下一步，进入个股复盘
-            </el-button>
-          </div>
-        </div>
-
-        <!-- 个人复盘向导（环节3/4/5）：须等 AI 总览完成后方可操作 -->
+        <!-- 个人复盘向导（环节2/3/4）：须等 AI 总览完成后方可操作 -->
         <div v-else-if="!canPersonalReview" class="personal-review-locked">
           <el-empty description="AI 总览尚未完成，完成后即可开始个人复盘" :image-size="72">
             <el-button type="primary" :loading="aiRetryLoading" @click="retryAiAnalysis">
@@ -66,8 +51,8 @@
           </el-empty>
         </div>
         <template v-else>
-          <!-- 环节3：个股逐股复盘（个股进度与股票切换栏仅在本环节展示） -->
-          <div v-if="activePhase === 2">
+          <!-- 环节2：个股逐股复盘（个股进度与股票切换栏仅在本环节展示） -->
+          <div v-if="activePhase === 1">
             <el-progress
               :percentage="progress"
               :stroke-width="8"
@@ -90,7 +75,7 @@
               <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
             </div>
 
-            <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 渠道商参考 / 复盘笔记 -->
+            <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 复盘笔记 -->
             <div v-else-if="currentHolding" class="holding-card">
               <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
               <EventReviewCard />
@@ -101,7 +86,6 @@
               <AiReviewCard />
               <IndicatorCard />
               <ConditionTradingCard />
-              <ChannelRefCard />
               <ReviewNotesCard />
 
               <div class="wizard-actions">
@@ -137,8 +121,8 @@
             </div>
           </div>
 
-          <!-- 环节4：关注股票检查（全部个股复盘完成后展示，须用户确认后才放行到环节5） -->
-          <div v-else-if="activePhase === 3" class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
+          <!-- 环节3：关注股票检查（全部个股复盘完成后展示，须用户确认后才放行到环节4） -->
+          <div v-else-if="activePhase === 2" class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
             <WatchlistPurchaseCheck
               :check="watchlistPurchaseCheck"
               :loading="purchaseCheckLoading"
@@ -167,8 +151,8 @@
             </div>
           </div>
 
-          <!-- 环节5：渠道商股票检查（关注股检查确认后展示，仅展示 AI 分析） -->
-          <div v-else-if="activePhase === 4" class="watchlist-purchase-phase" data-toc-key="channelHoldingCheck">
+          <!-- 环节4：渠道商股票检查（关注股检查确认后展示，仅展示 AI 分析） -->
+          <div v-else-if="activePhase === 3" class="watchlist-purchase-phase" data-toc-key="channelHoldingCheck">
             <ChannelHoldingCheck
               :check="channelHoldingCheck"
               :loading="channelHoldingCheckLoading"
@@ -255,7 +239,7 @@ import ReviewPlanDialog from '@/views/plans/ReviewPlanDialog.vue'
 import ChannelStockDialog from '@/components/investment/ChannelStockDialog.vue'
 // @ts-ignore - ChannelStockDialog 类型导出
 import type { ChannelStockFormData } from '@/components/investment/ChannelStockDialog.vue'
-import { isChannelStockSource } from '@/constants/strategyConfig'
+import { groupChannelHoldingItems, CHANNEL_SUGGEST_TAG, WATCHLIST_SUGGEST_TAG } from '@/utils/reviewCheckGroup'
 import { addChannelStock } from '@/api/channel'
 import { usePersonalReview } from '@/composables/usePersonalReview'
 // @ts-ignore - holidays.js 无类型声明
@@ -268,13 +252,11 @@ import KlineChartCard from './components/KlineChartCard.vue'
 import StockAssessmentCard from './components/StockAssessmentCard.vue'
 import StrategyConfigCard from './components/StrategyConfigCard.vue'
 import ConditionTradingCard from './components/ConditionTradingCard.vue'
-import ChannelRefCard from './components/ChannelRefCard.vue'
 import IndicatorCard from './components/IndicatorCard.vue'
 import ReviewNotesCard from './components/ReviewNotesCard.vue'
 import PlanReviewCard from './components/PlanReviewCard.vue'
 import EventReviewCard from './components/EventReviewCard.vue'
 import AdjustProfitDialog from './components/AdjustProfitDialog.vue'
-import SectorMa38ScorePanel from '@/components/reviews/SectorMa38ScorePanel.vue'
 import ReviewProgressStepper from './components/ReviewProgressStepper.vue'
 import { providePersonalReview } from './composables/usePersonalReviewContext'
 
@@ -290,7 +272,6 @@ const {
   loading, submitting, aiRetryLoading, review, holdings, currentIndex,
   sectionCollapseMap, showPlanDialog, planSubmitting, planDefaultContent, planStock,
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
-  strategyForm,
   currentHolding, currentReviewDate,
   canPersonalReview, completedCount, uneditedHoldings, allDraft, progress,
   watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
@@ -301,10 +282,9 @@ const {
   retryAiAnalysis,
   handleAddPlan, handlePlanConfirm, handleMemoConfirm, handleReviewPlanConfirm,
   handleComplete, handleBack, handleTabClick, handlePrev, handleNext,
-  confirmSectorMa38Step,
-  // 环节进度条（5 环节导航）
-  REVIEW_PHASES, activePhase, maxReachedPhase, setPhase,
-  // 环节4（关注股票检查）人工确认
+  // 环节进度条（4 环节导航）
+  REVIEW_PHASES, activePhase, maxReachedPhase, maxClickablePhase, setPhase,
+  // 环节3（关注股票检查）人工确认
   confirmWatchlistCheckStep,
 } = ctx
 
@@ -320,30 +300,61 @@ function handleAddPlanForStock(stock: { stockCode: string; stockName?: string })
 }
 
 /**
+ * 关注股目录子项：股票名称 + AI 建议标签（未分析显示灰色「待分析」）
+ * key 与 WatchlistPurchaseCheck 内股票卡片的 data-toc-key 一一对应
+ */
+function buildWatchlistTocChildren() {
+  // usePersonalReview 为 JS 模块（无类型声明），此处显式标注避免隐式 any 报错
+  return (watchlistPurchaseCheck.value?.items || []).map((it: any) => ({
+    key: `wpc-stock-${it.watchlistId}`,
+    label: it.stockName || it.stockCode,
+    tag: it.aiSuggest
+      ? { text: it.aiSuggest, type: WATCHLIST_SUGGEST_TAG[it.aiSuggest] || 'info' }
+      : { text: '待分析', type: 'info' },
+  }))
+}
+
+/**
+ * 渠道商目录子项：股票名称 + AI 建议标签
+ * 顺序复用面板同一分组实现（渠道商分组 + 组内建议优先级），保证目录与页面逐条对齐
+ */
+function buildChannelTocChildren() {
+  return groupChannelHoldingItems(channelHoldingCheck.value?.items || []).flatMap((g) =>
+    g.items.map((it) => ({
+      key: `chc-stock-${it.stockId}`,
+      label: it.stockName || it.stockCode,
+      tag: it.aiSuggest
+        ? { text: it.aiSuggest, type: CHANNEL_SUGGEST_TAG[it.aiSuggest] || 'info' }
+        : { text: '待分析', type: 'info' },
+    })),
+  )
+}
+
+/**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名
  * 目录项严格跟随当前展示环节（activePhase），与页面实际渲染的内容保持同步：
- * 环节3（个股分析 index=2）展示逐股卡片；环节4（关注股检查 index=3）展示检查面板；
- * 环节5（渠道商股票检查 index=4）展示渠道商检查面板；其余环节返回空（目录隐藏）。
- * 渠道商参考仅渠道商来源展示
+ * 环节2（个股分析 index=1）展示逐股卡片；环节3（关注股检查 index=2）展示检查面板；
+ * 环节4（渠道商股票检查 index=3）展示渠道商检查面板；其余环节返回空（目录隐藏）。
+ * 环节3/4 在模块项下挂「股票名称 + AI 状态」子项，便于长列表中直接定位到某只股票
  */
 const tocItems = computed(() => {
-  // 环节4：关注股票检查（仅 WatchlistPurchaseCheck 该环节渲染）
+  // 环节3：关注股票检查（模块项下挂股票子项，便于直接定位到某只关注股）
+  if (activePhase.value === 2) {
+    return [
+      { key: 'aiReview', label: 'AI 复盘总览' },
+      { key: 'watchlistPurchase', label: '关注股购入检查', children: buildWatchlistTocChildren() },
+    ]
+  }
+  // 环节4：渠道商股票检查（模块项下挂股票子项）
   if (activePhase.value === 3) {
     return [
       { key: 'aiReview', label: 'AI 复盘总览' },
-      { key: 'watchlistPurchase', label: '关注股购入检查' },
+      { key: 'channelHoldingCheck', label: '渠道商持仓检查', children: buildChannelTocChildren() },
     ]
   }
-  // 环节5：渠道商股票检查（仅 ChannelHoldingCheck 该环节渲染）
-  if (activePhase.value === 4) {
+  // 环节2：个股分析，逐股复盘卡片目录
+  if (activePhase.value === 1) {
     return [
-      { key: 'aiReview', label: 'AI 复盘总览' },
-      { key: 'channelHoldingCheck', label: '渠道商持仓检查' },
-    ]
-  }
-  // 环节3：个股分析，逐股复盘卡片目录
-  if (activePhase.value === 2) {
-    const items = [
       { key: 'aiReview', label: 'AI 复盘总览' },
       { key: 'holding', label: '持仓信息' },
       { key: 'eventTracking', label: '关联事件' },
@@ -354,35 +365,18 @@ const tocItems = computed(() => {
       { key: 'stockAiReview', label: 'AI 复盘' },
       { key: 'indicator', label: '股票指标' },
       { key: 'conditionTrading', label: '条件交易' },
-      { key: 'channelRef', label: '渠道商参考' },
       { key: 'reviewNotes', label: '复盘笔记' },
     ]
-    return items.filter((i) => {
-      if (i.key === 'channelRef') return isChannelStockSource(strategyForm.stockSource)
-      return true
-    })
   }
-  // 环节0/1/2（渠道商确认/板块分析等）无对应目录，返回空由 showFloatingToc 兜底隐藏
+  // 环节0（渠道商确认）无对应目录，返回空由 showFloatingToc 兜底隐藏
   return []
 })
 const floatingTocRef = ref()
-/** 板块38评分面板 ref：用于「下一步」时触发评分落库 */
-const sectorPanelRef = ref()
-
-/** 板块分析「下一步」：先落库板块评分（best-effort，不阻断），再进入个股复盘 */
-async function handleSectorNext() {
-  try {
-    await sectorPanelRef.value?.saveScores?.()
-  } catch {
-    /* 落库失败静默处理（后端有兜底），不影响跳转 */
-  }
-  confirmSectorMa38Step()
-}
 
 /** 悬浮目录仅在实际渲染对应模块的环节显示：
- *  第3环节(个股分析) + 第4/5环节(关注股/渠道商检查, allDraft) 才渲染；
- *  第1/2环节(渠道商确认/板块分析)与个股分析未解锁(!canPersonalReview) 时隐藏，避免出现无锚点可跳的目录 */
-const showFloatingToc = computed(() => activePhase.value >= 2 && canPersonalReview.value)
+ *  环节2(个股分析) + 环节3/4(关注股/渠道商检查, allDraft) 才渲染；
+ *  环节1(渠道商确认)与个股分析未解锁(!canPersonalReview) 时隐藏，避免出现无锚点可跳的目录 */
+const showFloatingToc = computed(() => activePhase.value >= 1 && canPersonalReview.value)
 
 /**
  * 点击目录项：折叠卡片先自动展开；滚动由 FloatingToc（scrollDelay=300）负责
@@ -513,16 +507,6 @@ function openAdjustHighestProfitDialog() {
 .wizard-actions-right {
   display: flex;
   gap: 8px;
-}
-
-/* 板块38评分步骤：面板 + 下一步按钮 */
-.sector-ma38-step {
-  margin-top: 8px;
-}
-
-.sector-ma38-step .wizard-actions {
-  justify-content: flex-end;
-  margin-top: 6px;
 }
 
 .personal-review-locked {

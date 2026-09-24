@@ -27,7 +27,7 @@
               {{ plan.content || plan.note }}
             </div>
             <div class="plan-item__meta">
-              <span v-if="plan.targetPrice != null">目标价 {{ plan.targetPrice }}</span>
+              <span v-if="plan.targetPrice != null">目标价 {{ formatPrice(plan.targetPrice, plan.stockCode) }}</span>
               <span v-if="plan.planDate">{{ formatDate(plan.planDate) }}</span>
             </div>
           </div>
@@ -52,14 +52,14 @@
             {{ plan.content || plan.note }}
           </div>
           <div class="plan-item__meta">
-            <span v-if="plan.targetPrice != null">目标价 {{ plan.targetPrice }}</span>
+            <span v-if="plan.targetPrice != null">目标价 {{ formatPrice(plan.targetPrice, plan.stockCode) }}</span>
             <span v-if="plan.planDate">{{ formatDate(plan.planDate) }}</span>
           </div>
         </div>
         <span class="plan-item__priority" :class="priorityClass(plan.priority)">{{ priorityLabel(plan.priority) }}</span>
       </div>
     </div>
-    <el-empty v-else description="未来7天暂无待办计划" :image-size="60" />
+    <el-empty v-else description="未来5天暂无待办计划" :image-size="60" />
   </BaseCard>
 </template>
 
@@ -69,7 +69,7 @@ defineOptions({ name: 'PendingPlansCard' })
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { BaseCard } from '@/components/base'
-import { formatDate } from '@/utils/format'
+import { formatDate, formatPrice } from '@/utils/format'
 import type { WeeklyPlan } from '@/types'
 
 const props = defineProps<{

@@ -107,16 +107,16 @@
         </div>
         <div class="preview-row">
           <span class="row-label">警戒价格</span>
-          <span>{{ adjustPreview.oldWarningPrice.toFixed(3) }}</span>
-          <span class="new-val warning-price">{{ adjustPreview.warningPrice.toFixed(3) }}</span>
+          <span>{{ formatPrice(adjustPreview.oldWarningPrice, currentHolding?.stockCode) }}</span>
+          <span class="new-val warning-price">{{ formatPrice(adjustPreview.warningPrice, currentHolding?.stockCode) }}</span>
           <span :class="priceChangeClass(adjustPreview.warningPrice, adjustPreview.oldWarningPrice)">
             {{ formatDeltaPercent(adjustPreview.warningPrice, adjustPreview.oldWarningPrice) }}
           </span>
         </div>
         <div class="preview-row">
           <span class="row-label">撤离价格</span>
-          <span>{{ adjustPreview.oldWithdrawalPrice.toFixed(3) }}</span>
-          <span class="new-val withdrawal-price">{{ adjustPreview.withdrawalPrice.toFixed(3) }}</span>
+          <span>{{ formatPrice(adjustPreview.oldWithdrawalPrice, currentHolding?.stockCode) }}</span>
+          <span class="new-val withdrawal-price">{{ formatPrice(adjustPreview.withdrawalPrice, currentHolding?.stockCode) }}</span>
           <span :class="priceChangeClass(adjustPreview.withdrawalPrice, adjustPreview.oldWithdrawalPrice)">
             {{ formatDeltaPercent(adjustPreview.withdrawalPrice, adjustPreview.oldWithdrawalPrice) }}
           </span>
@@ -162,7 +162,7 @@ import { ref, reactive, watch, nextTick } from 'vue'
 import { ArrowRight, WarningFilled } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
-  formatHighestProfit, formatPnlClass, priceChangeClass, formatDeltaPercent,
+  formatHighestProfit, formatPnlClass, priceChangeClass, formatDeltaPercent, formatPrice,
 } from '../reviewFormatters'
 
 /** 弹窗显隐（v-model） */

@@ -139,7 +139,9 @@
                 <el-table-column label="档位" width="90" align="center">
                   <template #default="{ row }">{{ row.tier || '-' }}</template>
                 </el-table-column>
-                <el-table-column prop="price" label="基准价" min-width="90" align="center" />
+                <el-table-column prop="price" label="基准价" min-width="90" align="center">
+                  <template #default="{ row }">{{ formatPrice(row.price, currentHolding?.stockCode) }}</template>
+                </el-table-column>
                 <el-table-column prop="sellQty" label="卖出量" min-width="90" align="center">
                   <template #default="{ row }">{{ row.sellQty ?? '-' }}</template>
                 </el-table-column>
@@ -186,6 +188,7 @@ import { BaseForm } from '@/components/base'
 import GridRecommendBar from './GridRecommendBar.vue'
 import StopLossQuickBar from './StopLossQuickBar.vue'
 import { mergeGridTradingValue } from '@/utils/gridTradingDict'
+import { getPriceDigits, formatPrice } from '@/utils/format'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 
 /** 个人复盘共享上下文 */
@@ -207,12 +210,25 @@ function isConditionFieldVisible(prop) {
   return true
 }
 
-/** 启动中的条件交易类型分组（页签渲染用，仅展示多选栏勾选的类型 + 联动可见字段） */
-const activeConditionGroups = computed(() =>
-  conditionTypeGroups
+/** 价格类字段（输入精度按证券类型动态：股票 2 位 / ETF·转债 3 位），其余字段保持常量自身精度 */
+const PRICE_FIELD_PROPS = [
+  'takeProfitPrice', 'stopLossPrice', 'pullbackSellPeak',
+  'bounceBuyLow', 'gridBasePrice', 'gridPriceLowerLimit',
+]
+
+/** 启动中的条件交易类型分组（页签渲染用，仅展示多选栏勾选的类型 + 联动可见字段）
+ *  价格字段的 precision 在此按当前持仓的证券类型覆盖，避免股票仍按 3 位录入 */
+const activeConditionGroups = computed(() => {
+  const digits = getPriceDigits(currentHolding.value?.stockCode)
+  return conditionTypeGroups
     .filter((g) => conditionActiveTypes.value.includes(g.key))
-    .map((g) => ({ ...g, fields: g.fields.filter((f) => isConditionFieldVisible(f.prop)) }))
-)
+    .map((g) => ({
+      ...g,
+      fields: g.fields
+        .filter((f) => isConditionFieldVisible(f.prop))
+        .map((f) => (PRICE_FIELD_PROPS.includes(f.prop) ? { ...f, precision: digits } : f)),
+    }))
+})
 
 // 止盈清空时联动清空「是否回落卖出」及其下游「回落百分比」（上游隐藏即视为未启用，不应残留值）
 watch(() => strategyForm.takeProfitPrice, (val) => {
@@ -240,25 +256,27 @@ const gridLowerLimitWarning = computed(() => {
 /**
  * 网格交易-下次买入价计算与止损价比对
  * 下次买入价 = 基准价 × (1 - 跌(%)/100)；缺 基准价/跌(%) 时不计算；
- * 无止损价时仅展示买入价，不比对；价差（保留 3 位小数）< 基准价×跌(%) 判定「相近」
+ * 无止损价时仅展示买入价，不比对；价差 < 基准价×跌(%) 判定「相近」
+ * 价格按证券类型取小数位（股票 2 位 / ETF·转债 3 位）
  */
 const gridNextBuyInfo = computed(() => {
   const base = Number(strategyForm.gridBasePrice)
   const down = Number(strategyForm.gridTradingDown)
   const stop = Number(strategyForm.stopLossPrice)
   if (!(base > 0) || !(down > 0)) return null
-  const nextBuy = Math.round(base * (1 - down / 100) * 1000) / 1000 // 价格 precision 3
+  const digits = getPriceDigits(currentHolding.value?.stockCode)
+  const nextBuy = Number((base * (1 - down / 100)).toFixed(digits)) // 与价格 precision 对齐
   let near = null
   let diff = null
   if (stop > 0) {
-    diff = Math.round(Math.abs(nextBuy - stop) * 1000) / 1000 // 绝对价差，保留 3 位小数
+    diff = Number(Math.abs(nextBuy - stop).toFixed(digits)) // 绝对价差，与价格同精度
     const threshold = base * (down / 100) // 阈值 = 基准价 × 跌(%)，随「跌(%)」输入动态变化
     near = diff < threshold
   }
   return { nextBuy, stop, near, diff, down }
 })
 
-/** 比对提示描述文案：阈值百分比动态取「跌(%)」，价差保留 3 位小数 */
+/** 比对提示描述文案：阈值百分比动态取「跌(%)」，价差与价格同精度 */
 const nextBuyCompareDesc = computed(() => {
   const info = gridNextBuyInfo.value
   if (!info || info.near === null) return ''

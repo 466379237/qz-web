@@ -5,6 +5,7 @@
  * 确认后进入个人复盘；确认期间后端已在后台跑个人复盘 AI（进度在上方总览卡片展示）
  */
 import { computed } from 'vue'
+import { formatPrice } from '@/utils/format'
 import type { ChannelHoldingCheck, ChannelHoldingCheckItem } from '@/types'
 
 const props = defineProps<{
@@ -35,11 +36,6 @@ const groups = computed(() => {
 })
 
 const isEmpty = computed(() => !props.loading && groups.value.length === 0)
-
-function formatPrice(val: number | null | undefined) {
-  if (val == null || !Number.isFinite(Number(val))) return '-'
-  return Number(val).toFixed(2)
-}
 
 function formatChange(val: number | null | undefined) {
   if (val == null || !Number.isFinite(Number(val))) return '-'
@@ -101,7 +97,7 @@ function formatChange(val: number | null | undefined) {
             </div>
 
             <div class="ccs-quote">
-              <span class="ccs-price">{{ formatPrice(item.price) }}</span>
+              <span class="ccs-price">{{ formatPrice(item.price, item.stockCode) }}</span>
               <span :class="['ccs-chg', Number(item.changePct) >= 0 ? 'up' : 'down']">
                 {{ formatChange(item.changePct) }}
               </span>

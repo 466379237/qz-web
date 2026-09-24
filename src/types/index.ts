@@ -1417,14 +1417,12 @@ export interface ConceptBoardStockDto {
   note?: string
 }
 
-// --- 本月投资板块 ---
+// --- 投资板块 ---
 
-/** 本月投资板块选择项（联查概念名称/板块码） */
+/** 投资板块选择项（联查概念名称/板块码） */
 export interface MonthlySectorSelectionItem {
   id: number
   uuid: string
-  year: number
-  month: number
   conceptId: number
   conceptName: string
   boardCode?: string | null
@@ -1438,6 +1436,8 @@ export interface SectorHeatItem {
   name: string
   boardCode: string | null
   heat: number | null
+  /** 热度对应最近打分日（有效期窗口内 MAX(trade_date)） */
+  heatTradeDate: string | null
   /** 最近落库的38战法评分总分；未落库为 null */
   score: number | null
   /** 38战法各评分项明细（未落库为 null） */
@@ -1467,6 +1467,8 @@ export interface SectorMa38IndicatorItem {
   indicators: SectorMa38Indicators | null
   /** 数据状态：'ok'=评分成功；'no_data'=取不到K线(或K线不足)无法评分，前端归入「可手动重试」区 */
   dataStatus?: 'ok' | 'no_data'
+  /** 板块K线数据来源：'mx' 妙想 / 'eastmoney' 东财板块日K / 无评分时 null */
+  dataSource?: 'mx' | 'eastmoney' | null
 }
 
 /** 板块38指标明细 */
@@ -1487,11 +1489,32 @@ export interface SectorMa38Indicators {
   scores: SectorMa38Scores & { total: number } | null
 }
 
-/** 保存本月投资板块（替换式：conceptIds 为该月完整选择，1~5 个） */
+/** 保存投资板块（替换式：conceptIds 为完整选择，1~5 个） */
 export interface SaveMonthlySectorSelectionDto {
-  year: number
-  month: number
   conceptIds: number[]
+}
+
+/** 板块38评分落库记录（「加分项明细」弹窗列表项，含该交易日热度分值） */
+export interface SectorMa38ScoreHistoryItem {
+  /** 交易日 YYYY-MM-DD */
+  tradeDate: string
+  /** 38总分 */
+  totalScore: number | null
+  goldenCross: number | null
+  trend: number | null
+  trendScope: number | null
+  newHighLow: number | null
+  highLow: number | null
+  closePrice: number | null
+  ma3: number | null
+  ma8: number | null
+  diffPct: number | null
+  /** 数据状态：'ok'=评分成功；'no_data'=该日无数据占位 */
+  dataStatus: 'ok' | 'no_data'
+  /** 数据来源：'mx' 妙想 / 'eastmoney' 东财 / 'no_data' */
+  dataSource: 'mx' | 'eastmoney' | 'no_data' | null
+  /** 该交易日板块热度分值（sector_heat_scores.change_pct），无记录为 null */
+  heat: number | null
 }
 
 // --- 渠道商管理 ---

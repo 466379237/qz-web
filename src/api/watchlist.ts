@@ -26,6 +26,8 @@ export interface UpdateWatchlistDto {
   aiSummary?: string
   aiRaw?: string
   evaluatedAt?: string
+  /** 累计积分（手动调整关注等级时写入，后端同步派生等级） */
+  watchScore?: number
 }
 
 /** 查询关注列表 */

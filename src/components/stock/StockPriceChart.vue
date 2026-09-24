@@ -19,8 +19,8 @@
     <!-- 38战法评分摘要（MA3/MA8 + 金叉/趋势/趋势涨缩/创新高低/高低点/总分） -->
     <div v-if="indicatorVisibility.ma38 && ma38Summary" class="ma38-summary">
       <span class="ma38-summary__label">38战法</span>
-      <span class="ma38-summary__item">MA3 <b>{{ fmtMa38(ma38Summary.ma3, 3) }}</b></span>
-      <span class="ma38-summary__item">MA8 <b>{{ fmtMa38(ma38Summary.ma8, 3) }}</b></span>
+      <span class="ma38-summary__item">MA3 <b>{{ fmtMa38(ma38Summary.ma3) }}</b></span>
+      <span class="ma38-summary__item">MA8 <b>{{ fmtMa38(ma38Summary.ma8) }}</b></span>
       <template v-if="ma38Summary.diffPct != null">
         <span class="ma38-summary__item">差 <b :class="ma38ScoreCls(ma38Summary.diffPct)">{{ ma38Summary.diffPct >= 0 ? '+' : '' }}{{ ma38Summary.diffPct.toFixed(2) }}%</b></span>
       </template>
@@ -45,6 +45,7 @@ import { reactive, computed, toRef } from 'vue'
 import VChart from 'vue-echarts'
 import 'echarts'
 import { useHoldingTrendCharts } from '@/composables/useHoldingTrendCharts'
+import { getPriceDigits } from '@/utils/format'
 
 defineOptions({ name: 'StockPriceChart' })
 
@@ -117,8 +118,8 @@ const { klineOption, ma38Indicators, klineLoading } = useHoldingTrendCharts({
   indicatorVisibility,
 })
 
-/** 格式化38战法数值（null/非数字显示 '-'） */
-function fmtMa38(v, digits = 2) {
+/** 格式化38战法数值（null/非数字显示 '-'），价格类按证券类型取小数位 */
+function fmtMa38(v, digits = getPriceDigits(props.stockCode)) {
   if (v == null || !Number.isFinite(Number(v))) return '-'
   return Number(v).toFixed(digits)
 }

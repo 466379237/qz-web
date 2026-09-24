@@ -78,7 +78,7 @@
       <!-- 实际价列：价格 + 达标/未达标标签 -->
       <template #col-actualPrice="{ row }">
         <span v-if="row.actualPrice != null">
-          <span>¥{{ row.actualPrice?.toFixed(3) }}</span>
+          <span>¥{{ formatPrice(row.actualPrice, row.stockCode) }}</span>
           <el-tag
             :type="row.targetReached ? 'success' : 'danger'"
             size="small"
@@ -125,6 +125,7 @@
 import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { SearchBar, BaseTable } from '@/components/base'
+import { formatPrice } from '@/utils/format'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
 import type { WeeklyPlan } from '@/types'
 
