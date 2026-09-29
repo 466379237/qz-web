@@ -17,7 +17,7 @@ export const HOME_CARD_CONFIG_GROUP = 'home'
 const MarketBreadthCard = defineAsyncComponent(() => import('@/views/home/components/MarketBreadthCard.vue'))
 const PendingPlansCard = defineAsyncComponent(() => import('@/views/home/components/PendingPlansCard.vue'))
 const MemoCard = defineAsyncComponent(() => import('@/views/home/components/MemoCard.vue'))
-const StopLossRiskCard = defineAsyncComponent(() => import('@/views/home/components/StopLossRiskCard.vue'))
+const StopLossRiskPanel = defineAsyncComponent(() => import('@/views/home/components/StopLossRiskPanel.vue'))
 const HotspotTodayCard = defineAsyncComponent(() => import('@/views/home/components/HotspotTodayCard.vue'))
 const WeekAnalysisCard = defineAsyncComponent(() => import('@/views/home/components/WeekAnalysisCard.vue'))
 const SourceRatioCard = defineAsyncComponent(() => import('@/views/home/components/SourceRatioCard.vue'))
@@ -48,7 +48,7 @@ export const HOME_CARD_NAME_MAP: Record<string, string> = {
   marketBreadth: '风向（大盘广度）',
   pendingPlans: '待办事件',
   memos: '备忘录',
-  stopLossRisk: '临近止损',
+  stopLossRisk: '临近止损（紧急/预警/其他）',
   hotspotToday: '热点风向·今天',
   weekAnalysis: '周分析',
   sourceRatio: '来源占比',
@@ -65,7 +65,7 @@ export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   marketBreadth: MarketBreadthCard,
   pendingPlans: PendingPlansCard,
   memos: MemoCard,
-  stopLossRisk: StopLossRiskCard,
+  stopLossRisk: StopLossRiskPanel,
   hotspotToday: HotspotTodayCard,
   weekAnalysis: WeekAnalysisCard,
   sourceRatio: SourceRatioCard,
@@ -75,6 +75,18 @@ export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   directionDown: DirectionStockCard,
   sectorBull: SectorMa38DirectionCard,
   sectorBear: SectorMa38DirectionCard,
+}
+
+/**
+ * 行组卡片 id 集合：行组在首页独占整行，内部自行渲染多张并排卡片，
+ * 不参与「前 3 张三列 / 其余双列瀑布流」的普通布局。
+ * 排序面板中仍作为 1 个整体单元存在（id 不拆，配置零迁移）。
+ */
+export const HOME_ROW_GROUP_IDS: string[] = ['stopLossRisk']
+
+/** 判断卡片 id 是否为独占整行的行组 */
+export function isHomeRowGroup(id: string): boolean {
+  return HOME_ROW_GROUP_IDS.includes(id)
 }
 
 /**

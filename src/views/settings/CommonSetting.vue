@@ -30,7 +30,7 @@
         show-icon
         :closable="false"
         class="home-config-hint"
-        title="直接用鼠标拖拽行调整顺序，拖入哪行该行即高亮；前 3 张卡片 3 列并排，其余 2 列瀑布流。调整后点击「保存顺序」生效。"
+        title="直接用鼠标拖拽行调整顺序，拖入哪行该行即高亮；普通卡前 3 张 3 列并排，「临近止损」独占整行三卡，其余 2 列瀑布流。调整后点击「保存顺序」生效。"
       />
       <BaseCard title="卡片顺序" class="home-config-panel">
         <ul ref="homeSortableListRef" class="home-config-panel__list">
@@ -39,12 +39,16 @@
             :key="id"
             :data-id="id"
             class="home-config-panel__item"
-            :class="{ 'home-config-panel__item--featured': index < 3 }"
+            :class="{
+              'home-config-panel__item--featured': !isHomeRowGroup(id) && isHomeFeaturedIndex(index),
+              'home-config-panel__item--row-group': isHomeRowGroup(id),
+            }"
           >
             <el-icon class="home-config-panel__drag" title="拖拽调整顺序"><Rank /></el-icon>
             <span class="home-config-panel__index">{{ index + 1 }}</span>
             <span class="home-config-panel__name">{{ homeCardName(id) }}</span>
-            <span v-if="index < 3" class="home-config-panel__badge">3 列</span>
+            <span v-if="isHomeRowGroup(id)" class="home-config-panel__badge home-config-panel__badge--row-group">整行</span>
+            <span v-else-if="isHomeFeaturedIndex(index)" class="home-config-panel__badge">3 列</span>
             <span class="home-config-panel__actions">
               <el-button
                 size="small"
@@ -64,7 +68,7 @@
           </li>
         </ul>
         <template #footer>
-          <span class="home-config-panel__legend">前 3 项标记「3 列」，第 4 项起进入 2 列瀑布流。</span>
+          <span class="home-config-panel__legend">普通卡前 3 项标记「3 列」，第 4 项起进入 2 列瀑布流；「临近止损」为整行三卡（空档位自动隐藏）。</span>
           <span class="home-config-panel__ops">
             <el-button size="small" @click="resetHomeOrder">恢复默认</el-button>
             <el-button
@@ -179,6 +183,7 @@ import {
   HOME_CARD_CONFIG_GROUP,
   HOME_CARD_DEFAULT_ORDER,
   HOME_CARD_NAME_MAP,
+  isHomeRowGroup,
   normalizeHomeOrder,
   moveUp,
   moveDown,
@@ -481,6 +486,11 @@ function homeCardName(id: string) {
   return HOME_CARD_NAME_MAP[id] || id
 }
 
+/** 该行是否落在普通卡前 3 张三列区（行组占位不计入 3 张名额） */
+function isHomeFeaturedIndex(index: number) {
+  return homeOrder.value.slice(0, index).filter((id) => !isHomeRowGroup(id)).length < 3
+}
+
 /** 读取首页卡片顺序配置：成功则采用，失败/缺失回退默认顺序 */
 async function loadHomeOrder() {
   homeOrder.value = HomeCardDefaultOrder()
@@ -559,7 +569,7 @@ async function saveHomeOrder() {
         configName: '首页卡片顺序',
         configValue,
         configGroup: HOME_CARD_CONFIG_GROUP,
-        description: '首页卡片显示顺序（前3张3列，其余2列瀑布流）',
+        description: '首页卡片显示顺序（普通卡前3张3列，临近止损整行三卡，其余2列瀑布流）',
       })
     }
     ElMessage.success('保存成功，首页已按新顺序展示')
@@ -893,6 +903,11 @@ onMounted(async () => {
   background: rgba(64, 158, 255, 0.04);
 }
 
+/* 行组单元（临近止损）：暖色底提示其独占整行 */
+.home-config-panel__item--row-group {
+  background: var(--warning-light);
+}
+
 .home-config-panel__index {
   flex-shrink: 0;
   width: 20px;
@@ -913,6 +928,12 @@ onMounted(async () => {
   background: rgba(64, 158, 255, 0.1);
   border-radius: 4px;
   padding: 1px 6px;
+}
+
+/* 行组 badge：橙色（与「整行」语义呼应） */
+.home-config-panel__badge--row-group {
+  color: var(--warning);
+  background: rgba(222, 148, 0, 0.12);
 }
 
 .home-config-panel__actions {

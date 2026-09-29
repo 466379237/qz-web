@@ -1769,6 +1769,8 @@ export interface HomeHoldings {
   totalPnl: number
   totalPnlRatio: number
   list: HomeHoldingItem[]
+  /** 冻结股票只数（持仓量 ≤ 冻结数量，已无多余仓位可做 T） */
+  frozenCount: number
   /** 持仓股各战法方向聚合（每股多空战法名列表，来源 stock_strategy_direction 落库明细） */
   directions: HomeDirectionStock[]
 }

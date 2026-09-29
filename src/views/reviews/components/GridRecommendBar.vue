@@ -142,11 +142,14 @@ function handleFillRecommend() {
     strategyForm.gridTradingDown = tier ? tier.down : undefined
   }
   strategyForm.gridBasePrice = currentClose.value
-  const qty = calcRecommendQty()
-  strategyForm.gridSellQty = qty
-  strategyForm.gridBuyQty = qty
-  strategyForm.gridFrozenQty = qty
-  ElMessage.success(`已填充网格推荐参数（数量 ${qty} 股），保存后生效`)
+  const sellQty = calcRecommendQty()
+  strategyForm.gridSellQty = sellQty
+  // 买入数量取卖出数量的 1.5 倍，并按 100 股整手向上取整（A股买入以 100 股为基准）
+  const buyQty = Math.max(100, Math.round((sellQty * 1.5) / 100) * 100)
+  strategyForm.gridBuyQty = buyQty
+  // 冻结数量不参与填充，保持留空（回显原有值不覆盖）
+  strategyForm.gridFrozenQty = undefined
+  ElMessage.success(`已填充网格推荐参数（卖出 ${sellQty} 股 / 买入 ${buyQty} 股），保存后生效`)
 }
 </script>
 

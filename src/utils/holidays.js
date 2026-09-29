@@ -1,26 +1,29 @@
 /**
  * 中国法定节假日数据（2025-2027）
- * 数据来源：基于国务院办公厅放假安排规律推算
- * 仅包含休假日，不包含调休上班的周末
+ * 数据来源：2025 年依国办发明电〔2024〕12号、2026 年依国办发明电〔2025〕7号；
+ *           2027 年官方通知尚未发布，日期为按放假规律推算，发布后须及时校正
+ * 仅包含休假日，不包含调休上班的周末（A股周末一律休市，调休上班日仍非交易日）
  */
 
 /** 节假日定义：名称 + 日期范围 */
 const HOLIDAYS = [
-  // ==== 2025 年 ====
+  // ==== 2025 年 ====（依据国办发明电〔2024〕12号；中秋国庆连休10-01~10-08，中秋正日为10-06）
   { name: '元旦', dates: ['2025-01-01'] },
   { name: '春节', dates: generateDateRange('2025-01-28', '2025-02-04') },
   { name: '清明节', dates: generateDateRange('2025-04-04', '2025-04-06') },
   { name: '劳动节', dates: generateDateRange('2025-05-01', '2025-05-05') },
   { name: '端午节', dates: generateDateRange('2025-05-31', '2025-06-02') },
-  { name: '中秋节', dates: generateDateRange('2025-10-01', '2025-10-08') },
+  { name: '国庆节', dates: [...generateDateRange('2025-10-01', '2025-10-05'), ...generateDateRange('2025-10-07', '2025-10-08')] },
+  { name: '中秋节', dates: ['2025-10-06'] },
 
-  // ==== 2026 年 ====
+  // ==== 2026 年 ====（依据国办发明电〔2025〕7号；仅休假日，调休上班日不计入——A股周末一律休市）
   { name: '元旦', dates: generateDateRange('2026-01-01', '2026-01-03') },
-  { name: '春节', dates: generateDateRange('2026-02-17', '2026-02-23') },
-  { name: '清明节', dates: generateDateRange('2026-04-05', '2026-04-07') },
+  { name: '春节', dates: generateDateRange('2026-02-15', '2026-02-23') },
+  { name: '清明节', dates: generateDateRange('2026-04-04', '2026-04-06') },
   { name: '劳动节', dates: generateDateRange('2026-05-01', '2026-05-05') },
   { name: '端午节', dates: generateDateRange('2026-06-19', '2026-06-21') },
-  { name: '中秋节', dates: generateDateRange('2026-10-01', '2026-10-08') },
+  { name: '中秋节', dates: generateDateRange('2026-09-25', '2026-09-27') },
+  { name: '国庆节', dates: generateDateRange('2026-10-01', '2026-10-07') },
 
   // ==== 2027 年 ====
   { name: '元旦', dates: generateDateRange('2027-01-01', '2027-01-03') },

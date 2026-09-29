@@ -101,6 +101,7 @@ declare module 'vue' {
     SearchBar: typeof import('./src/components/base/SearchBar.vue')['default']
     SectorMa38KlineDialog: typeof import('./src/components/reviews/SectorMa38KlineDialog.vue')['default']
     SectorMa38ScorePanel: typeof import('./src/components/reviews/SectorMa38ScorePanel.vue')['default']
+    StockAiAssessment: typeof import('./src/components/reviews/StockAiAssessment.vue')['default']
     StockAssessment: typeof import('./src/components/stock/StockAssessment.vue')['default']
     StockPickerDialog: typeof import('./src/components/base/StockPickerDialog.vue')['default']
     StockPriceChart: typeof import('./src/components/stock/StockPriceChart.vue')['default']

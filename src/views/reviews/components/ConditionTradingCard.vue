@@ -65,6 +65,16 @@
               title="价格下限低于止损价"
               description="网格下边界价不得低于止损价，请调整「价格下限」（需 ≥ 止损价格），否则无法进入下一只/完成复盘。"
             />
+            <!-- 网格交易-下次买入价与止损价间距不足 1% 的即时告警（硬性校验的可见反馈） -->
+            <el-alert
+              v-if="group.key === 'gridTrading' && gridNextBuyStopTooClose?.tooClose"
+              type="error"
+              :closable="false"
+              show-icon
+              class="condition-trading__next-buy-too-close-warning"
+              title="下次买入价与止损价间距不足1%，无法提交"
+              :description="`下次买入价与止损价仅相差 ${Number(gridNextBuyStopTooClose.gapPct).toFixed(1)}%（不足止损价的 1%），买入后极易立刻触发止损。请调大「跌(%)」或调整「基准价」，使下次买入价远离止损价至少 1%，否则无法进入下一只/完成复盘。`"
+            />
             <!-- 盈利+网格交易未填冻结数量的即时告警：冻结底仓保证继续做 T 扩大盈利（硬性校验的可见反馈） -->
             <el-alert
               v-if="group.key === 'gridTrading' && gridFrozenRuleActive && !gridFrozenQtyValid"
@@ -75,6 +85,16 @@
               title="盈利持仓网格交易未填写冻结数量"
               description="该股票处于盈利模式且已启动网格交易，必须填写「冻结数量」以冻结底仓、保证继续做 T 获取更大盈利，否则无法进入下一只/完成复盘。"
             />
+            <!-- 冻结股票已上涨的即时告警：持仓全部冻结且现价涨过基准价，需更新网格基准价跟进获利（硬性校验的可见反馈） -->
+            <el-alert
+              v-if="group.key === 'gridTrading' && gridFrozenRisen && !gridFrozenRisenRequired"
+              type="error"
+              :closable="false"
+              show-icon
+              class="condition-trading__grid-frozen-risen-warning"
+              title="冻结股票已上涨，需更新网格基准价"
+              description="该股票持仓已全部冻结且价格已上涨超过网格基准价，必须更新「基准价」（建议 = 现价）以跟进获利，并清除旧冻结点，否则无法进入下一只/完成复盘。"
+            />
             <BaseForm
               :fields="group.fields"
               :model="strategyForm"
@@ -82,7 +102,7 @@
               label-width="100px"
               size="small"
             />
-            <!-- 网格交易-下次买入价提示条：基准价跌网格档位(%)后买入，与止损价比对间距（相近价差 < 基准价×跌%） -->
+            <!-- 网格交易-下次买入价提示条：基准价跌网格档位(%)后买入，与「止损价再低一个涨档」的安全线比对（买入价高于安全线才提示贴近） -->
             <div
               v-if="group.key === 'gridTrading' && gridNextBuyInfo"
               class="condition-trading__next-buy"
@@ -106,7 +126,7 @@
                   : '买入档与止损价间距充足'"
                 :description="nextBuyCompareDesc"
               />
-              <!-- 贴近止损时提供「规避」快捷操作：冻结持仓数量 + 跌档翻倍（置于 alert 外，避免 default 插槽覆盖 description） -->
+              <!-- 贴近止损时提供「规避」快捷操作：冻结持仓数量 + 跌档调到满足安全线的最小整数档（置于 alert 外，避免 default 插槽覆盖 description） -->
               <el-button
                 v-if="gridNextBuyInfo.near"
                 type="warning"
@@ -187,7 +207,7 @@ import { ArrowDown } from '@element-plus/icons-vue'
 import { BaseForm } from '@/components/base'
 import GridRecommendBar from './GridRecommendBar.vue'
 import StopLossQuickBar from './StopLossQuickBar.vue'
-import { mergeGridTradingValue } from '@/utils/gridTradingDict'
+import { mergeGridTradingValue, calcGridNextBuyGap } from '@/utils/gridTradingDict'
 import { getPriceDigits, formatPrice } from '@/utils/format'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 
@@ -196,6 +216,8 @@ const {
   sectionCollapseMap, strategyForm, conditionActiveTypes, conditionTypeGroups,
   currentGridTier, currentHolding, toggleSection,
   gridFrozenRuleActive, gridFrozenQtyValid,
+  gridFrozenRisen, gridFrozenRisenRequired,
+  gridNextBuyStopTooClose,
 } = usePersonalReviewContext()
 
 /**
@@ -254,34 +276,61 @@ const gridLowerLimitWarning = computed(() => {
 })
 
 /**
- * 网格交易-下次买入价计算与止损价比对
+ * 网格交易-下次买入价计算与止损价安全线比对
  * 下次买入价 = 基准价 × (1 - 跌(%)/100)；缺 基准价/跌(%) 时不计算；
- * 无止损价时仅展示买入价，不比对；价差 < 基准价×跌(%) 判定「相近」
+ * 无止损价时仅展示买入价，不比对。
+ * 买入价/间距公式统一走 calcGridNextBuyGap 共享纯函数（与提交硬门禁同口径，避免两处漂移）。
+ * 安全线 = 止损价 × (1 - 涨(%)/100)：止损价再留出一个涨档的反弹空间（未设置涨档时安全线即止损价本身）；
+ * 买入价高于安全线判定「贴近」——买入后不足一个涨档就会触及止损（warning 软提示，与 1% 硬门禁并存）。
+ * 注意：不能用「价差 < 基准价×跌%」判定——买入档一旦低于止损价，base×(d-s) < base×d 恒成立，
+ * 跌档调多大都会误报。判定一律用未舍入值，避免价格按精度取整后边界翻转。
  * 价格按证券类型取小数位（股票 2 位 / ETF·转债 3 位）
  */
 const gridNextBuyInfo = computed(() => {
   const base = Number(strategyForm.gridBasePrice)
   const down = Number(strategyForm.gridTradingDown)
+  const up = Number(strategyForm.gridTradingUp)
   const stop = Number(strategyForm.stopLossPrice)
-  if (!(base > 0) || !(down > 0)) return null
+  // 买入价/间距与提交硬门禁共用同一公式；缺基准价/跌档时返回 null
+  const gap = calcGridNextBuyGap({ base, down, stop })
+  if (!gap) return null
   const digits = getPriceDigits(currentHolding.value?.stockCode)
-  const nextBuy = Number((base * (1 - down / 100)).toFixed(digits)) // 与价格 precision 对齐
-  let near = null
-  let diff = null
-  if (stop > 0) {
-    diff = Number(Math.abs(nextBuy - stop).toFixed(digits)) // 绝对价差，与价格同精度
-    const threshold = base * (down / 100) // 阈值 = 基准价 × 跌(%)，随「跌(%)」输入动态变化
-    near = diff < threshold
+  const upValid = up > 0
+  const { nextBuyRaw } = gap
+  const nextBuy = Number(nextBuyRaw.toFixed(digits)) // 展示值，与价格 precision 对齐
+  // 无止损价：仅展示买入价，不做比对（模板以 near === null 隐藏 alert）
+  if (!(stop > 0)) {
+    return { nextBuy, stop: 0, up: upValid ? up : null, down, safeLine: null, gapPct: null, needDown: null, near: null }
   }
-  return { nextBuy, stop, near, diff, down }
+  // 安全线用未舍入值参与判定，展示值按价格精度舍入
+  const safeLineRaw = upValid ? stop * (1 - up / 100) : stop
+  const safeLine = Number(safeLineRaw.toFixed(digits))
+  const near = nextBuyRaw > safeLineRaw
+  // 买入价距止损价的整数百分比（相对止损价），文案直观展示间距
+  const gapPct = Math.round(gap.gapPct)
+  // 满足安全线所需的最小整数跌档：向上取整后按价格精度复验，舍入后仍高于安全线则再 +1（封顶 99% 防死循环）
+  let needDown = Math.max(1, Math.ceil((1 - safeLineRaw / base) * 100))
+  while (Number((base * (1 - needDown / 100)).toFixed(digits)) > safeLine && needDown < 99) {
+    needDown += 1
+  }
+  return { nextBuy, stop, up: upValid ? up : null, down, safeLine, gapPct, needDown, near }
 })
 
-/** 比对提示描述文案：阈值百分比动态取「跌(%)」，价差与价格同精度 */
+/** 比对提示描述文案：间距用整数百分比，安全线/买入价按证券类型精度展示；涨档未设置时回退止损价口径 */
 const nextBuyCompareDesc = computed(() => {
   const info = gridNextBuyInfo.value
   if (!info || info.near === null) return ''
-  const cmp = info.near ? '小于' : '大于'
-  return `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，与止损价 ${info.stop} 价差 ${info.diff}（${cmp}基准价 × ${info.down}%）。`
+  const head = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，距止损价 ${info.stop}`
+  if (info.near) {
+    // 买入价高于安全线：留给反弹的空间不足一个涨档
+    return info.up !== null
+      ? `${head} 仅 ${info.gapPct}%，小于一个涨档（${info.up}%）；安全线为 ${info.safeLine}（止损价再低 ${info.up}%），建议跌档 ≥ ${info.needDown}%。`
+      : `${head} 仅 ${info.gapPct}%（未设置涨(%)，安全线按止损价本身判断），建议加大跌档使买入价低于止损价。`
+  }
+  // 买入价不高于安全线：间距充足
+  return info.up !== null
+    ? `${head} 约 ${info.gapPct}%，已留出至少一个涨档（${info.up}%）空间（安全线 ${info.safeLine}），间距充足。`
+    : `${head} 约 ${info.gapPct}%，买入价已低于止损价（未设置涨(%)，安全线按止损价本身判断），间距充足。`
 })
 
 /** 当前激活的条件交易页签（默认第一个启动类型） */
@@ -337,14 +386,21 @@ function recordGridFreezePoint() {
 /**
  * 「规避」：买入档贴近止损时的快捷操作
  * 1) 当前持仓数量填入「冻结数量」；2) 冻结当前记录（仅清空冻结数量，基准价/买卖量保留）；
- * 3) 「跌(%)」×2 扩大下一买入档与止损价间距
+ * 3) 「跌(%)」直接调到满足安全线（止损价再低一个涨档）的最小整数跌幅，使买入价落到安全线下方
  */
 function handleGridAvoid() {
   const qty = Number(currentHolding.value?.quantity) || 0
   strategyForm.gridFrozenQty = qty // 先填冻结数量，再冻结记录
   recordGridFreezePoint()
+  const info = gridNextBuyInfo.value
   const down = Number(strategyForm.gridTradingDown) || 0
-  strategyForm.gridTradingDown = Math.round(down * 2 * 100) / 100 // 保留 2 位小数，与字段 precision 一致
+  // 防御：near=true 时建议跌档数学上必大于当前跌档；数据缺失或已满足则不改值
+  if (!info || info.needDown === null || info.needDown <= down) {
+    ElMessage.info('当前跌档已满足安全间距，无需调整')
+    return
+  }
+  strategyForm.gridTradingDown = info.needDown // 整数档（字段 precision 2，整数为合法值）
+  ElMessage.success(`已将跌档调整到 ${info.needDown}%，买入价低于安全线`)
 }
 
 /** 「恢复」某冻结点：整组回填后同时删除该记录（恢复即消费，避免重复恢复） */
@@ -415,6 +471,11 @@ async function removeGridFreezePoint(index) {
 
 /* 网格价格下限低于止损即时告警：与止损告警同级醒目程度 */
 .condition-trading__grid-limit-warning {
+  margin-bottom: 8px;
+}
+
+/* 下次买入价与止损价间距不足 1% 即时告警：与价格下限告警同级醒目程度 */
+.condition-trading__next-buy-too-close-warning {
   margin-bottom: 8px;
 }
 

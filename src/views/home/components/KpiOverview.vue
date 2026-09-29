@@ -1,6 +1,6 @@
 <!--
  * 首页顶部 KPI 统计条
- * 展示：持有只数 / 总市值 / 总盈亏（A股红涨绿跌）/ 今日待办数
+ * 展示：持有只数 / 总市值 / 总盈亏（A股红涨绿跌）/ 冻结只数（冻结股票，点击跳转持仓看板）
 -->
 <template>
   <div class="kpi-grid">
@@ -17,10 +17,10 @@
       <div class="kpi-item__value" :class="pnlClass">{{ formatMoney(holdings.totalPnl) }}</div>
       <div class="kpi-item__sub" :class="pnlClass">{{ formatPercent(holdings.totalPnlRatio) }}</div>
     </div>
-    <div class="kpi-item">
-      <div class="kpi-item__label">今日待办</div>
-      <div class="kpi-item__value" :class="{ 'kpi-item__value--today': todayPlanCount > 0 }">
-        {{ todayPlanCount }}<span class="kpi-item__unit"> 项</span>
+    <div class="kpi-item" :class="{ 'kpi-item--clickable': holdings.frozenCount > 0 }" @click="goDashboard">
+      <div class="kpi-item__label">冻结</div>
+      <div class="kpi-item__value" :class="{ 'kpi-item__value--today': holdings.frozenCount > 0 }">
+        {{ holdings.frozenCount }}<span class="kpi-item__unit"> 只</span>
       </div>
     </div>
   </div>
@@ -31,14 +31,20 @@ defineOptions({ name: 'KpiOverview' })
 
 import { computed } from 'vue'
 import { formatMoney, formatPercent } from '@/utils/format'
-import type { HomeHoldings, WeeklyPlan } from '@/types'
+import { useRouter } from 'vue-router'
+import type { HomeHoldings } from '@/types'
 
 const props = defineProps<{
   /** 持有中汇总 */
   holdings: HomeHoldings
-  /** 待办计划（用于统计今日到期数） */
-  plans: WeeklyPlan[]
 }>()
+
+const router = useRouter()
+
+/** 有冻结股票时跳转持仓看板，查看冻结持仓明细 */
+function goDashboard() {
+  if (props.holdings.frozenCount > 0) router.push('/dashboard')
+}
 
 /** A股着色：盈利/上涨用红色，亏损/下跌用绿色 */
 const pnlClass = computed(() => {
@@ -46,35 +52,22 @@ const pnlClass = computed(() => {
   if (props.holdings.totalPnl < 0) return 'pnl-down'
   return ''
 })
-
-/** planDate 归一化为本地 YYYY-MM-DD（date 列可能返回 Date 对象或 ISO 串） */
-function normalizeDate(v: unknown): string {
-  if (!v) return ''
-  if (v instanceof Date) {
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`
-  }
-  const s = String(v)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
-  const d = new Date(s)
-  if (isNaN(d.getTime())) return s
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-/** 今日到期待办数（planDate == 今天） */
-const todayPlanCount = computed(() => {
-  const today = normalizeDate(new Date())
-  return props.plans.filter((p) => normalizeDate(p.planDate) === today).length
-})
 </script>
 
 <style scoped>
 .kpi-grid {
   display: grid;
+  /* 4 项：持有只数/总市值/总盈亏/冻结只数 */
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-bottom: 10px;
+}
+
+/* 小屏下 4 列过挤，回退为 2 列 */
+@media (max-width: 768px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .kpi-item {
@@ -82,6 +75,15 @@ const todayPlanCount = computed(() => {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px 10px;
+}
+
+/* 冻结股票 >0 时可点击查看 */
+.kpi-item--clickable {
+  cursor: pointer;
+}
+
+.kpi-item--clickable:hover {
+  border-color: var(--danger);
 }
 
 .kpi-item__label {
@@ -115,7 +117,7 @@ const todayPlanCount = computed(() => {
   color: var(--fall);
 }
 
-/* 今日待办 >0 时红色警示（提醒今日需处理） */
+/* 冻结只数 >0 时红色警示（提醒存在冻结持仓） */
 .kpi-item__value--today {
   color: var(--danger);
 }

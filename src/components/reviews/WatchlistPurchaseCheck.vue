@@ -8,6 +8,8 @@ import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { updateWatchlist } from '@/api/watchlist'
 import { formatPrice } from '@/utils/format'
+import { WATCHLIST_SUGGEST_TAG } from '@/utils/reviewCheckGroup'
+import StockAiAssessment from './StockAiAssessment.vue'
 import type { WatchlistPurchaseCheck, WatchlistPurchaseCheckItem } from '@/types'
 
 const props = defineProps<{
@@ -69,11 +71,9 @@ function formatChange(val: number | null | undefined) {
   return `${sign}${n.toFixed(2)}%`
 }
 
+/** AI 建议标签配色：统一走 reviewCheckGroup 的关注股枚举映射（与渠道商面板同一维护口径） */
 function suggestTagType(suggest: string | null | undefined) {
-  if (suggest === '建议购入') return 'success'
-  if (suggest === '不购入') return 'danger'
-  if (suggest === '观望') return 'warning'
-  return 'info'
+  return (suggest && WATCHLIST_SUGGEST_TAG[suggest]) || 'info'
 }
 
 /* ========== 关注等级双击手动调整 ========== */
@@ -247,17 +247,14 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
             </el-button>
           </div>
 
-          <div class="wpc-ai">
-            <span class="wpc-label">AI 建议</span>
-            <el-tag
-              v-if="item.aiSuggest"
-              :type="suggestTagType(item.aiSuggest)"
-              size="small"
-              effect="dark"
-            >{{ item.aiSuggest }}</el-tag>
-            <span v-else class="wpc-muted">{{ aiLoading || status === 'AI_RUNNING' ? '分析中…' : '尚未分析' }}</span>
-            <p v-if="item.aiReason" class="wpc-reason">{{ item.aiReason }}</p>
-          </div>
+          <!-- 单股 AI 分析统一模块：建议 + 理由 + 多维智库三维度（与渠道商持仓检查同构） -->
+          <StockAiAssessment
+            :suggest="item.aiSuggest"
+            :suggest-tag-type="suggestTagType(item.aiSuggest)"
+            :reason="item.aiReason"
+            :assessment="item.aiAssessment"
+            :analyzing="aiLoading || status === 'AI_RUNNING'"
+          />
         </div>
       </div>
     </template>
@@ -348,26 +345,6 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
 /* 添加计划按钮：行尾展示，与行情信息保持间距 */
 .wpc-add-plan {
   margin-left: 4px;
-}
-.wpc-ai {
-  margin-top: 8px;
-}
-.wpc-label {
-  display: inline-block;
-  min-width: 64px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-  margin-right: 8px;
-}
-.wpc-reason {
-  margin: 6px 0 0 72px;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-  line-height: 1.5;
-}
-.wpc-muted {
-  font-size: 13px;
-  color: var(--el-text-color-placeholder);
 }
 /* 今日清零提醒横幅样式 */
 .wpc-reminders {

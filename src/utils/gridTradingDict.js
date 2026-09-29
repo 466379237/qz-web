@@ -66,7 +66,7 @@ export function splitGridTradingValue(value) {
 /**
  * 合并涨/跌两值为档位字符串 "涨/跌"（与 splitGridTradingValue 互为逆操作）
  * 两值均空 → undefined（不提交，避免覆盖历史数据）；仅填一项保留单边
- * 合并前数值统一四舍五入保留 2 位小数，避免浮点值污染落库数据
+ * 合并前数值统一四舍五入 2 位小数，避免浮点值污染落库数据
  * @param {number|undefined} up 涨(%)
  * @param {number|undefined} down 跌(%)
  * @returns {string|undefined}
@@ -78,4 +78,30 @@ export function mergeGridTradingValue(up, down) {
   const downOk = downV !== undefined && downV !== null && downV !== ''
   if (!upOk && !downOk) return undefined
   return `${upOk ? upV : ''}/${downOk ? downV : ''}`
+}
+
+/**
+ * 计算网格「下次买入价」与止损价的间距，供提交硬门禁与页内提示共用同一公式（避免两处口径漂移）
+ * 下次买入价（未舍入）= 基准价 × (1 − 跌档%/100)，即页面网格交易区展示的「下次买入价」
+ * 间距 = |买入价 − 止损价| / 止损价 × 100（绝对距离，买入价在止损价上/下两侧过近都算贴近）
+ * 判定一律用未舍入值，避免价格按证券类型精度取整后边界翻转（调用方展示时再自行舍入）
+ * @param {object} params
+ * @param {number|string} params.base 网格基准价 gridBasePrice
+ * @param {number|string} params.down 跌档(%) gridTradingDown
+ * @param {number|string} [params.stop] 止损价 stopLossPrice；不传/非正数时间距不计算
+ * @param {number} [params.minGapPct=1] 最小间距百分比（相对止损价），间距「小于」该值判定 tooClose（恰好相等不算）
+ * @returns {{ nextBuyRaw:number, gapPct:number|null, tooClose:boolean|null }|null}
+ *          基准价/跌档缺失（无法计算买入价）返回 null；无止损价时 gapPct/tooClose 为 null（仅展示买入价不比对）
+ */
+export function calcGridNextBuyGap({ base, down, stop = 0, minGapPct = 1 } = {}) {
+  const baseNum = Number(base)
+  const downNum = Number(down)
+  if (!(baseNum > 0) || !(downNum > 0)) return null
+  const nextBuyRaw = baseNum * (1 - downNum / 100)
+  const stopNum = Number(stop)
+  if (!(stopNum > 0)) {
+    return { nextBuyRaw, gapPct: null, tooClose: null }
+  }
+  const gapPct = Math.abs(nextBuyRaw - stopNum) / stopNum * 100
+  return { nextBuyRaw, gapPct, tooClose: gapPct < minGapPct }
 }

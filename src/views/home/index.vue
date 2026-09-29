@@ -29,29 +29,41 @@
       </div>
 
       <!-- 顶部 KPI 统计条（固定置顶） -->
-      <KpiOverview :holdings="overview.holdings" :plans="overview.pendingPlans" />
+      <KpiOverview :holdings="overview.holdings" />
 
-      <!-- 前 3 张卡片：3 列并排一行 -->
-      <div class="home-featured">
-        <component
-          v-for="card in featuredCards"
-          :key="card.id"
-          :is="card.component"
-          v-bind="card.props"
-          :ref="(el: any) => handleCardRef(card.id, el)"
-        />
-      </div>
-
-      <!-- 其余卡片：2 列瀑布流（类似小红书，按 DOM 顺序自上而下填充） -->
-      <div v-if="waterfallCards.length" class="home-waterfall">
-        <div v-for="card in waterfallCards" :key="card.id" class="home-waterfall__item">
+      <!-- 按配置顺序线性分段：featured（首批普通卡 3 列）/ rowGroup（行组独占整行）/ waterfall（普通卡 2 列瀑布流） -->
+      <template v-for="(seg, segIndex) in renderSegments" :key="`${seg.type}-${segIndex}`">
+        <!-- 首批普通卡：3 列并排一行 -->
+        <div v-if="seg.type === 'featured'" class="home-featured">
           <component
+            v-for="card in seg.cards"
+            :key="card.id"
             :is="card.component"
             v-bind="card.props"
             :ref="(el: any) => handleCardRef(card.id, el)"
           />
         </div>
-      </div>
+
+        <!-- 行组：整行独占（如临近止损三卡同排），不进入双列瀑布流 -->
+        <div v-else-if="seg.type === 'rowGroup'" class="home-row-group">
+          <component
+            :is="seg.card.component"
+            v-bind="seg.card.props"
+            :ref="(el: any) => handleCardRef(seg.card.id, el)"
+          />
+        </div>
+
+        <!-- 其余普通卡：2 列瀑布流（类似小红书，按 DOM 顺序自上而下填充） -->
+        <div v-else-if="seg.cards.length" class="home-waterfall">
+          <div v-for="card in seg.cards" :key="card.id" class="home-waterfall__item">
+            <component
+              :is="card.component"
+              v-bind="card.props"
+              :ref="(el: any) => handleCardRef(card.id, el)"
+            />
+          </div>
+        </div>
+      </template>
     </div>
   </div>
 </template>
@@ -60,6 +72,7 @@
 defineOptions({ name: 'HomePage' })
 
 import { ref, computed, onMounted } from 'vue'
+import type { Component } from 'vue'
 import { getHomeOverview } from '@/api/home'
 import { getHotspotSnapshot } from '@/api/hotspot'
 import { getSysConfigByKey } from '@/api/sysConfig'
@@ -69,6 +82,7 @@ import {
   HOME_CARD_CONFIG_KEY,
   HOME_CARD_COMPONENT_MAP,
   HOME_CARD_DEFAULT_ORDER,
+  isHomeRowGroup,
   normalizeHomeOrder,
 } from '@/constants/homeConfig'
 import KpiOverview from './components/KpiOverview.vue'
@@ -81,7 +95,7 @@ const error = ref('')
 /** 首页聚合数据 */
 const overview = ref<HomeOverview>({
   pendingPlans: [],
-  holdings: { count: 0, totalMarketValue: 0, totalPnl: 0, totalPnlRatio: 0, list: [], directions: [] },
+  holdings: { count: 0, totalMarketValue: 0, totalPnl: 0, totalPnlRatio: 0, frozenCount: 0, list: [], directions: [] },
   sourceRatios: { selfSelectRatio: 0, channelRatio: 0, sourceStats: [] },
   watchStocks: [],
   riskStocks: [],
@@ -122,17 +136,61 @@ function propsFor(id: string): Record<string, unknown> {
   }
 }
 
+/** 待渲染卡片（附带对应 props） */
+interface HomeCardItem {
+  id: string
+  component: Component
+  props: Record<string, unknown>
+}
+
+/** 渲染段：featured=首批普通卡 3 列；rowGroup=行组独占整行；waterfall=普通卡 2 列瀑布流 */
+type HomeRenderSegment =
+  | { type: 'featured'; cards: HomeCardItem[] }
+  | { type: 'rowGroup'; card: HomeCardItem }
+  | { type: 'waterfall'; cards: HomeCardItem[] }
+
 /** 按配置顺序解析待渲染卡片（附带对应 props） */
-const orderedCards = computed(() =>
+const orderedCards = computed<HomeCardItem[]>(() =>
   orderedIds.value
     .map((id) => ({ id, component: HOME_CARD_COMPONENT_MAP[id], props: propsFor(id) }))
-    .filter((c) => c.component),
+    .filter((c): c is HomeCardItem => !!c.component),
 )
 
-/** 前 3 张：3 列并排一行 */
-const featuredCards = computed(() => orderedCards.value.slice(0, 3))
-/** 其余：2 列瀑布流 */
-const waterfallCards = computed(() => orderedCards.value.slice(3))
+/**
+ * 按卡片顺序线性切分渲染段：
+ * - 连续普通卡的首批（首个行组之前）攒满 3 张产出 featured 三列段；不足 3 张遇行组则落 waterfall；
+ * - 行组卡结束当前缓冲，独占整行插入 rowGroup 段；
+ * - 其余普通卡按相邻关系归入 waterfall 段（行组前后各自成段，不跨段填充）。
+ */
+const renderSegments = computed<HomeRenderSegment[]>(() => {
+  const segments: HomeRenderSegment[] = []
+  let buffer: HomeCardItem[] = []
+  /** featured 段是否已产出（仅允许首批产出一次） */
+  let featuredDone = false
+
+  /** 冲刷缓冲的普通卡：首批 ≥3 张取前 3 进 featured，其余/不足者进 waterfall */
+  function flushBuffer() {
+    if (!buffer.length) return
+    if (!featuredDone && buffer.length >= 3) {
+      segments.push({ type: 'featured', cards: buffer.slice(0, 3) })
+      buffer = buffer.slice(3)
+    }
+    if (buffer.length) segments.push({ type: 'waterfall', cards: buffer })
+    buffer = []
+    featuredDone = true
+  }
+
+  for (const card of orderedCards.value) {
+    if (isHomeRowGroup(card.id)) {
+      flushBuffer()
+      segments.push({ type: 'rowGroup', card })
+    } else {
+      buffer.push(card)
+    }
+  }
+  flushBuffer()
+  return segments
+})
 
 /** 采用回调 ref 捕获风向卡实例（其余卡片实例忽略） */
 function handleCardRef(id: string, el: any) {
@@ -211,6 +269,15 @@ onMounted(loadData)
   align-items: start;
   margin-bottom: 8px;
   grid-template-columns: 1fr 1fr 1fr;
+}
+
+/* 行组：独占整行（内部卡片自行分列），与上下区块保持 8px 间距 */
+.home-row-group {
+  margin-bottom: 8px;
+}
+
+.home-row-group:last-child {
+  margin-bottom: 0;
 }
 
 /* 其余：2 列瀑布流（CSS 多列，卡片高度自适应，自上而下填充） */

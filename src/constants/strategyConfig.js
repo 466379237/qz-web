@@ -44,9 +44,9 @@ export const CONDITION_TRADING_FIELDS = [
   { prop: 'gridTradingUp', label: '涨(%)', type: 'number', min: 0, precision: 2, placeholder: '上涨卖出%', width: '120px' },
   // 网格交易扩展字段
   { prop: 'gridBasePrice', label: '基准价', type: 'number', min: 0, precision: 3, placeholder: '基准价', width: '120px' },
-  { prop: 'gridSellQty', label: '卖出数量', type: 'number', min: 0, placeholder: '卖出数量', width: '120px' },
-  { prop: 'gridBuyQty', label: '买入数量', type: 'number', min: 0, placeholder: '买入数量', width: '120px' },
-  { prop: 'gridFrozenQty', label: '冻结数量', type: 'number', min: 0, placeholder: '冻结数量', width: '120px' },
+  { prop: 'gridSellQty', label: '卖出数量', type: 'number', min: 0, step: 100, placeholder: '卖出数量', width: '120px' },
+  { prop: 'gridBuyQty', label: '买入数量', type: 'number', min: 0, step: 100, placeholder: '买入数量', width: '120px' },
+  { prop: 'gridFrozenQty', label: '冻结数量', type: 'number', min: 0, step: 100, placeholder: '冻结数量', width: '120px' },
   // 网格交易-价格下限（网格下边界价）
   { prop: 'gridPriceLowerLimit', label: '价格下限', type: 'number', min: 0, precision: 3, placeholder: '网格下边界价', width: '120px' },
   // 锁定

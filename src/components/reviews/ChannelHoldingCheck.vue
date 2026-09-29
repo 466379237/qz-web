@@ -8,7 +8,8 @@ import { computed } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 import { groupChannelHoldingItems, CHANNEL_SUGGEST_TAG } from '@/utils/reviewCheckGroup'
 import { formatPrice } from '@/utils/format'
-import type { ChannelHoldingCheck, ChannelHoldingCheckItem } from '@/types'
+import StockAiAssessment from './StockAiAssessment.vue'
+import type { ChannelHoldingCheck } from '@/types'
 
 const props = defineProps<{
   check: ChannelHoldingCheck | null
@@ -41,27 +42,6 @@ function formatChange(val: number | null | undefined) {
 
 function suggestTagType(suggest: string | null | undefined) {
   return (suggest && CHANNEL_SUGGEST_TAG[suggest]) || 'info'
-}
-
-/** 战法匹配度标签颜色（高=success/中=warning/低=info/danger） */
-function matchTagType(match: string | null | undefined) {
-  const m = String(match || '').trim()
-  if (m === '高') return 'success'
-  if (m === '中') return 'warning'
-  if (m === '低') return 'danger'
-  return 'info'
-}
-
-/** 判断该股票是否携带多维智库三维度结构（任一命中即渲染维度卡片），用于新旧模式兼容 */
-function hasDimensions(item: ChannelHoldingCheckItem) {
-  const a = item?.aiAssessment
-  return Boolean(
-    a &&
-    (a.volumeAnalysis ||
-      (Array.isArray(a.strategyMatch) && a.strategyMatch.length) ||
-      a.sectorHeat ||
-      (Array.isArray(a.missingInfo) && a.missingInfo.length)),
-  )
 }
 </script>
 
@@ -139,65 +119,14 @@ function hasDimensions(item: ChannelHoldingCheckItem) {
               <el-tag v-if="item.position" size="small" effect="plain" type="warning">仓位 {{ item.position }}</el-tag>
             </div>
 
-            <div class="chc-ai">
-              <span class="chc-label">AI 建议</span>
-              <el-tag
-                v-if="item.aiSuggest"
-                :type="suggestTagType(item.aiSuggest)"
-                size="small"
-                effect="dark"
-              >{{ item.aiSuggest }}</el-tag>
-              <span v-else class="chc-muted">{{ aiLoading || status === 'AI_RUNNING' ? '分析中…' : '尚未分析' }}</span>
-              <p v-if="item.aiReason" class="chc-reason">{{ item.aiReason }}</p>
-
-              <!-- 多维智库模式：三维度卡片（量能/战法/板块热度 + 缺失标注） -->
-              <div
-                v-if="hasDimensions(item)"
-                class="chc-dims"
-              >
-                <div v-if="item.aiAssessment?.volumeAnalysis" class="chc-dim">
-                  <span class="chc-dim-title">量能指标</span>
-                  <div class="chc-dim-body">
-                    <p v-if="item.aiAssessment.volumeAnalysis.trend" class="chc-dim-row"><span class="chc-dim-key">趋势</span>{{ item.aiAssessment.volumeAnalysis.trend }}</p>
-                    <p v-if="item.aiAssessment.volumeAnalysis.priceVolumeRelation" class="chc-dim-row"><span class="chc-dim-key">量价</span>{{ item.aiAssessment.volumeAnalysis.priceVolumeRelation }}</p>
-                    <p v-if="item.aiAssessment.volumeAnalysis.fundFlow" class="chc-dim-row"><span class="chc-dim-key">资金</span>{{ item.aiAssessment.volumeAnalysis.fundFlow }}</p>
-                    <p v-if="item.aiAssessment.volumeAnalysis.evidence" class="chc-dim-evidence">{{ item.aiAssessment.volumeAnalysis.evidence }}</p>
-                  </div>
-                </div>
-
-                <div v-if="item.aiAssessment?.strategyMatch?.length" class="chc-dim">
-                  <span class="chc-dim-title">启动战法匹配度</span>
-                  <div class="chc-dim-body">
-                    <div v-for="(s, i) in item.aiAssessment.strategyMatch" :key="i" class="chc-dim-strategy">
-                      <div class="chc-dim-shead">
-                        <span class="chc-dim-sname">{{ s.strategy }}</span>
-                        <el-tag v-if="s.match" size="small" :type="matchTagType(s.match)" effect="light">{{ s.match }}</el-tag>
-                      </div>
-                      <p v-if="s.relationship" class="chc-dim-row">{{ s.relationship }}</p>
-                      <p v-if="s.reason" class="chc-dim-row">{{ s.reason }}</p>
-                      <span v-if="s.dataState" class="chc-dim-state">{{ s.dataState }}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div v-if="item.aiAssessment?.sectorHeat" class="chc-dim">
-                  <span class="chc-dim-title">板块热度</span>
-                  <div class="chc-dim-body">
-                    <p v-if="item.aiAssessment.sectorHeat.sector" class="chc-dim-row"><span class="chc-dim-key">板块</span>{{ item.aiAssessment.sectorHeat.sector }}</p>
-                    <p v-if="item.aiAssessment.sectorHeat.heat" class="chc-dim-row"><span class="chc-dim-key">热度</span>{{ item.aiAssessment.sectorHeat.heat }}</p>
-                    <p v-if="item.aiAssessment.sectorHeat.rotation" class="chc-dim-row"><span class="chc-dim-key">轮动</span>{{ item.aiAssessment.sectorHeat.rotation }}</p>
-                    <p v-if="item.aiAssessment.sectorHeat.evidence" class="chc-dim-evidence">{{ item.aiAssessment.sectorHeat.evidence }}</p>
-                  </div>
-                </div>
-
-                <div v-if="item.aiAssessment?.missingInfo?.length" class="chc-dim chc-dim--missing">
-                  <span class="chc-dim-title">数据缺失标注</span>
-                  <div class="chc-dim-body">
-                    <p v-for="(m, i) in item.aiAssessment.missingInfo" :key="i" class="chc-dim-missing">{{ m }}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <!-- 单股 AI 分析统一模块：建议 + 理由 + 多维智库三维度（与关注股购入检查同构） -->
+            <StockAiAssessment
+              :suggest="item.aiSuggest"
+              :suggest-tag-type="suggestTagType(item.aiSuggest)"
+              :reason="item.aiReason"
+              :assessment="item.aiAssessment"
+              :analyzing="aiLoading || status === 'AI_RUNNING'"
+            />
           </div>
         </div>
       </div>
@@ -303,91 +232,5 @@ function hasDimensions(item: ChannelHoldingCheckItem) {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
-}
-.chc-ai {
-  margin-top: 8px;
-}
-.chc-label {
-  display: inline-block;
-  min-width: 64px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-  margin-right: 8px;
-}
-.chc-reason {
-  margin: 6px 0 0 72px;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-  line-height: 1.5;
-}
-.chc-muted {
-  font-size: 13px;
-  color: var(--el-text-color-placeholder);
-}
-.chc-dims {
-  margin: 8px 0 0 72px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.chc-dim {
-  padding: 7px;
-  border: 1px solid var(--el-border-color-extra-light);
-  border-radius: 6px;
-  background: var(--el-fill-color-blank, #fff);
-}
-.chc-dim--missing {
-  border-color: var(--el-color-warning-light-7);
-  background: var(--el-color-warning-light-9);
-}
-.chc-dim-title {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 5px;
-}
-.chc-dim-body {
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-  line-height: 1.6;
-}
-.chc-dim-row {
-  margin: 0 0 3px;
-}
-.chc-dim-key {
-  display: inline-block;
-  min-width: 44px;
-  color: var(--el-text-color-secondary);
-  margin-right: 6px;
-}
-.chc-dim-evidence {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-.chc-dim-strategy {
-  margin-bottom: 4px;
-}
-.chc-dim-strategy:last-child {
-  margin-bottom: 0;
-}
-.chc-dim-shead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 2px;
-}
-.chc-dim-sname {
-  font-weight: 600;
-  font-size: 13px;
-}
-.chc-dim-state {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-.chc-dim-missing {
-  margin: 0;
-  color: var(--el-color-warning, #e6a23c);
-  font-size: 12px;
 }
 </style>

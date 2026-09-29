@@ -34,6 +34,10 @@
         @page-change="page = $event"
         @size-change="handleSizeChange"
       >
+        <!-- 任务ID：等宽数字，便于对照后端 scheduled_plans.id 排查 -->
+        <template #col-id="{ row }">
+          <span class="num">{{ row.id }}</span>
+        </template>
         <template #col-taskType="{ row }">
           {{ taskTypeLabel(row.taskType) }}
         </template>
@@ -180,6 +184,7 @@ const searchFields: FieldConfig[] = [
 ]
 
 const columns: ColumnConfig[] = [
+  { prop: 'id', label: 'ID', width: 70, align: 'center' },
   { prop: 'name', label: '规则名称', minWidth: 140 },
   { prop: 'taskType', label: '任务类型', width: 110 },
   { prop: 'recurType', label: '周期', width: 100 },

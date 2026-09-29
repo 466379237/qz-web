@@ -25,7 +25,8 @@ import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict
 import { getSysConfigByKey } from '@/api/sysConfig'
 import { SCORE_TAG, formatScoreLine } from '@/utils/stockScore'
 import { getSecurityType } from '@/utils/securityType'
-import { getPriceDigits } from '@/utils/format'
+import { getPriceDigits, formatPrice } from '@/utils/format'
+import { splitGridTradingValue, calcGridNextBuyGap } from '@/utils/gridTradingDict'
 import {
   REVIEW_NOTE_TEMPLATE,
   EXPECT_TAG,
@@ -197,10 +198,38 @@ export function usePersonalReview() {
   const LOSS_WARNING_TOLERANCE = 0.03
 
   /**
+   * 本轮快照极值是否可用：快照加载完成且归属当前展示股票（防切股竞态串用旧股票数据）
+   * 与盈亏趋势图共用同一份 snapshot-history 响应
+   */
+  const roundSnapshotReady = computed(() =>
+    !holdingStore.snapshotHistoryLoading
+    && !!currentHolding.value?.stockCode
+    && holdingStore.snapshotHistoryCode === currentHolding.value.stockCode
+  )
+
+  /**
+   * 本轮盈亏极值（唯一事实来源，与盈亏趋势图完全同源）：
+   * 同 records、同 roundStartDate、同过滤（snapshotDate >= 本轮起点 && quantity > 0），
+   * 取 MAX/MIN(unrealizedPnl)；startDate 为空时与图表一致地不做区间过滤。
+   * 快照未就绪/加载失败（records 已清空）时返回 null，极值类提醒静默不判，杜绝误报。
+   */
+  const roundExtremes = computed(() => {
+    if (!roundSnapshotReady.value) return { peak: null, lowest: null }
+    const sd = holdingStore.snapshotRoundStartDate
+    const list = (holdingStore.snapshotHistory || [])
+      .filter(s => s.unrealizedPnl != null && (!sd || (s.snapshotDate >= sd && Number(s.quantity) > 0)))
+    if (!list.length) return { peak: null, lowest: null }
+    const pnls = list.map(s => Number(s.unrealizedPnl) || 0)
+    return { peak: Math.max(...pnls), lowest: Math.min(...pnls) }
+  })
+
+  /**
    * 多模式提醒检测：
-   * - 盈利模式：创新高（当前盈亏 >= 股池最高盈利 且为正），原警戒线基于旧 highestProfit 已过时，提醒更新
-   * - 亏损模式：创新低（当前盈亏 <= 股池历史最大亏损 且为负），已达更深的低点，提醒注意风险
+   * - 盈利模式：创新高（当前盈亏 >= 本轮快照峰值 且为正），原警戒线基于旧峰值已过时，提醒更新
+   * - 亏损模式：创新低（当前盈亏 <= 本轮快照最小盈亏 且为负），已达更深的低点，提醒注意风险
    * - 亏损模式：接近警戒线（当前价距警戒价在容忍度内但未跌破），提醒控制风险
+   * 极值一律取盈亏趋势同源快照（roundExtremes），不读 stock_pool 的 highest/lowest，避免两源漂移误弹；
+   * 快照未就绪时极值类跳过（由快照就绪 watch 补判一次），接近警戒线不依赖快照可正常判定
    */
   function checkMultiModeReminder(holding) {
     // 渠道商确认阶段（step=channel-confirm）用户尚未进入个股复盘，禁止弹提醒；
@@ -215,10 +244,11 @@ export function usePersonalReview() {
     const ratio = Number(holding.pnlRatio) || 0
 
     if (pool.isProfit === true) {
-      // 1. 盈利模式：创新高提醒
+      // 1. 盈利模式：创新高提醒（最高盈利取盈亏趋势同源快照本轮峰值，未就绪则等快照就绪后补判）
       const key = `${code}:high`
       if (remindedKeys.has(key)) return
-      const highest = Number(pool.highestProfit) || 0
+      const highest = roundExtremes.value.peak
+      if (highest == null) return // 快照未就绪/加载失败：跳过，就绪 watch 会补判一次
       if (pnl > 0 && highest > 0 && pnl >= highest) {
         remindedKeys.add(key)
         ElMessageBox.alert(
@@ -231,10 +261,11 @@ export function usePersonalReview() {
     }
 
     // 以下均属亏损模式
-    // 2. 亏损模式：创新低提醒
+    // 2. 亏损模式：创新低提醒（最大亏损取盈亏趋势同源快照本轮谷值；未就绪则跳过本项，
+    //    不影响下方不依赖快照的「接近警戒线」判定，就绪 watch 会补判一次）
     const lowKey = `${code}:low`
-    if (!remindedKeys.has(lowKey)) {
-      const lowest = Number(pool.lowestProfit) || 0
+    const lowest = roundExtremes.value.lowest
+    if (lowest != null && !remindedKeys.has(lowKey)) {
       if (pnl < 0 && lowest <= 0 && pnl <= lowest) {
         remindedKeys.add(lowKey)
         ElMessageBox.alert(
@@ -280,6 +311,23 @@ export function usePersonalReview() {
     // 仅在用户主动切换（点击页签 / 上一只 / 下一只）时触发，页面初始化不弹
     checkMultiModeReminder(holding)
   })
+
+  // 快照就绪补判：切股瞬间 fetchSnapshotHistory 尚在异步加载，极值类提醒会因「未就绪」跳过；
+  // 待本轮快照（含 roundStartDate）加载完成且归属当前股票后补触发一次，会话内由 remindedKeys 去重。
+  // 加载失败时 records 被清空，极值为 null 自然不弹（不误报优先）。
+  watch(
+    () => [
+      holdingStore.snapshotHistoryLoading,
+      holdingStore.snapshotHistoryCode,
+      holdingStore.snapshotRoundStartDate,
+    ],
+    ([loading, snapCode]) => {
+      const code = currentHolding.value?.stockCode
+      if (!loading && code && snapCode === code) {
+        checkMultiModeReminder(currentHolding.value)
+      }
+    }
+  )
 
   /**
    * 顶栏动态标题：完整标题 + 当前股票 + 成本价 + 最新价
@@ -603,6 +651,13 @@ export function usePersonalReview() {
     const note = notesMap.value[id]
     if (note && note.trim() === REVIEW_NOTE_TEMPLATE.trim()) {
       notesMap.value[id] = buildBaseTemplate()
+    }
+    // 冻结股票已上涨：收盘价加载完成后，若持仓已全部冻结且现价涨过网格基准价，
+    // 一次性提醒更新基准价（用 Set 记录已提示过的股票，切换后再回来不重复弹窗）
+    const code = currentHolding.value?.stockCode
+    if (code && gridFrozenRisen.value && !frozenRisenPromptedCodes.has(code)) {
+      frozenRisenPromptedCodes.add(code)
+      promptUpdateGridFrozenBase()
     }
   })
 
@@ -1151,6 +1206,35 @@ export function usePersonalReview() {
   // 止损是否已配置：止损价 > 0（止盈止损开关字段已废弃，不再参考）
   const hasStopLossCondition = () => Number(strategyForm.stopLossPrice) > 0
 
+  // 网格下次买入价与止损价的最小间距（相对止损价的百分比）：小于该值禁止提交。
+  // 买入价与止损价几乎重合时，网格买入后会立刻触及止损，交易失去意义且必然亏损。
+  const GRID_NEXT_BUY_STOP_MIN_GAP_PCT = 1
+
+  // 当前股-下次买入价是否与止损价间距不足 1%（硬门禁；页内红色告警与提交拦截共用）
+  // 前提：已启动网格交易且基准价/跌档/止损价齐全，缺一不拦截（止损缺失另有强提示门禁）
+  // 判定用未舍入买入价，避免按价格精度取整后 1% 边界翻转（calcGridNextBuyGap 内统一口径）
+  const gridNextBuyStopTooClose = computed(() => {
+    if (!conditionActiveTypes.value.includes('gridTrading')) return null
+    return calcGridNextBuyGap({
+      base: strategyForm.gridBasePrice,
+      down: strategyForm.gridTradingDown,
+      stop: strategyForm.stopLossPrice,
+      minGapPct: GRID_NEXT_BUY_STOP_MIN_GAP_PCT,
+    })
+  })
+
+  // 买入价与止损价间距不足 1% 的强提示（与 showGridLowerLimitRequired 同级）
+  const showGridNextBuyStopTooCloseRequired = (actionText) => {
+    const holding = currentHolding.value
+    const info = gridNextBuyStopTooClose.value
+    const code = holding?.stockCode
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${code}）」的下次买入价（${formatPrice(info?.nextBuyRaw, code)}）与止损价（${formatPrice(strategyForm.stopLossPrice, code)}）仅相差 ${Number(info?.gapPct ?? 0).toFixed(1)}%，不足止损价的 ${GRID_NEXT_BUY_STOP_MIN_GAP_PCT}%，无法${actionText}。\n买入价过于贴近止损价，买入后极易直接触发止损，请在「条件交易」的「网格交易」页签中调整「基准价」或「跌(%)」，使两者间距至少 ${GRID_NEXT_BUY_STOP_MIN_GAP_PCT}%。`,
+      '买入价与止损价间距不足1%',
+      { type: 'error', confirmButtonText: '去调整', distinguishCancelAndClose: true }
+    ).then(() => {}).catch(() => {})
+  }
+
   // 价格下限是否有效：网格下边界价不得低于止损价（缺任一项不拦截——止损缺失另有强提示）
   const gridLowerLimitValid = computed(() => {
     const limit = Number(strategyForm.gridPriceLowerLimit)
@@ -1195,6 +1279,57 @@ export function usePersonalReview() {
     ).then(() => {}).catch(() => {})
   }
 
+  // 冻结上涨：持仓已全部冻结（持仓量 <= 冻结数量）且收盘价已涨过网格基准价。
+  // 表示冻结底仓随价格上涨已升值、网格基准偏旧，需跟进更新基准价。
+  const gridFrozenRisen = computed(() => {
+    const qty = Number(currentHolding.value?.quantity) || 0
+    const frozenQty = Number(strategyForm.gridFrozenQty) || 0
+    const base = Number(strategyForm.gridBasePrice) || 0
+    const close = Number(officialQuote.value?.close) || 0
+    // 持仓量 >0 且已全部冻结（<= 冻结数量），且现价 > 基准价 才算「冻结上涨」
+    return qty > 0 && frozenQty > 0 && qty <= frozenQty && base > 0 && close > base
+  })
+
+  // 冻结上涨必填校验：冻结上涨时必须填写网格基准价（更新基准价后天然满足）
+  const gridFrozenRisenRequired = computed(() => {
+    if (!gridFrozenRisen.value) return true
+    return Number(strategyForm.gridBasePrice) > 0
+  })
+
+  // 冻结上涨未更新基准价的强提示（引导去「网格交易」页签填写）
+  const showGridFrozenBaseRequired = (actionText) => {
+    const holding = currentHolding.value
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」已全部冻结且价格已上涨超过网格基准价，必须更新「网格基准价」以跟进获利，无法${actionText}。\n请在「条件交易」的「网格交易」页签中更新「基准价」（建议基准价 = 现价 ${officialQuote.value?.close ?? '—'}，并清除旧冻结点）。`,
+      '冻结股票需更新网格基准价',
+      { type: 'error', confirmButtonText: '去更新', distinguishCancelAndClose: true }
+    ).then(() => {}).catch(() => {})
+  }
+
+  // 已提示过「冻结上涨需更新基准价」的股票代码集合（切换后再回来不重复弹窗）
+  const frozenRisenPromptedCodes = new Set()
+
+  // 切换股票时发现「冻结上涨」，弹出确认框引导更新网格基准价：
+  // 确认 → 基准价更新为现价，并清空旧冻结点（旧冻结点基于旧基准价，价格上移后失效）
+  const promptUpdateGridFrozenBase = () => {
+    const holding = currentHolding.value
+    const close = Number(officialQuote.value?.close)
+    const base = Number(strategyForm.gridBasePrice) || 0
+    return ElMessageBox.confirm(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」已全部冻结，且价格已上涨至 ${close}（基准价 ${base}），建议更新网格基准价以跟进获利。\n是否将基准价更新为现价 ${close}，并清除旧冻结点？`,
+      '冻结股票已上涨',
+      {
+        confirmButtonText: '更新基准价',
+        cancelButtonText: '暂不调整',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      }
+    ).then(() => {
+      strategyForm.gridBasePrice = Number(close.toFixed(3))
+      strategyForm.gridFreezePoints = []
+    }).catch(() => {})
+  }
+
   const handleNext = async () => {
     // 如果没有未编辑的持股，不执行
     if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
@@ -1211,9 +1346,21 @@ export function usePersonalReview() {
       return
     }
 
+    // 下次买入价与止损价间距硬性校验：相差不足止损价 1% 则拦截（买入后极易立刻触发止损）
+    if (gridNextBuyStopTooClose.value?.tooClose) {
+      await showGridNextBuyStopTooCloseRequired('进入下一只')
+      return
+    }
+
     // 盈利+网格交易冻结数量硬性校验：未填冻结数量则拦截
     if (!gridFrozenQtyValid.value) {
       await showGridFrozenRequired('进入下一只')
+      return
+    }
+
+    // 冻结上涨必填校验：冻结股票价格已上涨则必须更新网格基准价
+    if (!gridFrozenRisenRequired.value) {
+      await showGridFrozenBaseRequired('进入下一只')
       return
     }
 
@@ -1435,6 +1582,34 @@ export function usePersonalReview() {
       return
     }
 
+    // 下次买入价与止损价间距硬性校验（全部持股）：相差不足止损价 1% 则拦截。
+    // 当前股票表单值可能尚未经「下一只」写回 stockPoolDataMap（本校验早于 saveCurrentStrategy），
+    // 故当前股必须取 strategyForm 实时值，否则用户在最后一只直接点完成会绕开门禁；其余股票取落库 map，
+    // 跌档从 gridTrading "涨/跌" 合并串解析（脏串解析为 null 时跳过，不误伤）。
+    const currentCode = currentHolding.value?.stockCode
+    const nextBuyTooCloseErrors = holdings.value.filter(h => {
+      const map = stockPoolDataMap.value[h.stockCode]
+      const isCurrent = h.stockCode === currentCode
+      const gridActive = isCurrent
+        ? conditionActiveTypes.value.includes('gridTrading')
+        : map ? inferActiveTypesFromData(map).includes('gridTrading') : false
+      if (!gridActive) return false
+      const down = isCurrent
+        ? strategyForm.gridTradingDown
+        : splitGridTradingValue(map?.gridTrading)?.down
+      return calcGridNextBuyGap({
+        base: isCurrent ? strategyForm.gridBasePrice : map?.gridBasePrice,
+        down,
+        stop: isCurrent ? strategyForm.stopLossPrice : map?.stopLossPrice,
+        minGapPct: GRID_NEXT_BUY_STOP_MIN_GAP_PCT,
+      })?.tooClose === true
+    })
+    if (nextBuyTooCloseErrors.length > 0) {
+      const names = nextBuyTooCloseErrors.map(h => `${h.stockName}(${h.stockCode})`).join('、')
+      ElMessage.error(`以下股票的下次买入价与止损价相差不足止损价的1%（网格买入后极易立刻触发止损），提交前请先逐只调整网格「基准价」或「跌(%)」拉开间距：${names}`)
+      return
+    }
+
     // 冻结数量硬性校验（全部持股）：盈利模式且已启动网格交易的股票，冻结数量必须 > 0（冻结底仓继续做 T 扩大盈利）
     const missingFrozenQty = holdings.value.filter(h => {
       const map = stockPoolDataMap.value[h.stockCode]
@@ -1444,6 +1619,12 @@ export function usePersonalReview() {
     if (missingFrozenQty.length > 0) {
       const names = missingFrozenQty.map(h => `${h.stockName}(${h.stockCode})`).join('、')
       ElMessage.error(`以下股票盈利且启动网格交易但未填写冻结数量（需冻结底仓继续做 T），提交前请先逐只填写「冻结数量」：${names}`)
+      return
+    }
+
+    // 冻结上涨必填校验：当前股票冻结且价格已上涨过基准价，提交前必须更新网格基准价
+    if (!gridFrozenRisenRequired.value) {
+      await showGridFrozenBaseRequired('完成个人复盘')
       return
     }
 
@@ -1688,6 +1869,10 @@ export function usePersonalReview() {
     currentWarningLine, currentWithdrawalLine, currentGridTier,
     // 盈利+网格交易冻结数量规则（子组件页内告警使用）
     gridFrozenRuleActive, gridFrozenQtyValid,
+    // 冻结上涨规则（子组件页内告警使用）：持仓全部冻结且现价涨过网格基准价
+    gridFrozenRisen, gridFrozenRisenRequired,
+    // 下次买入价与止损价间距 <1% 硬门禁（子组件页内红色告警使用）
+    gridNextBuyStopTooClose,
     currentHighestProfit, adjustSubmittingRef,
     currentGridTradingLabel,
     costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
