@@ -59,6 +59,12 @@
               :format="() => `${completedCount}/${holdings.length}`"
               class="wizard-progress"
             />
+            <!-- 需更新止损价推荐卡片：加权随机抽 3 只重点股票，点击跳转该股条件交易 -->
+            <StopLossPickCard
+              :holdings="holdings"
+              :stock-pool-data-map="stockPoolDataMap"
+              @pick="handleStopLossPick"
+            />
             <!-- 股票切换卡片栏 -->
             <StockTabBar
               :holdings="holdings"
@@ -221,6 +227,51 @@
 
   <!-- 调整最高盈利弹窗（子组件，内部实时预览与提交） -->
   <AdjustProfitDialog v-model="adjustDialogVisible" />
+
+  <!-- 盈利模式止损价低于成本价门禁弹窗（当前股票，去上调止损价引导） -->
+  <el-dialog
+    v-model="showStopLossBelowCostRequired"
+    title="盈利止损价低于成本价"
+    width="420px"
+    :close-on-click-modal="false"
+  >
+    <el-alert
+      type="error"
+      :closable="false"
+      show-icon
+      :title="`股票「${stopLossBelowCostMeta.stockName}（${stopLossBelowCostMeta.stockCode}）」当前盈利，止损价（${stopLossBelowCostMeta.stopText}）低于成本价（${stopLossBelowCostMeta.costText}）`"
+      description="盈利持仓的止损价应随盈利上移、高于成本价。请先在「条件交易」的「止盈止损」页签中将止损价上调至成本价上方，再继续。"
+    />
+    <template #footer>
+      <el-button @click="showStopLossBelowCostRequired = false">稍后处理</el-button>
+      <el-button
+        type="primary"
+        @click="
+          showStopLossBelowCostRequired = false;
+          focusConditionTradingByCode(stopLossBelowCostMeta.stockCode)
+        "
+      >去上调止损价</el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 盈利模式止损价低于成本价门禁弹窗（完成个人复盘批量拦截） -->
+  <el-dialog
+    v-model="showStopLossBelowCostBatch"
+    title="部分盈利股票止损价低于成本价"
+    width="440px"
+    :close-on-click-modal="false"
+  >
+    <el-alert
+      type="error"
+      :closable="false"
+      show-icon
+      title="以下盈利股票止损价低于成本价，暂无法完成复盘"
+      :description="`请先逐只将「止损价」上调至成本价上方后再提交：${stopLossBelowCostBatchNames}`"
+    />
+    <template #footer>
+      <el-button type="primary" @click="showStopLossBelowCostBatch = false">知道了</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -257,6 +308,7 @@ import ReviewNotesCard from './components/ReviewNotesCard.vue'
 import PlanReviewCard from './components/PlanReviewCard.vue'
 import EventReviewCard from './components/EventReviewCard.vue'
 import AdjustProfitDialog from './components/AdjustProfitDialog.vue'
+import StopLossPickCard from './components/StopLossPickCard.vue'
 import ReviewProgressStepper from './components/ReviewProgressStepper.vue'
 import { providePersonalReview } from './composables/usePersonalReviewContext'
 
@@ -269,7 +321,7 @@ const ctx = usePersonalReview()
 providePersonalReview(ctx)
 
 const {
-  loading, submitting, aiRetryLoading, review, holdings, currentIndex,
+  loading, submitting, aiRetryLoading, review, holdings, currentIndex, stockPoolDataMap,
   sectionCollapseMap, showPlanDialog, planSubmitting, planDefaultContent, planStock,
   showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
   currentHolding, currentReviewDate,
@@ -282,6 +334,12 @@ const {
   retryAiAnalysis,
   handleAddPlan, handlePlanConfirm, handleMemoConfirm, handleReviewPlanConfirm,
   handleComplete, handleBack, handleTabClick, handlePrev, handleNext,
+  // 盈利模式止损价 ≥ 成本价门禁（dialog 状态 + 去上调滚动）
+  showStopLossBelowCostRequired, stopLossBelowCostMeta, stopLossBelowCostRequired,
+  showStopLossBelowCostBatch, stopLossBelowCostBatchNames,
+  scrollToConditionTrading,
+  // 需更新止损价推荐卡片跳转
+  focusConditionTradingByCode,
   // 环节进度条（4 环节导航）
   REVIEW_PHASES, activePhase, maxReachedPhase, maxClickablePhase, setPhase,
   // 环节3（关注股票检查）人工确认
@@ -297,6 +355,14 @@ const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value
  */
 function handleAddPlanForStock(stock: { stockCode: string; stockName?: string }) {
   handleAddPlan(stock)
+}
+
+/**
+ * 需更新止损价推荐卡片点击：跳转到该股票的条件交易页签（切换 + 展开 + 滚动）
+ */
+function handleStopLossPick(payload: { code: string }) {
+  showStopLossBelowCostRequired.value = false
+  focusConditionTradingByCode(payload.code)
 }
 
 /**

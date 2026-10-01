@@ -15,6 +15,20 @@ import { adjustHighestProfit as adjustHighestProfitApi } from '@/api/stockPool'
 import { STOCK_PLAN_PROFIT_DICT, STOCK_PLAN_LOSS_DICT } from './noteParser'
 
 /**
+ * 盈利模式且止损价低于成本价 -> 命中提交门禁
+ * 仅盈利模式启用：止损价应随盈利上移，低于成本则回撤保护过松，禁止提交
+ * @param {{ isProfit: boolean, stopLossPrice: number, costPrice: number }} p
+ * @returns {boolean}
+ */
+export function isProfitStopLossBelowCost({ isProfit, stopLossPrice, costPrice }) {
+  if (!isProfit) return false          // 仅盈利模式启用本门禁
+  const stop = Number(stopLossPrice) || 0
+  const cost = Number(costPrice) || 0
+  if (!(stop > 0) || !(cost > 0)) return false  // 未设止损走既有「必填止损」门禁，两者分开
+  return stop < cost
+}
+
+/**
  * @param {object} deps
  * @param {import('vue').ComputedRef} deps.currentHolding 当前股票
  * @param {import('vue').Ref<Array>} deps.holdings 全部持股

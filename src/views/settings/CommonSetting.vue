@@ -46,6 +46,15 @@
           >
             <el-icon class="home-config-panel__drag" title="拖拽调整顺序"><Rank /></el-icon>
             <span class="home-config-panel__index">{{ index + 1 }}</span>
+            <el-switch
+              :model-value="isHomeCardEnabled(id)"
+              size="small"
+              :loading="saving"
+              inline-prompt
+              :active-text="'启用'"
+              :inactive-text="'停用'"
+              @update:model-value="(v: boolean) => handleHomeToggleCard(id, v)"
+            />
             <span class="home-config-panel__name">{{ homeCardName(id) }}</span>
             <span v-if="isHomeRowGroup(id)" class="home-config-panel__badge home-config-panel__badge--row-group">整行</span>
             <span v-else-if="isHomeFeaturedIndex(index)" class="home-config-panel__badge">3 列</span>
@@ -68,15 +77,17 @@
           </li>
         </ul>
         <template #footer>
-          <span class="home-config-panel__legend">普通卡前 3 项标记「3 列」，第 4 项起进入 2 列瀑布流；「临近止损」为整行三卡（空档位自动隐藏）。</span>
+          <span class="home-config-panel__legend">普通卡前 3 项标记「3 列」，第 4 项起进入 2 列瀑布流；「临近止损」为整行三卡（空档位自动隐藏）。开关控制卡片在首页是否展示，停用卡片不在首页渲染。</span>
           <span class="home-config-panel__ops">
+            <el-button size="small" :loading="saving" @click="handleHomeToggleAll(true)">全部启用</el-button>
+            <el-button size="small" :loading="saving" @click="handleHomeToggleAll(false)">全部停用</el-button>
             <el-button size="small" @click="resetHomeOrder">恢复默认</el-button>
             <el-button
               size="small"
               type="primary"
               :loading="saving"
               @click="saveHomeOrder"
-            >保存顺序</el-button>
+            >保存</el-button>
           </span>
         </template>
       </BaseCard>
@@ -180,11 +191,14 @@ import type { FieldConfig, ColumnConfig } from '@/components/base'
 import type { AiModeRecord, AiModelRecord } from '@/types'
 import {
   HOME_CARD_CONFIG_KEY,
+  HOME_CARD_ENABLED_CONFIG_KEY,
   HOME_CARD_CONFIG_GROUP,
   HOME_CARD_DEFAULT_ORDER,
   HOME_CARD_NAME_MAP,
   isHomeRowGroup,
   normalizeHomeOrder,
+  normalizeHomeEnabled,
+  defaultHomeEnabled,
   moveUp,
   moveDown,
 } from '@/constants/homeConfig'
@@ -471,11 +485,15 @@ function handleGroupSelect(key: string) {
   page.value = 1
 }
 
-/* -------------------------- 首页配置 · 卡片顺序 -------------------------- */
+/* -------------------------- 首页配置 · 卡片顺序与启停 -------------------------- */
 /** 首页卡片顺序（本地待存状态），缺省为默认顺序 */
 const homeOrder = ref<string[]>([])
-/** 已持久化的首页配置记录 id（存在则走 update，否则走 create） */
+/** 首页卡片启停集合（本地待存状态，启用的 id 数组），缺省为全部启用 */
+const homeEnabled = ref<string[]>(defaultHomeEnabled())
+/** 已持久化的首页顺序配置记录 id（存在则走 update，否则走 create） */
 const homeConfigId = ref<number | null>(null)
+/** 已持久化的首页启停配置记录 id（存在则走 update，否则走 create） */
+const homeEnabledConfigId = ref<number | null>(null)
 /** 拖拽排序列表元素引用 */
 const homeSortableListRef = ref<HTMLElement | null>(null)
 /** Sortable 实例（进入首页配置分组时创建，离开/卸载时销毁） */
@@ -507,6 +525,40 @@ async function loadHomeOrder() {
   } catch {
     // 读取失败回退默认顺序，允许直接编辑保存
   }
+  // 读取启停配置：成功且为合法 JSON 数组则采用（含空数组=全部停用），失败/缺失回退全部启用
+  homeEnabled.value = defaultHomeEnabled()
+  homeEnabledConfigId.value = null
+  try {
+    const res = await getSysConfigByKey(HOME_CARD_ENABLED_CONFIG_KEY)
+    if (res.code === 0 && res.data) {
+      homeEnabledConfigId.value = res.data.id ?? null
+      if (typeof res.data.configValue === 'string') {
+        const parsed = JSON.parse(res.data.configValue)
+        if (Array.isArray(parsed)) homeEnabled.value = normalizeHomeEnabled(parsed)
+      }
+    }
+  } catch {
+    // 读取失败回退全部启用，允许直接编辑保存
+  }
+}
+
+/** 卡片是否启用（用于面板开关状态与判断） */
+function isHomeCardEnabled(id: string) {
+  return homeEnabled.value.includes(id)
+}
+
+/** 切换单张卡片启停：仅更新本地状态，点击「保存」后落库 */
+function handleHomeToggleCard(id: string, enabled: boolean) {
+  if (enabled) {
+    if (!homeEnabled.value.includes(id)) homeEnabled.value = [...homeEnabled.value, id]
+  } else {
+    homeEnabled.value = homeEnabled.value.filter((item) => item !== id)
+  }
+}
+
+/** 一键全部启用/停用：仅更新本地状态，点击「保存」后落库 */
+function handleHomeToggleAll(enabled: boolean) {
+  homeEnabled.value = enabled ? defaultHomeEnabled() : []
 }
 
 /** 初始化首页卡片列表拖拽排序（进入首页配置分组时调用） */
@@ -550,15 +602,17 @@ function handleHomeMoveDown(index: number) {
   homeOrder.value = moveDown(homeOrder.value, index)
 }
 
-/** 恢复默认顺序 */
+/** 恢复默认顺序与启停（全部启用） */
 function resetHomeOrder() {
   homeOrder.value = HomeCardDefaultOrder()
-  ElMessage.success('已恢复默认顺序，点击「保存顺序」后生效')
+  homeEnabled.value = defaultHomeEnabled()
+  ElMessage.success('已恢复默认顺序与启用状态，点击「保存」后生效')
 }
 
-/** 保存首页卡片顺序到 sys_configs */
+/** 保存首页卡片顺序与启停到 sys_configs（同一保存动作一并持久化，避免两配置不一致） */
 async function saveHomeOrder() {
   const configValue = JSON.stringify(normalizeHomeOrder(homeOrder.value))
+  const enabledConfigValue = JSON.stringify(normalizeHomeEnabled(homeEnabled.value))
   saving.value = true
   try {
     if (homeConfigId.value != null) {
@@ -572,8 +626,20 @@ async function saveHomeOrder() {
         description: '首页卡片显示顺序（普通卡前3张3列，临近止损整行三卡，其余2列瀑布流）',
       })
     }
-    ElMessage.success('保存成功，首页已按新顺序展示')
-    // 回读配置以刷新 homeConfigId（若刚创建），避免下次保存重复建记录；同时刷新通用配置计数
+    // 一并保存启停配置
+    if (homeEnabledConfigId.value != null) {
+      await updateSysConfig(homeEnabledConfigId.value, { configValue: enabledConfigValue })
+    } else {
+      await createSysConfig({
+        configKey: HOME_CARD_ENABLED_CONFIG_KEY,
+        configName: '首页卡片启停',
+        configValue: enabledConfigValue,
+        configGroup: HOME_CARD_CONFIG_GROUP,
+        description: '首页各卡片是否启用（停用的卡片不在首页展示）',
+      })
+    }
+    ElMessage.success('保存成功，首页已按新顺序与启停展示')
+    // 回读配置以刷新 homeConfigId/homeEnabledConfigId（若刚创建），避免下次保存重复建记录；同时刷新通用配置计数
     await loadConfigs()
     await loadHomeOrder()
   } catch (e: any) {

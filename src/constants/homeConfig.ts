@@ -10,7 +10,10 @@ import type { Component } from 'vue'
 /** 首页卡片顺序存储的 sys_configs.configKey */
 export const HOME_CARD_CONFIG_KEY = 'home_card_order'
 
-/** 首页卡片顺序所属配置分组 */
+/** 首页卡片启停（启用卡片 id 数组）存储的 sys_configs.configKey */
+export const HOME_CARD_ENABLED_CONFIG_KEY = 'home_card_enabled'
+
+/** 首页卡片顺序/启停所属配置分组 */
 export const HOME_CARD_CONFIG_GROUP = 'home'
 
 /** 各卡片组件（懒加载，避免首页全量预加载） */
@@ -25,10 +28,12 @@ const WatchStocksCard = defineAsyncComponent(() => import('@/views/home/componen
 const MonthSectorPlanCard = defineAsyncComponent(() => import('@/views/home/components/MonthSectorPlanCard.vue'))
 const DirectionStockCard = defineAsyncComponent(() => import('@/views/home/components/DirectionStockCard.vue'))
 const SectorMa38DirectionCard = defineAsyncComponent(() => import('@/views/home/components/SectorMa38DirectionCard.vue'))
+const GridMonitorCard = defineAsyncComponent(() => import('@/views/home/components/GridMonitorCard.vue'))
 
 /** 首页卡片默认展示顺序（即原始固定顺序） */
 export const HOME_CARD_DEFAULT_ORDER: string[] = [
   'marketBreadth',
+  'gridMonitor',
   'pendingPlans',
   'memos',
   'stopLossRisk',
@@ -46,6 +51,7 @@ export const HOME_CARD_DEFAULT_ORDER: string[] = [
 /** 首页排序面板可选的展示名称映射（与目录 id 对应） */
 export const HOME_CARD_NAME_MAP: Record<string, string> = {
   marketBreadth: '风向（大盘广度）',
+  gridMonitor: '网格交易信号',
   pendingPlans: '待办事件',
   memos: '备忘录',
   stopLossRisk: '临近止损（紧急/预警/其他）',
@@ -63,6 +69,7 @@ export const HOME_CARD_NAME_MAP: Record<string, string> = {
 /** 首页卡片目录：按 id 建立组件引用映射，供首页 v-for 动态渲染 */
 export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   marketBreadth: MarketBreadthCard,
+  gridMonitor: GridMonitorCard,
   pendingPlans: PendingPlansCard,
   memos: MemoCard,
   stopLossRisk: StopLossRiskPanel,
@@ -128,4 +135,31 @@ export function moveDown<T>(arr: T[], index: number): T[] {
   const next = arr.slice()
   ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
   return next
+}
+
+/**
+ * 首页卡片全部启用的基线：即默认顺序全集。
+ * 用于「缺省/未配置」与「显式全部启用」场景，避免与「全部停用（空数组）」混淆。
+ */
+export function defaultHomeEnabled(): string[] {
+  return [...HOME_CARD_DEFAULT_ORDER]
+}
+
+/**
+ * 校验并规范化首页卡片启停集合（启用的 id 数组）：
+ * - 仅保留目录中已知的 id，未知 id 剔除；
+ * - 去重（保序）；
+ * - 显式传空数组（全部停用）时原样保留空数组，不做兜底补全。
+ */
+export function normalizeHomeEnabled(enabled: string[]): string[] {
+  const known = new Set(Object.keys(HOME_CARD_COMPONENT_MAP))
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const id of enabled) {
+    if (known.has(id) && !seen.has(id)) {
+      seen.add(id)
+      result.push(id)
+    }
+  }
+  return result
 }

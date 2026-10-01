@@ -44,7 +44,7 @@ import { useReviewQuote } from './personalReview/useReviewQuote'
 import { useReviewEvents } from './personalReview/useReviewEvents'
 import { useReviewPreviousRecord } from './personalReview/useReviewPreviousRecord'
 import { useReviewPlans } from './personalReview/useReviewPlans'
-import { useReviewRisk } from './personalReview/useReviewRisk'
+import { useReviewRisk, isProfitStopLossBelowCost } from './personalReview/useReviewRisk'
 import { useReviewAi } from './personalReview/useReviewAi'
 import { useReviewChecks } from './personalReview/useReviewChecks'
 import { useReviewChannelConfirm } from './personalReview/useReviewChannelConfirm'
@@ -1257,6 +1257,70 @@ export function usePersonalReview() {
   const isProfitMode = (poolData, holding) =>
     poolData?.isProfit != null ? poolData.isProfit === true : Number(holding?.pnlRatio) >= 0
 
+  /**
+   * 盈利模式止损价 ≥ 成本价门禁（当前股票 el-dialog 状态）
+   * 命中后弹出 dialog，提供「去上调止损价」按钮滚动到条件交易锚点
+   */
+  const showStopLossBelowCostRequired = ref(false)
+  const stopLossBelowCostMeta = reactive({ stockName: '', stockCode: '', stopText: '', costText: '' })
+
+  const stopLossBelowCostRequired = computed(() => {
+    const h = currentHolding.value
+    if (!h) return false
+    const pool = stockPoolDataMap.value[h.stockCode] || {}
+    const cost = Number(costBreakdown.value?.costPrice) || 0
+    return isProfitStopLossBelowCost({
+      isProfit: pool.isProfit === true,
+      stopLossPrice: strategyForm.stopLossPrice,
+      costPrice: cost,
+    })
+  })
+
+  // 打开「当前股票止损低于成本」dialog 并记录元信息
+  const openStopLossBelowCostRequired = () => {
+    const holding = currentHolding.value
+    const cost = Number(costBreakdown.value?.costPrice) || 0
+    stopLossBelowCostMeta.stockName = holding?.stockName || ''
+    stopLossBelowCostMeta.stockCode = holding?.stockCode || ''
+    stopLossBelowCostMeta.stopText = formatPrice(strategyForm.stopLossPrice, holding?.stockCode)
+    stopLossBelowCostMeta.costText = formatPrice(cost, holding?.stockCode)
+    showStopLossBelowCostRequired.value = true
+  }
+
+  /**
+   * 盈利模式止损价 ≥ 成本价门禁（批量 el-dialog 状态，「完成个人复盘」用）
+   * 命中股票列表以名称串展示，提示逐只上调止损价
+   */
+  const showStopLossBelowCostBatch = ref(false)
+  const stopLossBelowCostBatchNames = ref('')
+
+  // 收集全部「盈利止损价低于成本价」的股票名称串（调用方弹窗展示）
+  const collectStopLossBelowCostBatchNames = () => {
+    const currentGatedStockCode = currentHolding.value?.stockCode
+    const names = holdings.value
+      .filter(h => {
+        const map = stockPoolDataMap.value[h.stockCode] || {}
+        const isCurrent = h.stockCode === currentGatedStockCode
+        const stop = isCurrent ? strategyForm.stopLossPrice : map.stopLossPrice
+        const cost = h.costPrice
+        return isProfitStopLossBelowCost({
+          isProfit: map.isProfit === true,
+          stopLossPrice: stop,
+          costPrice: cost,
+        })
+      })
+      .map(h => `${h.stockName}(${h.stockCode})`)
+    return names.join('、')
+  }
+
+  // 滚动到「条件交易」锚点（去上调止损价按钮触发）
+  const scrollToConditionTrading = () => {
+    nextTick(() => {
+      document.querySelector('[data-toc-key="conditionTrading"]')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
+
   // 冻结数量规则是否触发：盈利模式 且 已启动网格交易（当前股票以表单勾选的启动类型为准）
   const gridFrozenRuleActive = computed(() =>
     isProfitMode(currentRiskStatus.value, currentHolding.value) &&
@@ -1337,6 +1401,12 @@ export function usePersonalReview() {
     // 止损条件必填校验：每只股票必须有撤离条件，未配置止损价则拦截
     if (!hasStopLossCondition()) {
       await showStopLossRequired('进入下一只')
+      return
+    }
+
+    // 盈利模式止损价 ≥ 成本价门禁：盈利股止损价低于成本则禁止提交（止损应随盈利上移）
+    if (stopLossBelowCostRequired.value) {
+      openStopLossBelowCostRequired()
       return
     }
 
@@ -1569,6 +1639,15 @@ export function usePersonalReview() {
       return
     }
 
+    // 盈利模式止损价 ≥ 成本价门禁（全部持股）：盈利股止损价低于成本则禁止提交（止损应随盈利上移）
+    // 当前股票取表单实时值（可能尚未经「下一只」回写 stockPoolDataMap）；其余股票取落库 map 与复盘行成本
+    const gatedNames = collectStopLossBelowCostBatchNames()
+    if (gatedNames) {
+      stopLossBelowCostBatchNames.value = gatedNames
+      showStopLossBelowCostBatch.value = true
+      return
+    }
+
     // 价格下限硬性校验（全部持股）：网格下边界价不得低于止损价，违反则拦截
     const lowerLimitErrors = holdings.value.filter(h => {
       const map = stockPoolDataMap.value[h.stockCode]
@@ -1772,6 +1851,19 @@ export function usePersonalReview() {
     })
   }
 
+  /**
+   * 跳转到指定股票的条件交易（「需更新止损价」推荐卡片/提交门禁「去上调」用）：
+   * 切换股票 + 展开条件交易卡片 + 滚动到条件交易锚点
+   */
+  function focusConditionTradingByCode(stockCode) {
+    const idx = holdings.value.findIndex(h => h.stockCode === stockCode)
+    if (idx < 0) return
+    if (activePhase.value !== 1) setPhase(1)
+    currentIndex.value = idx
+    sectionCollapseMap.conditionTrading = true  // 展开条件交易卡片
+    scrollToConditionTrading()
+  }
+
   /** 切换折叠卡片展开/收起 */
   function toggleSection(key) {
     sectionCollapseMap[key] = !sectionCollapseMap[key]
@@ -1893,6 +1985,13 @@ export function usePersonalReview() {
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
     toggleSection,
+    // 盈利模式止损价 ≥ 成本价门禁（dialog 状态 + 当前股判定 + 去上调滚动）
+    showStopLossBelowCostRequired, stopLossBelowCostMeta, stopLossBelowCostRequired,
+    openStopLossBelowCostRequired,
+    showStopLossBelowCostBatch, stopLossBelowCostBatchNames,
+    scrollToConditionTrading,
+    // 需更新止损价推荐卡片：跳转到指定股票的条件交易（切换 + 展开 + 滚动）
+    focusConditionTradingByCode,
     // 环节进度条（4 环节导航）：常量/当前环节/实际可达环节/历史最高环节/可点击上限/切换方法
     REVIEW_PHASES, realPhase, activePhase, maxReachedPhase, maxClickablePhase, setPhase,
     // 环节2（关注股票检查）人工确认：标记 + 确认放行方法

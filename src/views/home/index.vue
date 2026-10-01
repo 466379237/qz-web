@@ -80,10 +80,12 @@ import type { HomeOverview } from '@/types'
 import type { HotspotsChartBundle } from '@/views/investment/hotspotsChartData'
 import {
   HOME_CARD_CONFIG_KEY,
+  HOME_CARD_ENABLED_CONFIG_KEY,
   HOME_CARD_COMPONENT_MAP,
   HOME_CARD_DEFAULT_ORDER,
   isHomeRowGroup,
   normalizeHomeOrder,
+  normalizeHomeEnabled,
 } from '@/constants/homeConfig'
 import KpiOverview from './components/KpiOverview.vue'
 import type MarketBreadthCard from './components/MarketBreadthCard.vue'
@@ -106,6 +108,15 @@ const snapshotChart = ref<HotspotsChartBundle | null>(null)
 const breadthCardRef = ref<InstanceType<typeof MarketBreadthCard> | null>(null)
 /** 首页卡片展示顺序（id 数组，来自首页配置） */
 const orderedIds = ref<string[]>(HOME_CARD_DEFAULT_ORDER)
+/** 首页卡片启停集合（启用的 id 数组，来自首页配置） */
+const homeEnabled = ref<string[]>([])
+/** 是否已读取到启停配置（未配置时视为全部启用，兼容旧数据） */
+const homeEnabledLoaded = ref(false)
+
+/** 卡片是否启用：未配置启停时默认全部启用 */
+function isHomeCardEnabled(id: string) {
+  return !homeEnabledLoaded.value || homeEnabled.value.includes(id)
+}
 
 /** 每张卡片需要透传的 props（按卡片 id 构建；自身拉取或无 props 的传空对象） */
 function propsFor(id: string): Record<string, unknown> {
@@ -149,11 +160,11 @@ type HomeRenderSegment =
   | { type: 'rowGroup'; card: HomeCardItem }
   | { type: 'waterfall'; cards: HomeCardItem[] }
 
-/** 按配置顺序解析待渲染卡片（附带对应 props） */
+/** 按配置顺序解析待渲染卡片（附带对应 props；停用的卡片不渲染） */
 const orderedCards = computed<HomeCardItem[]>(() =>
   orderedIds.value
     .map((id) => ({ id, component: HOME_CARD_COMPONENT_MAP[id], props: propsFor(id) }))
-    .filter((c): c is HomeCardItem => !!c.component),
+    .filter((c): c is HomeCardItem => !!c.component && isHomeCardEnabled(c.id)),
 )
 
 /**
@@ -202,10 +213,11 @@ async function loadData() {
   loading.value = true
   error.value = ''
   try {
-    const [overviewRes, snapshotRes, orderRes] = await Promise.all([
+    const [overviewRes, snapshotRes, orderRes, enabledRes] = await Promise.all([
       getHomeOverview(),
       getHotspotSnapshot(),
       getSysConfigByKey(HOME_CARD_CONFIG_KEY),
+      getSysConfigByKey(HOME_CARD_ENABLED_CONFIG_KEY),
     ])
     if (overviewRes.code === 0 && overviewRes.data) {
       overview.value = overviewRes.data
@@ -224,6 +236,19 @@ async function loadData() {
       } catch {
         // 配置值非合法 JSON 时忽略，沿用默认顺序
       }
+    }
+    // 已配置首页卡片启停时使用；缺失/异常视为全部启用（兼容旧数据）；空数组=全部停用
+    if (enabledRes.code === 0 && enabledRes.data?.configValue) {
+      try {
+        const parsed = JSON.parse(enabledRes.data.configValue)
+        if (Array.isArray(parsed)) homeEnabled.value = normalizeHomeEnabled(parsed)
+        homeEnabledLoaded.value = true
+      } catch {
+        // 配置值非合法 JSON 时忽略，沿用全部启用
+      }
+    } else {
+      homeEnabledLoaded.value = false
+      homeEnabled.value = []
     }
   } catch (e: any) {
     error.value = e?.message || '首页数据加载失败'
