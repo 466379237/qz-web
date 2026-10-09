@@ -339,6 +339,15 @@ const indicatorItems = computed(() => {
     .filter((item) => item.analysis !== '-')
 })
 
+/** 紧凑格式化 OBV 量能数值（手）：<1万 原值、≥1万 x.xx万、≥1亿 x.xx亿 */
+function formatCompactHand(v: number | null): string | null {
+  if (v == null || !Number.isFinite(v)) return null
+  const abs = Math.abs(v)
+  if (abs >= 1e8) return `${(v / 1e8).toFixed(2)}亿手`
+  if (abs >= 1e4) return `${(v / 1e4).toFixed(2)}万手`
+  return `${Math.round(v)}手`
+}
+
 /**
  * 战法维度列表行（动态：输出「战法管理」启用战法对应的维度行）
  * 数值由服务端权威回写，前端仅格式化展示并推导「关键数值（彩色胶囊）」「信号」；
@@ -416,6 +425,42 @@ const strategyItems = computed(() => {
         if (macdBar) capsules.push({ label: 'MACD柱', value: macdBar, type: 'info' })
         if (close) capsules.push({ label: '现价', value: close, type: 'info' })
         // signal 由后端统一契约回写（零轴档位 + 交叉位置 + 柱变化拼接）；缺失时回退 '数据不足'
+        signal = text(item.signal) || '数据不足'
+      } else if (m.key === 'obv') {
+        // OBV能量潮战法：OBV / 30日均线 / 现价（量能数值紧凑格式化：亿/万手）
+        const obvNum = Number(getVal('obv'))
+        const obvMaNum = Number(getVal('obvMa30'))
+        const close = num(getVal('close'))
+        const obvText = formatCompactHand(Number.isFinite(obvNum) ? obvNum : null)
+        const obvMaText = formatCompactHand(Number.isFinite(obvMaNum) ? obvMaNum : null)
+        if (obvText) capsules.push({ label: 'OBV', value: obvText, type: 'primary' })
+        if (obvMaText) capsules.push({ label: 'MA30', value: obvMaText, type: 'warning' })
+        if (close) capsules.push({ label: '现价', value: close, type: 'info' })
+        // signal 由后端统一契约回写（量能状态+交叉拼接）；缺失时回退 '数据不足'
+        signal = text(item.signal) || '数据不足'
+      } else if (m.key === 'rsi') {
+        // RSI强弱战法：RSI 值（按区间着色：>70 超买 / <30 超卖）/ 较昨日 / 现价
+        const rsiNum = Number(getVal('rsi'))
+        const rsiValid = Number.isFinite(rsiNum) ? rsiNum : null
+        const close = num(getVal('close'))
+        if (rsiValid != null) {
+          capsules.push({
+            label: 'RSI',
+            value: rsiValid.toFixed(2),
+            type: rsiValid > 70 ? 'warning' : rsiValid < 30 ? 'success' : 'primary',
+          })
+        }
+        const changeRaw = text(getVal('change'))
+        if (changeRaw) {
+          const short = changeRaw.replace('较昨日', '')
+          capsules.push({
+            label: '较昨日',
+            value: short,
+            type: short === '上升' ? 'danger' : short === '下降' ? 'success' : 'info',
+          })
+        }
+        if (close) capsules.push({ label: '现价', value: close, type: 'info' })
+        // signal 由后端统一契约回写（区间+较昨日拼接）；缺失时回退 '数据不足'
         signal = text(item.signal) || '数据不足'
       }
     }

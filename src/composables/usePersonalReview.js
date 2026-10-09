@@ -48,6 +48,7 @@ import { useReviewRisk, isProfitStopLossBelowCost } from './personalReview/useRe
 import { useReviewAi } from './personalReview/useReviewAi'
 import { useReviewChecks } from './personalReview/useReviewChecks'
 import { useReviewChannelConfirm } from './personalReview/useReviewChannelConfirm'
+import { useMarketStatus } from './personalReview/useMarketStatus'
 
 export function usePersonalReview() {
   const route = useRoute()
@@ -329,42 +330,26 @@ export function usePersonalReview() {
     }
   )
 
-  /**
-   * 顶栏动态标题：完整标题 + 当前股票 + 成本价 + 最新价
-   * 随「上一只/下一只」切换实时变化，写入 layout store 驱动 AppLayout 顶栏
-   * 加载中/无复盘时回退为「个人复盘」
-   * 成本价取摊入持有成本后的每股成本（costBreakdown.costPrice，与持仓指标网格「成本价」同口径，按证券类型保留小数位）
-   * 最新价取权威日K收盘价（officialQuote），按证券类型保留小数位（股票2位/ETF·转债3位）
-   */
-  const dynamicPageTitle = computed(() => {
-    const reviewTitle = review.value?.title ? ` - ${review.value.title}` : ''
-    const h = currentHolding.value
-    const stockPart = h?.stockCode ? ` - ${h.stockName || ''} (${h.stockCode})` : ''
-    const priceParts = []
-    const cost = Number(costBreakdown.value?.costPrice)
-    if (Number.isFinite(cost) && cost > 0) {
-      priceParts.push(`成本价 ${cost.toFixed(getPriceDigits(h?.stockCode))}`)
-    }
-    const close = Number(officialQuote.value?.close)
-    if (Number.isFinite(close) && close > 0) {
-      priceParts.push(`最新价 ${close.toFixed(getPriceDigits(h?.stockCode))}`)
-    }
-    const pricePart = priceParts.length ? ` ${priceParts.join('  ')}` : ''
-    return `个人复盘${reviewTitle}${stockPart}${pricePart}`
-  })
-
-  // 标题变化时同步到 layout store（AppLayout 的 pageTitle 响应式读取该值）
-  watch(dynamicPageTitle, (val) => { layoutStore.setPageTitle(val) }, { immediate: true })
-
-  // 离开个人复盘页时清空动态标题，回退到路由静态 meta.title，避免影响其他页面
-  onUnmounted(() => { layoutStore.setPageTitle('') })
-
   /* ========== AI 总览与轮询域（拆分计划步骤 4）========== */
   const {
     aiReviewResult, canPersonalReview, isAiRunning,
     aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
     retryAiAnalysis,
   } = useReviewAi({ review, holdings, reviewId, aiRetryLoading, mergeHoldingsAiFields })
+
+  /* ========== 市场状态域（AI 推断 → 切股对比弹窗 → 确认保存 + 网格档位状态联动）========== */
+  const {
+    marketStatusDialogVisible, marketStatusDialogState, marketStatusTierTip,
+    currentMarketStatus, currentBasisTier, currentAdjustedTier,
+    handleMarketStatusSkip, handleMarketStatusConfirm,
+  } = useMarketStatus({ currentHolding, aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm })
+
+  // 顶栏标题固定为「个人复盘」：股票名/状态/风险/盈亏等信息已由 HoldingInfoPanel
+  // 的吸顶持仓信息条在滚动全程持续展示，顶栏无需再拼超长动态标题
+  layoutStore.setPageTitle('个人复盘')
+
+  // 离开个人复盘页时清空动态标题，回退到路由静态 meta.title，避免影响其他页面
+  onUnmounted(() => { layoutStore.setPageTitle('') })
 
   const currentNote = computed({
     get: () => {
@@ -695,6 +680,8 @@ export function usePersonalReview() {
         stockPoolDataMap.value[codeList[i]] = {
           dangerLevel: data.dangerLevel || '',
           stockStatus: data.stockStatus || '',
+          // 市场状态（上升/下跌/震荡/超买/超卖）：切股时与 AI 推断对比判断是否变更
+          marketStatus: data.marketStatus || '',
           tradingStrategy: data.tradingStrategy || '',
           gridTrading: data.gridTrading || '',
           gridTier: data.gridTier || '',
@@ -1206,6 +1193,17 @@ export function usePersonalReview() {
   // 止损是否已配置：止损价 > 0（止盈止损开关字段已废弃，不再参考）
   const hasStopLossCondition = () => Number(strategyForm.stopLossPrice) > 0
 
+  // 网格基准价必填强提示：启动网格交易时基准价是网格买卖价的计算锚点，
+  // 缺失（含现价跌破网格价格下限被置空后未重设）则网格买卖价无从计算，必须重新填写
+  const showGridBasePriceRequired = (actionText) => {
+    const holding = currentHolding.value
+    return ElMessageBox.alert(
+      `股票「${holding?.stockName}（${holding?.stockCode}）」已启动网格交易但未填写「基准价」，无法${actionText}。\n基准价是网格买卖价的计算锚点（现价跌破网格价格下限后会被置空），请在「条件交易」的「网格交易」页签中重新填写「基准价」。`,
+      '网格基准价未配置',
+      { type: 'error', confirmButtonText: '去填写', distinguishCancelAndClose: true }
+    ).then(() => {}).catch(() => {})
+  }
+
   // 网格下次买入价与止损价的最小间距（相对止损价的百分比）：小于该值禁止提交。
   // 买入价与止损价几乎重合时，网格买入后会立刻触及止损，交易失去意义且必然亏损。
   const GRID_NEXT_BUY_STOP_MIN_GAP_PCT = 1
@@ -1394,13 +1392,141 @@ export function usePersonalReview() {
     }).catch(() => {})
   }
 
+  /* ===== 股价跌破价格线置空规则 ===== */
+
+  // 股价跌破价格线判定：现价（收盘价口径）已跌破网格价格下限或止损价，旧价格线失效。
+  // - 跌破网格价格下限 → 网格基准价失效（价格已离开网格区间，旧基准价失去锚定意义）
+  // - 跌破止损价 → 止损价失效（止损条件已触发，旧撤离线不再适用）
+  // 返回 null 表示未跌破；命中时返回明细供置空弹窗与页内告警共用
+  const gridPriceBrokenInfo = computed(() => {
+    const close = Number(officialQuote.value?.close) || 0
+    if (!(close > 0)) return null
+    const limit = Number(strategyForm.gridPriceLowerLimit) || 0
+    const stop = Number(strategyForm.stopLossPrice) || 0
+    const belowLimit = limit > 0 && close < limit
+    const belowStop = stop > 0 && close < stop
+    if (!belowLimit && !belowStop) return null
+    return { belowLimit, belowStop, limit, stop, close }
+  })
+
+  // 已提示过「股价跌破需置空」的股票代码集合（切换后再回来不重复弹窗）
+  const priceBrokenPromptedCodes = new Set()
+
+  // 切换股票时发现现价已跌破网格价格下限/止损价，弹出确认框：
+  // 确认 → 置空失效的「网格基准价」/「止损价」（旧价格线已被跌破，继续沿用无意义）；
+  // 置空后由「止损价必填」「网格基准价必填」提交门禁强制重新设定新价格，形成闭环
+  const promptResetBrokenPrices = () => {
+    const holding = currentHolding.value
+    const info = gridPriceBrokenInfo.value
+    if (!holding || !info) return Promise.resolve()
+    const code = holding.stockCode
+    const brokenText = [
+      info.belowLimit ? `网格价格下限 ${formatPrice(info.limit, code)}` : null,
+      info.belowStop ? `止损价 ${formatPrice(info.stop, code)}` : null,
+    ].filter(Boolean).join('、')
+    const clearText = [
+      info.belowLimit ? '「网格基准价」' : null,
+      info.belowStop ? '「止损价」' : null,
+    ].filter(Boolean).join('与')
+    return ElMessageBox.confirm(
+      `股票「${holding.stockName}（${code}）」现价 ${formatPrice(info.close, code)} 已跌破${brokenText}，旧价格线已失效。\n是否置空${clearText}？置空后请在「条件交易」中重新设定。`,
+      '股价已跌破价格线',
+      {
+        confirmButtonText: '置空并重设',
+        cancelButtonText: '暂不处理',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      }
+    ).then(() => {
+      // 仅置空被跌破侧对应的字段：跌破下限清基准价、跌破止损清止损价
+      if (info.belowLimit) strategyForm.gridBasePrice = undefined
+      if (info.belowStop) strategyForm.stopLossPrice = undefined
+      ElMessage.success('已置空失效价格，请在「条件交易」中重新设定')
+    }).catch(() => {})
+  }
+
+  // 跌破检测触发：切股时行情（officialQuote）与表单回填（syncFromData）是两条异步链、先后不定，
+  // 合并监听两边关键字段，任一就绪即判定（两边都就绪前 info 为 null 不触发）；每股每次会话仅提示一次
+  watch(
+    () => [officialQuote.value, strategyForm.gridPriceLowerLimit, strategyForm.stopLossPrice],
+    () => {
+      const code = currentHolding.value?.stockCode
+      if (!code || priceBrokenPromptedCodes.has(code)) return
+      if (!gridPriceBrokenInfo.value) return
+      priceBrokenPromptedCodes.add(code)
+      promptResetBrokenPrices()
+    }
+  )
+
+  /**
+   * 网格交易参数是否相对股池已保存值发生变更（涨/跌档位 或 网格基准价）
+   * 「下一只」前据此提示确认，避免状态联动/手动修改后的档位被静默保存
+   */
+  const gridTradingChanged = computed(() => {
+    const code = currentHolding.value?.stockCode
+    const data = code ? stockPoolDataMap.value[code] : null
+    if (!data) return false
+    // 档位对比：表单值与股池已保存 "涨/跌" 串解析值逐一比对（保存值为空且表单有值视为新增）
+    const saved = splitGridTradingValue(data.gridTrading)
+    const formUp = strategyForm.gridTradingUp
+    const formDown = strategyForm.gridTradingDown
+    const hasFormTier = (formUp != null && formUp !== '') || (formDown != null && formDown !== '')
+    const tierChanged = saved
+      ? hasFormTier && (Number(formUp) !== saved.up || Number(formDown) !== saved.down)
+      : hasFormTier
+    // 基准价对比：表单有值且与已保存值不同
+    const baseChanged = Number(strategyForm.gridBasePrice) > 0
+      && Number(strategyForm.gridBasePrice) !== Number(data.gridBasePrice)
+    return tierChanged || baseChanged
+  })
+
+  /** 网格变更确认弹窗文案：展示表单当前值 vs 股池已保存值，便于用户判断是否采用 */
+  function buildGridChangeConfirmText() {
+    const code = currentHolding.value?.stockCode
+    const data = code ? stockPoolDataMap.value[code] : null
+    const saved = data ? splitGridTradingValue(data.gridTrading) : null
+    const formTierText = `涨${strategyForm.gridTradingUp ?? '-'}%/跌${strategyForm.gridTradingDown ?? '-'}%`
+    const savedTierText = saved ? `涨${saved.up}%/跌${saved.down}%` : '未设置'
+    const baseChanged = Number(strategyForm.gridBasePrice) > 0
+      && Number(strategyForm.gridBasePrice) !== Number(data?.gridBasePrice)
+    const baseText = baseChanged
+      ? `；基准价 ${strategyForm.gridBasePrice}（已保存 ${data?.gridBasePrice ?? '未设置'}）`
+      : ''
+    return `当前网格档位：${formTierText}，股池已保存：${savedTierText}${baseText}。是否保存更新后的网格交易参数并进入下一只？`
+  }
+
   const handleNext = async () => {
     // 如果没有未编辑的持股，不执行
     if (!holdings.value.some(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)) return
 
+    // 网格交易参数变更确认：表单档位/基准价与股池已保存值不一致时提示，
+    // 「否」仅关闭提示框本次不保存不跳转（下次点击仍有变更会再提示），「是」继续原有校验+保存流程
+    if (gridTradingChanged.value) {
+      try {
+        await ElMessageBox.confirm(
+          buildGridChangeConfirmText(),
+          '网格交易参数已变更',
+          {
+            confirmButtonText: '是，保存并继续',
+            cancelButtonText: '否，稍后处理',
+            type: 'warning',
+            distinguishCancelAndClose: true,
+          }
+        )
+      } catch {
+        return // 「否」/关闭：中断流程，保留表单变更待下次确认
+      }
+    }
+
     // 止损条件必填校验：每只股票必须有撤离条件，未配置止损价则拦截
     if (!hasStopLossCondition()) {
       await showStopLossRequired('进入下一只')
+      return
+    }
+
+    // 网格基准价必填校验：启动网格交易时基准价是网格买卖价的锚点（跌破下限置空后需重设）
+    if (conditionActiveTypes.value.includes('gridTrading') && !(Number(strategyForm.gridBasePrice) > 0)) {
+      await showGridBasePriceRequired('进入下一只')
       return
     }
 
@@ -1639,6 +1765,24 @@ export function usePersonalReview() {
       return
     }
 
+    // 网格基准价必填校验（全部持股）：启动网格交易的股票必须填写基准价（网格买卖价的计算锚点）
+    // 当前股票取表单实时值（可能尚未经「下一只」写回 stockPoolDataMap）；其余股票取落库 map
+    const missingGridBase = holdings.value.filter(h => {
+      const map = stockPoolDataMap.value[h.stockCode]
+      const isCurrent = h.stockCode === currentHolding.value?.stockCode
+      const gridActive = isCurrent
+        ? conditionActiveTypes.value.includes('gridTrading')
+        : map ? inferActiveTypesFromData(map).includes('gridTrading') : false
+      if (!gridActive) return false
+      const base = isCurrent ? strategyForm.gridBasePrice : map?.gridBasePrice
+      return !(Number(base) > 0)
+    })
+    if (missingGridBase.length > 0) {
+      const names = missingGridBase.map(h => `${h.stockName}(${h.stockCode})`).join('、')
+      ElMessage.error(`以下股票已启动网格交易但未填写「基准价」（网格买卖价的计算锚点，跌破下限置空后需重设），提交前请先逐只填写：${names}`)
+      return
+    }
+
     // 盈利模式止损价 ≥ 成本价门禁（全部持股）：盈利股止损价低于成本则禁止提交（止损应随盈利上移）
     // 当前股票取表单实时值（可能尚未经「下一只」回写 stockPoolDataMap）；其余股票取落库 map 与复盘行成本
     const gatedNames = collectStopLossBelowCostBatchNames()
@@ -1774,6 +1918,8 @@ export function usePersonalReview() {
             warningLine: data.warningLine,
             withdrawalLine: data.withdrawalLine,
             stockStatus: data.stockStatus || undefined,
+            // 市场状态（上升/下跌/震荡/超买/超卖）：不在条件交易组内，applyConditionTypeClearing 不会误清
+            marketStatus: data.marketStatus || undefined,
             industry: data.industry || undefined,
             stockSource: data.stockSource || undefined,
             // 渠道商信息（调入区间/止损区间/仓位）
@@ -1963,6 +2109,8 @@ export function usePersonalReview() {
     gridFrozenRuleActive, gridFrozenQtyValid,
     // 冻结上涨规则（子组件页内告警使用）：持仓全部冻结且现价涨过网格基准价
     gridFrozenRisen, gridFrozenRisenRequired,
+    // 股价跌破价格线规则（子组件页内告警使用）：现价跌破网格价格下限/止损价，旧价格线失效
+    gridPriceBrokenInfo,
     // 下次买入价与止损价间距 <1% 硬门禁（子组件页内红色告警使用）
     gridNextBuyStopTooClose,
     currentHighestProfit, adjustSubmittingRef,
@@ -1970,6 +2118,10 @@ export function usePersonalReview() {
     costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
     // 图表配置
     chartDisplayDays,
+    // 市场状态域（AI 推断 → 切股对比弹窗 → 确认保存 + 网格档位状态联动）
+    marketStatusDialogVisible, marketStatusDialogState, marketStatusTierTip,
+    currentMarketStatus, currentBasisTier, currentAdjustedTier,
+    handleMarketStatusSkip, handleMarketStatusConfirm,
     // 方法
     loadReview, retryAiAnalysis, loadStockPoolData, fetchPreviousRecord,
     handleSwitchPreviousRecord,

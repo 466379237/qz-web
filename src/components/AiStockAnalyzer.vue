@@ -35,9 +35,10 @@
       class="ai-stock-analyzer__alert"
     />
 
-    <!-- 解析不完整警告：AI 已返回但结构化字段缺失，提示用户核对原始回复 -->
+    <!-- 解析不完整警告：仅「本次查询」结果解析不完整时才提示（预置已有结果展示不提示，
+         否则查看已保存评估会无条件误报；后端真实解析失败会返回具体 parseMessage） -->
     <el-alert
-      v-if="displayParsed && !parseOkRef"
+      v-if="queriedRef && !parseOkRef && !errorRef && (displayParsed || textRef)"
       type="warning"
       :title="parseMessageRef || '结构化解析不完整，请核对原始回复'"
       show-icon
@@ -103,6 +104,8 @@ const parsedRef = ref<StockEvalParsed | null>(null)
 const metaRef = ref<{ usedAiMode: { id: number; modeName: string }; usedAiModel: { id: number; modelName: string } } | null>(null)
 const parseOkRef = ref(false)
 const parseMessageRef = ref('')
+/** 本次是否查询过（区分「本次查询结果」与「预置已有结果」，避免预置展示误报解析不完整） */
+const queriedRef = ref(false)
 
 /** 已有结果（本次查询或预置已有评估），用于按钮文案（避免按钮文案闪现「AI 分析」） */
 const hasResultRef = computed(() => !!(parsedRef.value || textRef.value || props.initialStock) && !errorRef.value)
@@ -128,6 +131,7 @@ async function handleQuery() {
   metaRef.value = null
   parseOkRef.value = false
   parseMessageRef.value = ''
+  queriedRef.value = false
   try {
     const res = await aiQueryStockEval({ keyword: kw })
     const data = res.data
@@ -151,6 +155,8 @@ async function handleQuery() {
     parsedRef.value = data.parsed || null
     parseOkRef.value = !!data.parseOk
     parseMessageRef.value = data.parseMessage || ''
+    // 已拿到本次查询响应：解析是否完整由 parseOk 决定，据此决定是否展示解析不完整警告
+    queriedRef.value = true
     if (!parsedRef.value && !textRef.value) {
       errorRef.value = '（无返回内容）'
       emit('error', errorRef.value)
@@ -189,6 +195,8 @@ watch(() => props.initialKeyword, (keyword) => {
   errorRef.value = ''
   parseOkRef.value = false
   parseMessageRef.value = ''
+  // 切换目标：回到「预置结果展示」态，不展示上一次查询的解析警告
+  queriedRef.value = false
 })
 
 onMounted(() => {

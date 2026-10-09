@@ -228,6 +228,20 @@
   <!-- 调整最高盈利弹窗（子组件，内部实时预览与提交） -->
   <AdjustProfitDialog v-model="adjustDialogVisible" />
 
+  <!-- 市场状态确认弹窗：切股时 AI 推断状态与上次保存不一致（或首次）弹出，
+       确认后立即保存状态，并按「推荐档位×状态系数」自动改写网格涨/跌档位 -->
+  <MarketStatusDialog
+    v-model="marketStatusDialogVisible"
+    v-model:selected="marketStatusDialogState.selected"
+    :stock-code="marketStatusDialogState.stockCode"
+    :stock-name="marketStatusDialogState.stockName"
+    :ai-status="marketStatusDialogState.aiStatus"
+    :saved-status="marketStatusDialogState.savedStatus"
+    :tier-tip="marketStatusTierTip"
+    @skip="handleMarketStatusSkip"
+    @confirm="handleMarketStatusConfirm"
+  />
+
   <!-- 盈利模式止损价低于成本价门禁弹窗（当前股票，去上调止损价引导） -->
   <el-dialog
     v-model="showStopLossBelowCostRequired"
@@ -308,6 +322,7 @@ import ReviewNotesCard from './components/ReviewNotesCard.vue'
 import PlanReviewCard from './components/PlanReviewCard.vue'
 import EventReviewCard from './components/EventReviewCard.vue'
 import AdjustProfitDialog from './components/AdjustProfitDialog.vue'
+import MarketStatusDialog from './components/MarketStatusDialog.vue'
 import StopLossPickCard from './components/StopLossPickCard.vue'
 import ReviewProgressStepper from './components/ReviewProgressStepper.vue'
 import { providePersonalReview } from './composables/usePersonalReviewContext'
@@ -338,6 +353,9 @@ const {
   showStopLossBelowCostRequired, stopLossBelowCostMeta, stopLossBelowCostRequired,
   showStopLossBelowCostBatch, stopLossBelowCostBatchNames,
   scrollToConditionTrading,
+  // 市场状态确认弹窗（AI 推断与保存状态不一致时弹出，确认后保存 + 联动网格档位）
+  marketStatusDialogVisible, marketStatusDialogState, marketStatusTierTip,
+  handleMarketStatusSkip, handleMarketStatusConfirm,
   // 需更新止损价推荐卡片跳转
   focusConditionTradingByCode,
   // 环节进度条（4 环节导航）
@@ -543,10 +561,11 @@ function openAdjustHighestProfitDialog() {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
 }
 
-/* 悬浮目录跳转的模块锚点，滚动落点与容器顶部保持 16px 留白
+/* 悬浮目录跳转的模块锚点：落点需避开吸顶条（名称行+盈亏+AI 主力分析/操作建议两块，
+   总高约 200~230px）再留 16px 空隙；未吸顶时跳转只是多留白、无副作用
    （子组件内部的锚点由各组件 @import collapseCard.css 覆盖） */
 [data-toc-key] {
-  scroll-margin-top: 16px;
+  scroll-margin-top: 240px;
 }
 
 .wizard-progress {

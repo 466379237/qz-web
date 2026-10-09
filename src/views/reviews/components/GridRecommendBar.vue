@@ -2,7 +2,7 @@
   <!-- 网格交易推荐参数条：汇总推荐档位/警戒价/38战法值/推荐数量，一键填充表单（档位与现价均缺失时整体隐藏） -->
   <div v-if="visible" class="grid-recommend">
     <span class="grid-recommend__label">推荐参数</span>
-    <el-tag size="small" type="info" effect="plain" class="grid-recommend__tag">档位 {{ currentGridTier || '-' }}</el-tag>
+    <el-tag size="small" type="info" effect="plain" class="grid-recommend__tag">档位 {{ adjustedTierText }}</el-tag>
     <el-tag size="small" type="warning" effect="plain" class="grid-recommend__tag">警戒价 {{ warningPriceText }}</el-tag>
     <el-tag size="small" type="primary" effect="plain" class="grid-recommend__tag">MA3 {{ ma3Text }}</el-tag>
     <el-tag size="small" type="warning" effect="plain" class="grid-recommend__tag">MA8 {{ ma8Text }}</el-tag>
@@ -46,6 +46,7 @@ const DEFAULT_GRID_AMOUNT = 5000
 const {
   currentHolding, currentGridTier, currentWarningPrice,
   aiReviewResult, officialQuote, strategyForm,
+  currentMarketStatus, currentBasisTier, currentAdjustedTier,
 } = usePersonalReviewContext()
 
 /** 当前股票的统一 AI 评估结构（与 StockAssessmentCard 同口径） */
@@ -129,17 +130,31 @@ function calcRecommendQty() {
 /** 模块显隐：档位与现价均有值才展示（沿用冻结点"无记录整体隐藏"模式） */
 const visible = computed(() => Boolean(currentGridTier.value || currentClose.value))
 
+/** 展示档位文案：优先「推荐档位×状态系数」修正结果（与弹窗自动改写同口径），
+ *  与基准档位有实际差异（状态系数生效）时加注来源 */
+const adjustedTierText = computed(() => {
+  const adjusted = currentAdjustedTier.value
+  const basis = currentBasisTier.value
+  if (!adjusted) return currentGridTier.value || '-'
+  const text = `涨${adjusted.up}/跌${adjusted.down}`
+  const status = currentMarketStatus.value
+  const changed = basis && (basis.up !== adjusted.up || basis.down !== adjusted.down)
+  return status && changed ? `${text}（按${status}调整）` : text
+})
+
 /** 一键填充：档位/基准价(现价)/卖出·买入·冻结数量整组写入表单（仅写模型，随「保存」落库） */
 function handleFillRecommend() {
   if (!currentClose.value) {
     ElMessage.warning('现价缺失，无法计算推荐数量')
     return
   }
-  if (currentGridTier.value) {
-    // 推荐档位为 "涨/跌" 字符串（如 "3.2/3"），按斜杠拆分写入 涨/跌 两个输入框
-    const tier = splitGridTradingValue(currentGridTier.value)
-    strategyForm.gridTradingUp = tier ? tier.up : undefined
-    strategyForm.gridTradingDown = tier ? tier.down : undefined
+  // 档位优先取「推荐档位×状态系数」修正结果（与弹窗确认自动改写同口径），
+  // 避免一键填充把状态修正冲回原始推荐；无修正结果时回退原始推荐档位
+  const tier = currentAdjustedTier.value
+    || splitGridTradingValue(currentGridTier.value)
+  if (tier) {
+    strategyForm.gridTradingUp = tier.up
+    strategyForm.gridTradingDown = tier.down
   }
   strategyForm.gridBasePrice = currentClose.value
   const sellQty = calcRecommendQty()

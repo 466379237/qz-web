@@ -69,8 +69,8 @@
           <div class="event-section__title">
             <span>近3天公告 / 重要资讯</span>
             <el-badge
-              v-if="currentStockRecentNews.length > 0"
-              :value="currentStockRecentNews.length"
+              v-if="visibleNews.length > 0"
+              :value="visibleNews.length"
               type="primary"
               class="event-badge"
             />
@@ -80,17 +80,17 @@
             </el-tag>
           </div>
           <!-- 公告加载骨架 -->
-          <div v-if="newsLoading && currentStockRecentNews.length === 0" class="event-loading">
+          <div v-if="newsLoading && visibleNews.length === 0" class="event-loading">
             <el-skeleton :rows="2" animated />
           </div>
           <!-- 公告空态：仅当完全无内容且非 loading 时给出文字提示 -->
-          <div v-else-if="currentStockRecentNews.length === 0" class="news-empty">
+          <div v-else-if="visibleNews.length === 0" class="news-empty">
             近3天暂无公告或重要资讯
           </div>
           <!-- 公告列表 -->
           <div v-else class="news-list">
             <div
-              v-for="(item, idx) in currentStockRecentNews"
+              v-for="(item, idx) in visibleNews"
               :key="`${item.date}-${item.title}-${idx}`"
               class="news-item"
             >
@@ -115,15 +115,24 @@
               >
                 <div class="news-item__summary">{{ item.summary }}</div>
               </el-tooltip>
-              <a
-                v-if="item.sourceUrl"
-                :href="item.sourceUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="news-item__link"
-              >
-                查看原文 <el-icon><Link /></el-icon>
-              </a>
+              <div v-if="item.sourceUrl" class="news-item__actions">
+                <a
+                  :href="item.sourceUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="news-item__link"
+                >
+                  查看原文 <el-icon><Link /></el-icon>
+                </a>
+                <!-- 一键拉黑：把来源域名写入新闻源黑名单字典 -->
+                <button
+                  class="news-item__blacklist"
+                  :title="`拉黑来源：${getNewsDomain(item.sourceUrl) || item.sourceUrl}`"
+                  @click="handleBlacklistSource(item)"
+                >
+                  拉黑 <el-icon><CircleClose /></el-icon>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -134,7 +143,7 @@
             !eventsLoading &&
             !newsLoading &&
             currentStockEvents.length === 0 &&
-            currentStockRecentNews.length === 0
+            visibleNews.length === 0
           "
           description="该股票暂无关联事件，且近3天暂无公告或重要资讯"
           :image-size="60"
@@ -147,7 +156,9 @@
 <script setup>
 defineOptions({ name: 'EventReviewCard' })
 
-import { ArrowDown, Loading, Link } from '@element-plus/icons-vue'
+import { ref, computed } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, Loading, Link, CircleClose } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
   formatDateOnly, evtImpactClass, newsTypeLabel, newsTypeTagType,
@@ -160,6 +171,7 @@ import {
   aiEvalLabel as evtAiEvalLabel,
   aiEvalTagType as evtAiEvalTagType,
 } from '@/utils/investmentEvent'
+import { blacklistNewsSource } from '@/api/stockNews'
 
 /** 个人复盘共享上下文 */
 const {
@@ -167,6 +179,59 @@ const {
   currentStockEvents, eventsLoading,
   currentStockRecentNews, newsLoading,
 } = usePersonalReviewContext()
+
+/** 本页已拉黑的来源域名集合：拉黑成功后本地立即过滤，后续查询由后端黑名单兜底 */
+const blacklistedDomainsRef = ref(new Set())
+
+/** 从资讯链接提取裸域名（与后端逻辑一致：hostname 小写、去 www. 前缀） */
+function getNewsDomain(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+/** 当前股票资讯列表（过滤掉本页已拉黑域名的条目） */
+const visibleNews = computed(() =>
+  currentStockRecentNews.value.filter((item) => {
+    if (!item.sourceUrl) return true
+    const domain = getNewsDomain(item.sourceUrl)
+    if (!domain) return true
+    return !blacklistedDomainsRef.value.has(domain)
+  }),
+)
+
+/** 一键拉黑数据源：确认后写入黑名单字典，并本地移除该来源全部条目 */
+async function handleBlacklistSource(item) {
+  const domain = getNewsDomain(item.sourceUrl)
+  if (!domain) return
+  try {
+    await ElMessageBox.confirm(
+      `确定将来源域名「${domain}」加入黑名单吗？拉黑后该来源的资讯将不再展示，可在 系统设置 → 数据字典 → 新闻源黑名单 中管理。`,
+      '拉黑数据源',
+      { type: 'warning', confirmButtonText: '拉黑', cancelButtonText: '取消' },
+    )
+  } catch {
+    return // 用户取消
+  }
+  try {
+    const res = await blacklistNewsSource(item.sourceUrl, item.institution || undefined)
+    if (res.code !== 0 || !res.data) {
+      ElMessage.error(res.message || '拉黑数据源失败')
+      return
+    }
+    // 本地立即过滤该域名全部条目（避免重新请求妙想）
+    blacklistedDomainsRef.value = new Set(blacklistedDomainsRef.value).add(res.data.domain)
+    if (res.data.duplicated) {
+      ElMessage.info(`来源「${res.data.label}」已在黑名单中`)
+    } else {
+      ElMessage.success(`已拉黑来源「${res.data.label}」`)
+    }
+  } catch {
+    // 网络异常已由全局拦截器提示
+  }
+}
 </script>
 
 <style scoped>
@@ -342,6 +407,12 @@ const {
   margin-bottom: 4px;
 }
 
+.news-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .news-item__link {
   display: inline-flex;
   align-items: center;
@@ -353,5 +424,22 @@ const {
 
 .news-item__link:hover {
   text-decoration: underline;
+}
+
+/* 一键拉黑按钮：与「查看原文」同级的链接样式，danger 色 */
+.news-item__blacklist {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--el-color-info, var(--text-secondary));
+}
+
+.news-item__blacklist:hover {
+  color: var(--el-color-danger, var(--danger));
 }
 </style>

@@ -1,4 +1,4 @@
-import { get } from './request'
+import { get, post } from './request'
 
 /** 单条公告/资讯类型（与后端 StockRecentNewsItem 保持一致） */
 export type StockNewsType = 'NOTICE' | 'NEWS' | 'RESEARCH' | 'INV_NEWS' | 'OTHER'
@@ -41,4 +41,26 @@ export interface StockRecentNewsResult {
  */
 export function getStockRecentNews(stockCode: string, days = 3) {
   return get<StockRecentNewsResult>(`/stocks/${stockCode}/recent-news`, { days })
+}
+
+/** 一键拉黑数据源返回结构 */
+export interface BlacklistNewsSourceResult {
+  /** 被拉黑的来源域名（裸域名，小写） */
+  domain: string
+  /** 来源名称（缺省为域名） */
+  label: string
+  /** 域名已在黑名单中 */
+  duplicated?: boolean
+  /** 域名在黑名单中但此前被停用，本次已重新启用 */
+  reEnabled?: boolean
+}
+
+/**
+ * 一键拉黑资讯数据源：把 sourceUrl 的域名写入 news_source_blacklist 字典
+ * 后端统一提取域名并失效名单缓存，下次资讯查询立即生效
+ * @param sourceUrl 资讯原文链接
+ * @param sourceName 来源名称（可选）
+ */
+export function blacklistNewsSource(sourceUrl: string, sourceName?: string) {
+  return post<BlacklistNewsSourceResult>('/stocks/news-source/blacklist', { sourceUrl, sourceName })
 }
