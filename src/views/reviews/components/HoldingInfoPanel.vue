@@ -12,9 +12,9 @@
             <span class="stock-name">{{ currentHolding.stockName }}</span>
             <el-tag size="small" :type="currentSecurityTypeMeta.tagType">{{ currentSecurityTypeMeta.label }}</el-tag>
             <el-tag size="small" type="info">{{ currentHolding.stockCode }}</el-tag>
+            <!-- 复盘状态标签：仅展示草稿/已完成，未编辑状态不展示标签 -->
             <el-tag v-if="currentHolding.personalReviewStatus === 'DRAFT'" size="small" type="warning">草稿</el-tag>
             <el-tag v-else-if="currentHolding.personalReviewStatus === 'COMPLETED'" size="small" type="success">已完成</el-tag>
-            <el-tag v-else size="small" type="info">未编辑</el-tag>
             <!-- 市场状态标签（上升/下跌/震荡/超买/超卖）：弹窗确认后展示，红涨绿跌（A股惯例） -->
             <el-tag
               v-if="currentMarketStatus"

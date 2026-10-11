@@ -390,7 +390,8 @@ async function handleSubmit() {
       if (reminders.length) {
         ElMessage.warning({ message: reminders.join('；'), duration: 0, showClose: true })
       }
-      router.push({ path: '/reviews/personal', query: { uuid: reviewRes.data.uuid, step: 'channel-confirm' } })
+      // 个人复盘拆分多路由改造：新建复盘直接进入环节1（渠道商确认）子路由
+      router.push({ path: '/reviews/personal/channel-confirm', query: { uuid: reviewRes.data.uuid } })
     } catch (e: any) {
       ElMessage.error(e.response?.data?.message || e.message || '创建失败')
       console.error('创建复盘失败', e)

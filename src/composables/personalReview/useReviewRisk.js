@@ -502,11 +502,13 @@ export function useReviewRisk({ currentHolding, holdings, stockPoolDataMap, curr
         throw new Error(res.message || '调整最高盈利失败')
       }
       const fresh = res.data
-      // 用后端返回值全量替换本地缓存，避免预览与落库值不一致的风险
+      // 用后端返回值全量替换本地缓存，避免预览与落库值不一致的风险；
+      // 展开旧值在前保留本地别名（stockPoolId）——后端行对象只有 id，
+      // 直接整条替换会丢失 stockPoolId 别名，导致后续策略/市场状态保存被静默跳过
       if (stockPoolDataMap.value && stockPoolDataMap.value[code]) {
         stockPoolDataMap.value = {
           ...stockPoolDataMap.value,
-          [code]: fresh,
+          [code]: { ...stockPoolDataMap.value[code], ...fresh, stockPoolId: fresh.id },
         }
       }
       // 同步策略表单 warningLine / withdrawalLine（模式切换时会变化）

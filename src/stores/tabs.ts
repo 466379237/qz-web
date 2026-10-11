@@ -15,6 +15,7 @@ export interface VisitedTab {
 const LAYOUT_PATH_PREFIX: Record<string, string> = {
   RecordsLayout: '/records',
   InvestmentLayout: '/investment',
+  ReviewsLayout: '/reviews',
   SettingsLayout: '/settings',
   AiLayout: '/ai',
   PlansLayout: '/plans',

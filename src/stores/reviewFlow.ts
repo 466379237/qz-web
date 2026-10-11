@@ -1,0 +1,571 @@
+/**
+ * reviewFlow — 个人复盘跨环节共享流程 Store（拆分多路由改造）
+ *
+ * 背景：个人复盘页拆分为「父壳（PersonalReviewShell）+ 4 个无名子路由环节页」后，
+ * 原单页组件内共享的状态（复盘详情/持股/笔记/股池数据/AI 轮询/两类检查/环节导航门禁/
+ * 会话级提醒去重）需要跨环节页面存续，统一收敛到本 store：
+ *
+ * - 环节1（channel-confirm）：只读渠道商检查数据（零个股数据）→ 个股提醒弹窗源头不存在
+ * - 环节2（individual）：本 store 提供公共数据，个股数据（行情/快照/股池表单）由
+ *   usePersonalReview composable 在环节页 mount 时加载，且是唯一挂提醒汇总弹窗的页面
+ * - 环节3（watchlist）/ 环节4（channel-check）：只读各自检查数据
+ *
+ * 轮询清理说明：useReviewAi/useReviewChecks 以 manualCleanup 模式挂入本 store
+ * （store 无组件生命周期），由父壳 onUnmounted 调用 stopAllPolling 统一停止。
+ */
+import { defineStore } from 'pinia'
+import { ref, computed, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import router from '@/router'
+import { getReviewDetail, saveHoldingReview } from '@/api/review'
+import { getStockPoolByCode } from '@/api/stockPool'
+import { getChannelList, getChannelStocks, deleteChannelStock } from '@/api/channel'
+import { sortReviewHoldingsBySuggestion } from '@/utils/reviewHoldingSort'
+import { isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
+import { useReviewAi } from '@/composables/personalReview/useReviewAi'
+import { useReviewChecks } from '@/composables/personalReview/useReviewChecks'
+import { useReviewEvents } from '@/composables/personalReview/useReviewEvents'
+import {
+  REVIEW_NOTE_TEMPLATE,
+  parsePrediction,
+  parseStockPlan,
+  stripStructuredLines,
+  isTemplateOnlyNote,
+} from '@/composables/personalReview/noteParser'
+import type { ComputedRef } from 'vue'
+
+/** 4 个子路由 path（索引即环节序号，与 reviewPhases.js 的 REVIEW_PHASES 对齐） */
+const PHASE_PATHS = [
+  '/reviews/personal/channel-confirm',
+  '/reviews/personal/individual',
+  '/reviews/personal/watchlist',
+  '/reviews/personal/channel-check',
+]
+
+export const useReviewFlowStore = defineStore('reviewFlow', () => {
+  /* ========== 基础状态 ========== */
+
+  /** 当前复盘 ID（uuid 优先；由父壳 watch route.query.uuid 调 initForReview 写入） */
+  const reviewId = ref<string | number>('')
+  /** 公共数据加载中（父壳据此渲染骨架屏；子路由环节页在加载完成后才挂载） */
+  const loading = ref(true)
+  /** 复盘详情 */
+  const review = ref<any>(null)
+  /** 排序后的持股列表（按渠道商分组优先 + AI 建议优先级） */
+  const holdings = ref<any[]>([])
+  /** 复盘笔记（key = holding.id），环节 3/4 完成复盘时兜底保存也依赖它 */
+  const notesMap = ref<Record<string, string>>({})
+  /** 预计明日涨跌预测值（key = holding.id） */
+  const predictionMap = ref<Record<string, string>>({})
+  /** 股票方案值（key = holding.id） */
+  const stockPlanMap = ref<Record<string, string>>({})
+
+  /** 每只股票的股池数据缓存（key = stockCode，含风险状态 + 策略回显字段） */
+  const stockPoolDataMap = ref<Record<string, any>>({})
+  /** 股池数据加载状态（环节 2 市场状态确认提醒的触发源之一，跨环节共享） */
+  const stockPoolLoading = ref(false)
+
+  /* ========== 当前股票（环节 2 切股的唯一事实源） ========== */
+
+  /** 当前股票代码：环节 2 切股函数写入；holdings 重排后由 currentIndex 派生重定位 */
+  const currentStockCode = ref('')
+
+  /** 当前股票序号（由 currentStockCode 派生：AI 轮询合并重排后自动跟随，无需手动恢复） */
+  const currentIndex = computed(() => {
+    const idx = holdings.value.findIndex((h) => h?.stockCode === currentStockCode.value)
+    return idx >= 0 ? idx : 0
+  })
+
+  /** 当前展示股票 */
+  const currentHolding = computed(() => holdings.value[currentIndex.value] || null)
+
+  /* ========== 会话级提醒去重 Set（跨环节存续，防止环节页来回切换重复弹窗） ========== */
+
+  const remindedKeys = new Set<string>()
+  const priceBrokenPromptedCodes = new Set<string>()
+  const frozenRisenPromptedCodes = new Set<string>()
+  const marketStatusPromptedCodes = new Set<string>()
+
+  /* ========== 派生状态 ========== */
+
+  /** 复盘日期（YYYY-MM-DD，计划弹窗默认日期用） */
+  const currentReviewDate = computed(() => {
+    const reviewTime = (review.value as any)?.reviewTime
+    if (!reviewTime) return ''
+    return String(reviewTime).slice(0, 10)
+  })
+
+  /** 是否所有持股都已编辑（无 personalReviewStatus 为空的记录；可由接口数据推导，刷新可恢复） */
+  const allDraft = computed(() =>
+    holdings.value.length > 0
+    && holdings.value.every(
+      (h: any) => h.personalReviewStatus !== null && h.personalReviewStatus !== undefined,
+    ),
+  )
+
+  /* ========== AI 总览与轮询域（manualCleanup：父壳卸载时统一停） ========== */
+
+  /** 重新生成 AI 复盘中（独立于整页 loading） */
+  const aiRetryLoading = ref(false)
+
+  /** 合并服务端持股 AI 字段并重排序：currentStockCode 保持不变，currentIndex 派生自动跟随 */
+  function mergeHoldingsAiFields(serverHoldings: any[] = []) {
+    const byId = new Map((serverHoldings || []).map((h: any) => [h.id, h]))
+    holdings.value = sortReviewHoldingsBySuggestion(
+      holdings.value.map((h: any) => {
+        const updated = byId.get(h.id)
+        if (!updated) return h
+        return { ...h, aiAnalysis: updated.aiAnalysis, aiSuggestion: updated.aiSuggestion }
+      }),
+    )
+  }
+
+  const {
+    aiReviewResult, canPersonalReview, isAiRunning,
+    aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
+    retryAiAnalysis, stopAiPolling,
+  } = useReviewAi({
+    review,
+    holdings,
+    reviewId: reviewId as unknown as ComputedRef<string | number>,
+    aiRetryLoading,
+    mergeHoldingsAiFields,
+    manualCleanup: true,
+  })
+
+  /* ========== 检查项域（关注股购入检查 / 渠道商持仓检查，跨环节共享 + 轮询存续） ========== */
+
+  const {
+    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
+    purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
+    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi,
+    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
+    channelHoldingCheckLoaded,
+    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
+    startCheckAiTask, maybeStartCheckPolling, stopCheckPolling, resumeCheckPollingIfNeeded,
+    resetCheckState,
+  } = useReviewChecks({
+    reviewId: reviewId as unknown as ComputedRef<string | number>,
+    canPersonalReview: canPersonalReview as unknown as ComputedRef<boolean>,
+    allDraft: allDraft as unknown as ComputedRef<boolean>,
+    manualCleanup: true,
+  })
+
+  /* ========== 关联事件域（全量预载，AI 复盘总览关联事件区块 + 环节 2 每股卡片共用） ========== */
+
+  const {
+    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
+    loadEventsByStock, loadAllEvents,
+    newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
+  } = useReviewEvents({
+    holdings,
+    currentHolding: currentHolding as unknown as ComputedRef<any>,
+  })
+
+  /* ========== 股池数据 + 渠道商自动填充 ========== */
+
+  /** 加载所有持股的股池数据（风险状态 + 策略回显字段；表单同步由环节 2 页负责） */
+  async function loadStockPoolData() {
+    const codeList = holdings.value.map((h: any) => h.stockCode)
+    if (codeList.length === 0) return
+    stockPoolLoading.value = true
+    const results = await Promise.allSettled(
+      codeList.map((code: string) => getStockPoolByCode(code)),
+    )
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') {
+        const data = (result.value as any)?.data
+        // 股票不在股池时接口返回 data 为 null，跳过该股（避免读 null.dangerLevel 崩溃）
+        if (!data) return
+        stockPoolDataMap.value[codeList[i]] = {
+          dangerLevel: data.dangerLevel || '',
+          stockStatus: data.stockStatus || '',
+          marketStatus: data.marketStatus || '',
+          marketStatusAck: data.marketStatusAck || '',
+          tradingStrategy: data.tradingStrategy || '',
+          gridTrading: data.gridTrading || '',
+          gridTier: data.gridTier || '',
+          gridBasePrice: data.gridBasePrice,
+          gridSellQty: data.gridSellQty,
+          gridBuyQty: data.gridBuyQty,
+          gridFrozenQty: data.gridFrozenQty,
+          gridPriceLowerLimit: data.gridPriceLowerLimit,
+          gridFreezePoints: data.gridFreezePoints || '[]',
+          stockLock: data.stockLock,
+          amountLock: data.amountLock,
+          pullbackSellPeak: data.pullbackSellPeak,
+          pullbackSellCumulative: data.pullbackSellCumulative,
+          bounceBuyLow: data.bounceBuyLow,
+          bounceBuyCumulative: data.bounceBuyCumulative,
+          stockPoolId: data.id,
+          warningLine: data.warningLine,
+          withdrawalLine: data.withdrawalLine,
+          industry: data.industry || '',
+          stockSource: data.stockSource || '',
+          channelBuyRange: data.channelBuyRange || '',
+          channelStopLossRange: data.channelStopLossRange || '',
+          channelPosition: data.channelPosition || '',
+          note: data.note || '',
+          remark: data.remark || '',
+          currentDrawdown: data.currentDrawdown,
+          warningPrice: data.warningPrice,
+          withdrawalPrice: data.withdrawalPrice,
+          dkStatus: data.dkStatus || '',
+          bollStatus: data.bollStatus || '',
+          takeProfitPrice: data.takeProfitPrice,
+          isPullbackSell: data.isPullbackSell || '',
+          pullbackSellPercent: data.pullbackSellPercent,
+          stopLossPrice: data.stopLossPrice,
+          orderQuantity: data.orderQuantity,
+          isProfit: data.isProfit ?? false,
+          highestProfit: data.highestProfit != null ? Number(data.highestProfit) : 0,
+          lowestProfit: data.lowestProfit != null ? Number(data.lowestProfit) : 0,
+        }
+      }
+    })
+    stockPoolLoading.value = false
+  }
+
+  /** 渠道商及其股票缓存（[{ name, source, stocks }]），切换复盘记录时清空 */
+  let channelMatchCache: any[] | null = null
+  /** 已告警过的渠道商名称（防止字典不匹配时反复弹 warning 刷屏） */
+  const warnedChannelNames = new Set<string>()
+
+  /** 一次性拉取全部渠道商及其股票（失败返回空数组，不阻塞复盘流程） */
+  async function loadChannelMatches() {
+    if (channelMatchCache) return channelMatchCache
+    const list: any[] = []
+    try {
+      const res = await getChannelList({ page: 1, pageSize: 100 })
+      const channels = res.data?.list || []
+      await Promise.allSettled(channels.map(async (ch: any) => {
+        try {
+          const sRes = await getChannelStocks(ch.id)
+          const src = normalizeStockSource(ch.name)
+          // 渠道商名称映射到股票来源字典失败时：告警一次方便排查；不参与自动回填
+          if (src && src === ch.name && !isChannelStockSource(src) && !warnedChannelNames.has(ch.name)) {
+            warnedChannelNames.add(ch.name)
+            ElMessage.warning(`渠道商「${ch.name}」未在 stock_source 字典中注册，命中的股票将无法自动回填股票来源，请检查字典或渠道商命名是否一致`)
+          }
+          list.push({
+            name: ch.name,
+            source: src,
+            stocks: sRes.data || [],
+          })
+        } catch { /* 单个渠道商股票拉取失败，跳过 */ }
+      }))
+    } catch { /* 渠道商列表拉取失败，跳过自动填充 */ }
+    channelMatchCache = list
+    return list
+  }
+
+  /** 按股票代码在所有渠道商股票中查找匹配项；未命中返回 null */
+  async function findChannelMatchByCode(stockCode: string) {
+    const code = String(stockCode || '').trim()
+    if (!code) return null
+    const channels = await loadChannelMatches()
+    for (const ch of channels) {
+      const stock = ch.stocks.find((s: any) => String(s.stockCode) === code)
+      if (stock) {
+        return {
+          source: ch.source,
+          channelName: ch.name,
+          channelBuyRange: stock.buyRange || '',
+          channelStopLossRange: stock.stopLossRange || '',
+          channelPosition: stock.position || '',
+        }
+      }
+    }
+    return null
+  }
+
+  /** 单只股票自动填充：股池记录存在且来源为空时，按渠道商命中回填（来源 + 参考区间） */
+  async function autoFillChannelSource(code: string) {
+    if (!code) return false
+    const data = stockPoolDataMap.value[code]
+    if (!data || data.stockSource) return false
+    const match = await findChannelMatchByCode(code)
+    if (!match) return false
+    if (!isChannelStockSource(match.source)) return false
+    data.stockSource = match.source
+    data.channelBuyRange = match.channelBuyRange
+    data.channelStopLossRange = match.channelStopLossRange
+    data.channelPosition = match.channelPosition
+    return true
+  }
+
+  /** 全部持股自动填充（公共数据加载后调用） */
+  async function autoFillChannelSourcesForAll() {
+    const codes = holdings.value.map((h: any) => h.stockCode).filter(Boolean)
+    if (!codes.length) return
+    await Promise.allSettled(codes.map((code: string) => autoFillChannelSource(code)))
+  }
+
+  /* ========== 环节导航（进度条门禁 + 路由跳转） ========== */
+
+  /** 环节 3（关注股检查）人工确认标记：确认后才放行环节 4（纯前端态，与原行为一致刷新丢失回落） */
+  const watchlistCheckConfirmed = ref(false)
+
+  /** 数据实际所处的最新环节（-1=AI 未完成锁定；拆分后环节由路由决定，此值只作门禁基准） */
+  const realPhase = computed(() => {
+    if (!canPersonalReview.value) return -1
+    if (allDraft.value) return watchlistCheckConfirmed.value ? 3 : 2
+    return 1
+  })
+
+  /** 历史最高到达环节（只增不减，进度条「可回跳上限」基准） */
+  const maxReachedPhase = ref(-1)
+  watch(realPhase, (p) => {
+    if (p > maxReachedPhase.value) maxReachedPhase.value = p
+  })
+
+  /** 进度条可点击上限（关注股检查完成待人工确认时提前放开环节 4，点击即确认放行） */
+  const maxClickablePhase = computed(() => {
+    if (canPersonalReview.value && allDraft.value && !watchlistCheckConfirmed.value) return 3
+    return Math.max(maxReachedPhase.value, realPhase.value)
+  })
+
+  /** 环节 3「确认」：检查就绪（无候选或 AI 完成）后置标记放行环节 4；未就绪提示拦截 */
+  function confirmWatchlistCheckStep() {
+    if (!purchaseCheckReady.value) {
+      ElMessage.warning('请先完成关注股票购入检查（AI 分析）后再确认')
+      return false
+    }
+    watchlistCheckConfirmed.value = true
+    return true
+  }
+
+  /**
+   * 进度条点击切换环节：门禁校验（环节 4 需环节 3 人工确认 / 禁止跳越未达环节）+ 路由跳转，
+   * 并对检查数据做幂等加载；uuid 随 query 保留
+   */
+  function setPhase(index: number) {
+    if (index === 3 && !watchlistCheckConfirmed.value) {
+      if (!confirmWatchlistCheckStep()) return
+    }
+    if (index < 0 || index > maxClickablePhase.value) return
+    const uuid = (router.currentRoute.value.query.uuid as string) || String(reviewId.value || '')
+    router.push({ path: PHASE_PATHS[index], query: { uuid } })
+    if (index === 2 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
+    if (index === 3 && !channelHoldingCheckLoaded.value) loadChannelHoldingCheck()
+  }
+
+  /* ========== 环节 1（渠道商确认）：确认退出 + AI 自动链 + 渠道股增删 ========== */
+
+  /** 自动链是否已启动（会话级幂等：防重复触发；刷新丢失后由手动按钮兜底） */
+  const autoRunStarted = ref(false)
+
+  /**
+   * 检查项 AI 自动启动链（新建复盘流程）：
+   * 等待个人复盘 AI 完成（确认环节期间后台跑）→ 顺序启动：关注股 AI → 渠道商 AI。
+   * 挂 store 保证用户确认后跳转环节 2 页面时链继续跑（跨页存续）
+   */
+  async function startPostPersonalAiAutoRun() {
+    if (autoRunStarted.value) return
+    autoRunStarted.value = true
+    if (!canPersonalReview.value) {
+      if ((aiReviewResult.value as any)?.progress?.phase === 'failed') return
+      await new Promise((resolve) => {
+        const stop = watch(canPersonalReview, (ready) => {
+          if (ready) {
+            stop()
+            resolve(null)
+          }
+        })
+      })
+    }
+    // 严格顺序：先关注股、后渠道商（避免并发争抢 AI 配额）
+    await startCheckAiTask('watchlist')
+    await startCheckAiTask('channel')
+  }
+
+  /** 环节 1 确认按钮：跳转环节 2（个股复盘）+ 启动检查项 AI 自动链 */
+  function exitChannelConfirm() {
+    maxReachedPhase.value = Math.max(maxReachedPhase.value, 1)
+    const uuid = (router.currentRoute.value.query.uuid as string) || String(reviewId.value || '')
+    router.push({ path: PHASE_PATHS[1], query: { uuid } })
+    startPostPersonalAiAutoRun()
+  }
+
+  /** 确认环节移除渠道商股票（软删），成功后刷新候选 */
+  async function removeChannelStock(channelId: number, stockId: number) {
+    try {
+      await deleteChannelStock(channelId, stockId)
+      ElMessage.success('已移除')
+      await refreshChannelHoldingCheck()
+    } catch {
+      /* 错误已由 request 拦截器提示 */
+    }
+  }
+
+  /* ========== 兜底保存「已填写但尚未落库」的持股笔记（完成复盘前最后防线） ========== */
+
+  /**
+   * 兜底保存 notesMap 中笔记非空且非模板骨架的股票（页签切换漏存场景）；
+   * 保存成功同步本地状态为 DRAFT，失败静默。环节 2 的 handleComplete 与
+   * autoComplete 自动完成链共用。
+   */
+  async function persistPendingNotes() {
+    const savedNames: string[] = []
+    const pending = holdings.value.filter((h: any) => {
+      if (h.personalReviewStatus === 'DRAFT' || h.personalReviewStatus === 'COMPLETED') return false
+      const note = (notesMap.value[h.id] || '').trim()
+      if (!note) return false
+      if (isTemplateOnlyNote(note)) return false
+      return true
+    })
+    if (pending.length === 0) return savedNames
+    const results = await Promise.allSettled(
+      pending.map((h: any) => saveHoldingReview(h.id, { personalNote: (notesMap.value[h.id] || '').trim() })),
+    )
+    results.forEach((r, i) => {
+      const h = pending[i]
+      if (r.status === 'fulfilled') {
+        h.personalReviewStatus = 'DRAFT'
+        savedNames.push(`${h.stockName}(${h.stockCode})`)
+      } else {
+        console.error('兜底保存未复盘笔记失败:', h?.stockCode, (r as PromiseRejectedResult).reason)
+      }
+    })
+    if (savedNames.length > 0) {
+      ElMessage.success(`已自动保存未提交的复盘笔记：${savedNames.join('、')}`)
+    }
+    return savedNames
+  }
+
+  /* ========== 初始化 / 重置（父壳 watch uuid 触发） ========== */
+
+  /** 切换复盘记录时清空会话状态（避免同路由换参展示上一条数据） */
+  function resetForReview() {
+    currentStockCode.value = ''
+    review.value = null
+    holdings.value = []
+    notesMap.value = {}
+    predictionMap.value = {}
+    stockPlanMap.value = {}
+    stockPoolDataMap.value = {}
+    channelMatchCache = null
+    maxReachedPhase.value = -1
+    watchlistCheckConfirmed.value = false
+    autoRunStarted.value = false
+    // 重置两类检查状态与轮询：切换复盘记录后允许重新触发
+    resetCheckState()
+    // 重置提醒去重记录：切换复盘记录后允许重新提醒
+    remindedKeys.clear()
+    priceBrokenPromptedCodes.clear()
+    frozenRisenPromptedCodes.clear()
+    marketStatusPromptedCodes.clear()
+  }
+
+  /**
+   * 初始化指定复盘（父壳 watch route.query.uuid 触发；uuid 变化先 reset）：
+   * 加载公共数据（详情/持股排序/笔记解析/股池/渠道自动填充/事件预载/检查预载）。
+   * @param id 复盘 uuid 或数字 id
+   * @param initialActivePhase 进入时所在环节（用于 maxReachedPhase 初始化，保持进度条可回跳）
+   */
+  async function initForReview(id: string | number, initialActivePhase = 1) {
+    const changed = String(id) !== String(reviewId.value)
+    if (changed) resetForReview()
+    reviewId.value = id
+    maxReachedPhase.value = Math.max(maxReachedPhase.value, initialActivePhase)
+    await loadCommonData()
+  }
+
+  /** 公共数据加载（原 usePersonalReview.loadReview 的公共部分，个股数据由环节 2 页另载） */
+  async function loadCommonData() {
+    try {
+      loading.value = true
+      const res = await getReviewDetail(reviewId.value as any)
+      if (res.code === 0) {
+        review.value = res.data
+        // 排序：按渠道商分组优先，渠道商组内按 AI 建议优先级（继续持有优先）
+        holdings.value = sortReviewHoldingsBySuggestion(res.data.holdings || [])
+
+        // 初始化笔记/预测/方案：已有笔记直接使用（解析结构化行），空笔记自动填模板
+        holdings.value.forEach((h: any) => {
+          if (h.id) {
+            const rawNote = h.personalNote?.trim() || ''
+            predictionMap.value[h.id] = parsePrediction(rawNote)
+            stockPlanMap.value[h.id] = parseStockPlan(rawNote)
+            notesMap.value[h.id] = stripStructuredLines(rawNote) || REVIEW_NOTE_TEMPLATE
+          }
+        })
+
+        // 加载股池数据（风险状态 + 策略回显字段）
+        await loadStockPoolData()
+        // 股票来源为空时，对比渠道商自动填充（来源 + 调入区间/止损区间/仓位）
+        await autoFillChannelSourcesForAll()
+
+        // 股票指标：打开即清空（不展示历史/股池旧值），用户保存后回填（表单同步由环节 2 页负责）
+        holdings.value.forEach((h: any) => {
+          h.dkStatus = null
+          h.bollStatus = null
+          h.skdjStatus = null
+          h.macdStatus = null
+        })
+
+        // 批量预载全部持股的关联事件（每股卡片 + AI 总览关联事件区块共用缓存）
+        loadAllEvents()
+      } else {
+        ElMessage.error(res.message || '加载复盘详情失败')
+      }
+    } catch (error) {
+      console.error('加载复盘详情失败:', error)
+      ElMessage.error('加载复盘详情失败')
+    } finally {
+      loading.value = false
+      // 全部持股草稿完成且 AI 总览就绪时预载关注股检查
+      if (allDraft.value && canPersonalReview.value) {
+        loadWatchlistPurchaseCheck()
+      }
+      // 预载两类检查候选 + AI 运行中恢复轮询（刷新页面/渠道商确认环节均需要候选数据）
+      resumeCheckPollingIfNeeded()
+    }
+  }
+
+  /** 父壳卸载时停止所有轮询（store 无组件生命周期，由父壳 onUnmounted 调用） */
+  function stopAllPolling() {
+    stopAiPolling()
+    stopCheckPolling()
+  }
+
+  return {
+    // 基础状态
+    reviewId, loading, review, holdings,
+    notesMap, predictionMap, stockPlanMap,
+    stockPoolDataMap, stockPoolLoading,
+    currentStockCode, currentIndex, currentHolding,
+    currentReviewDate, allDraft,
+    // 提醒去重 Set（会话级，环节 2 composable 注入使用）
+    remindedKeys, priceBrokenPromptedCodes, frozenRisenPromptedCodes, marketStatusPromptedCodes,
+    // AI 域
+    aiReviewResult, canPersonalReview, isAiRunning,
+    aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
+    aiRetryLoading, retryAiAnalysis,
+    // 检查项域
+    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
+    purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
+    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi,
+    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
+    channelHoldingCheckLoaded,
+    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
+    maybeStartCheckPolling, resumeCheckPollingIfNeeded,
+    // 事件域（全量预载 + 每股缓存）
+    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
+    loadEventsByStock, loadAllEvents,
+    newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
+    // 股池/渠道商自动填充
+    loadStockPoolData, autoFillChannelSource,
+    // 服务端持股 AI 字段合并（单股 AI 保存后重排，currentStockCode 派生自动跟随）
+    mergeHoldingsAiFields,
+    // 环节导航
+    realPhase, maxReachedPhase, maxClickablePhase, watchlistCheckConfirmed,
+    confirmWatchlistCheckStep, setPhase,
+    // 环节 1 确认 + 自动链
+    autoRunStarted, exitChannelConfirm, removeChannelStock, startPostPersonalAiAutoRun,
+    // 兜底保存笔记
+    persistPendingNotes,
+    // 初始化/清理
+    initForReview, resetForReview, stopAllPolling,
+  }
+})

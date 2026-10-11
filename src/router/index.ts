@@ -112,9 +112,42 @@ const routes: RouteRecordRaw[] = [
           { path: 'strategies', name: 'InvestmentStrategies', component: () => import('@/views/investment/Strategies.vue'), meta: { title: '战法管理' } },
         ],
       },
-      { path: 'reviews', name: 'Reviews', component: () => import('@/views/reviews/index.vue'), meta: { title: '复盘管理' } },
+      {
+        // 复盘管理拆分：日复盘（原复盘列表/新建/个人复盘）+ 周复盘（持仓周度复盘、投资方向）
+        // 与「投资意向」同款父 Layout + 具名子路由结构，子路由 name 与组件 name 保持一致（keep-alive include 依赖）
+        path: 'reviews',
+        name: 'ReviewsLayout',
+        component: () => import('@/views/reviews/Layout.vue'),
+        meta: { title: '复盘管理' },
+        redirect: '/reviews/daily',
+        children: [
+          { path: 'daily', name: 'ReviewDaily', component: () => import('@/views/reviews/index.vue'), meta: { title: '日复盘' } },
+          { path: 'weekly', name: 'ReviewWeekly', component: () => import('@/views/reviews/WeeklyReview.vue'), meta: { title: '周复盘' } },
+        ],
+      },
       { path: 'reviews/create', name: 'ReviewCreate', component: () => import('@/views/reviews/Create.vue'), meta: { title: '新建复盘' } },
-      { path: 'reviews/personal', name: 'ReviewPersonal', component: () => import('@/views/reviews/PersonalReview.vue'), meta: { title: '个人复盘', noCache: true } },
+      {
+        // 个人复盘拆分多路由改造：父壳具名（tabs 按具名父路由合并为 1 个页签、切环节父壳不重建），
+        // 4 个环节为无名子路由（各环节页只加载本环节数据，个股数据仅在 individual 页加载）
+        path: 'reviews/personal',
+        name: 'ReviewPersonal',
+        component: () => import('@/views/reviews/personal/PersonalReviewShell.vue'),
+        meta: { title: '个人复盘', noCache: true },
+        children: [
+          {
+            // 默认子路由：兼容旧 URL——?step=channel-confirm 分发到环节1，其余分发到环节2（个股复盘）
+            path: '',
+            redirect: (to) => ({
+              path: `/reviews/personal/${to.query.step === 'channel-confirm' ? 'channel-confirm' : 'individual'}`,
+              query: { ...to.query, step: undefined },
+            }),
+          },
+          { path: 'channel-confirm', component: () => import('@/views/reviews/personal/ChannelConfirmPage.vue') },
+          { path: 'individual', component: () => import('@/views/reviews/personal/IndividualReviewPage.vue') },
+          { path: 'watchlist', component: () => import('@/views/reviews/personal/WatchlistCheckPage.vue') },
+          { path: 'channel-check', component: () => import('@/views/reviews/personal/ChannelCheckPage.vue') },
+        ],
+      },
       { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情', noCache: true } },
       { path: 'reviews/channel-holding-check', name: 'ReviewChannelHoldingCheck', component: () => import('@/views/reviews/ChannelHoldingCheckPage.vue'), meta: { title: '渠道商持仓检查', noCache: true } },
       {

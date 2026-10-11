@@ -1,25 +1,23 @@
 /**
- * usePersonalReview 个人复盘页面 Composable
- * 提取 PersonalReview.vue 中的所有业务逻辑，包括状态管理、计算属性、方法等
+ * usePersonalReview 个人复盘 - 环节2（个股复盘）专用 Composable
+ * 拆分多路由改造：公共数据（复盘详情/持股列表/笔记/股池数据/AI 总览/检查项/环节导航）
+ * 已上收到 stores/reviewFlow.ts；本 composable 只承载环节 2 页的个股逻辑：
+ * 策略/指标表单、切股（store.currentStockCode 驱动 + URL stock 参数同步）、逐股保存与门禁校验、
+ * 复盘提醒汇总弹窗（多模式/冻结上涨/跌破价格线/市场状态确认——仅本页挂载，环节1/3/4 页零个股数据不触发）。
  */
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, toRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useHoldingStore } from '@/stores/holding'
-import { useLayoutStore } from '@/stores/layout'
+import { useReviewFlowStore } from '@/stores/reviewFlow'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  getReviewDetail,
   saveHoldingReview,
   batchCompleteHoldings,
   saveHoldingAiResult as apiSaveHoldingAiResult,
 } from '@/api/review'
-import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
-import { getChannelList, getChannelStocks } from '@/api/channel'
+import { updateStockPool } from '@/api/stockPool'
 import { getConceptBoardList } from '@/api/conceptBoard'
-import { REVIEW_PHASES } from '@/constants/reviewPhases'
 import { useStrategyConfig } from '@/composables/useStrategyConfig'
-import { isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
-import { sortReviewHoldingsBySuggestion } from '@/utils/reviewHoldingSort'
 import { useStockIndicator } from '@/composables/useStockIndicator'
 import { loadDictOptions, getCachedDictOptions } from '@/composables/useDataDict'
 import { getSysConfigByKey } from '@/api/sysConfig'
@@ -41,41 +39,51 @@ import {
   buildBaseTemplate as buildBaseTemplateFn,
 } from './personalReview/noteParser'
 import { useReviewQuote } from './personalReview/useReviewQuote'
-import { useReviewEvents } from './personalReview/useReviewEvents'
 import { useReviewPreviousRecord } from './personalReview/useReviewPreviousRecord'
 import { useReviewPlans } from './personalReview/useReviewPlans'
 import { useReviewRisk, isProfitStopLossBelowCost } from './personalReview/useReviewRisk'
-import { useReviewAi } from './personalReview/useReviewAi'
-import { useReviewChecks } from './personalReview/useReviewChecks'
-import { useReviewChannelConfirm } from './personalReview/useReviewChannelConfirm'
 import { useMarketStatus } from './personalReview/useMarketStatus'
+import { useReviewReminders } from './personalReview/useReviewReminders'
 
 export function usePersonalReview() {
   const route = useRoute()
   const router = useRouter()
   const holdingStore = useHoldingStore()
-  const layoutStore = useLayoutStore()
+  const store = useReviewFlowStore()
 
-  /* ========== 状态 ========== */
+  /* ========== store 转发的公共状态（toRef 双向绑定，数据由父壳 initForReview 加载） ========== */
 
-  const loading = ref(true)
-  const submitting = ref(false)
-  /** 重新生成 AI 复盘中（独立于整页 loading，避免骨架闪烁） */
-  const aiRetryLoading = ref(false)
-  const review = ref(null)
-  const holdings = ref([])
-  const currentIndex = ref(0)
-  const notesMap = ref({})
+  const review = toRef(store, 'review')
+  const holdings = toRef(store, 'holdings')
+  const currentIndex = toRef(store, 'currentIndex') // store computed，只读（切股经 selectStockByCode 写 currentStockCode）
+  const currentHolding = toRef(store, 'currentHolding')
+  const notesMap = toRef(store, 'notesMap')
   /** 预计明日涨跌预测值（按 holding.id 记录，保存时以文字形式追加进复盘笔记） */
-  const predictionMap = ref({})
+  const predictionMap = toRef(store, 'predictionMap')
   /** 股票方案值（按 holding.id 记录，保存时以文字形式追加进复盘笔记） */
-  const stockPlanMap = ref({})
+  const stockPlanMap = toRef(store, 'stockPlanMap')
+  /** 每只股票的股池数据缓存，key 为 stockCode（含风险状态 + 策略回显字段） */
+  const stockPoolDataMap = toRef(store, 'stockPoolDataMap')
+  /** 股池数据加载状态（市场状态确认提醒的触发源之一） */
+  const stockPoolLoading = toRef(store, 'stockPoolLoading')
+  const reviewId = toRef(store, 'reviewId')
+  const currentReviewDate = toRef(store, 'currentReviewDate')
+  const canPersonalReview = toRef(store, 'canPersonalReview')
+  const aiReviewResult = toRef(store, 'aiReviewResult')
+  const allDraft = toRef(store, 'allDraft')
+  // 检查项域（handleComplete 完成门禁使用；检查数据本页不加载，仅读取状态）
+  const purchaseCheckLoaded = toRef(store, 'purchaseCheckLoaded')
+  const purchaseCheckReady = toRef(store, 'purchaseCheckReady')
+  const channelHoldingCheckLoaded = toRef(store, 'channelHoldingCheckLoaded')
+  // 事件域（数据由 store 全量预载，此处仅转发当前股视图）
+  const eventsLoading = toRef(store, 'eventsLoading')
+  const currentStockEvents = toRef(store, 'currentStockEvents')
+  const newsLoading = toRef(store, 'newsLoading')
+  const currentStockRecentNews = toRef(store, 'currentStockRecentNews')
 
-  /** 每只股票的股池数据缓存，key 为 stockCode（含风险状态 + 策略表单） */
-  const stockPoolDataMap = ref({})
+  /* ========== 环节2 页本地状态 ========== */
 
-  /** 策略表单加载状态 */
-  const stockPoolLoading = ref(false)
+  const submitting = ref(false)
 
   /** 各折叠卡片展开/收起状态 */
   const sectionCollapseMap = reactive({
@@ -133,38 +141,14 @@ export function usePersonalReview() {
   /** 股票指标组合式函数（DK状态等指标字段，与策略配置解耦） */
   const { form: indicatorForm, fields: indicatorFields, syncFromData: syncIndicatorFromData, getSaveData: getIndicatorSaveData } = useStockIndicator()
 
-  /* ========== 计算属性 ========== */
+  /* ========== 子域 composables ========== */
 
-  /** 从路由获取 reviewId（优先使用 uuid） */
-  const reviewId = computed(() => {
-    const uuid = route.query.uuid
-    if (uuid) return uuid
-    return Number(route.query.id)
-  })
-
-  /** 当前复盘日期（YYYY-MM-DD），用于预填计划弹窗的默认日期 */
-  const currentReviewDate = computed(() => {
-    const reviewTime = review.value?.reviewTime
-    if (!reviewTime) return ''
-    // reviewTime 可能是 ISO 字符串 "2026-07-26T..." 或 "2026-07-26 ..."
-    return String(reviewTime).slice(0, 10)
-  })
-
-  const currentHolding = computed(() => {
-    return holdings.value[currentIndex.value] || null
-  })
-
-  /* ========== 子域 composables（拆分计划步骤 2）========== */
-
-  /** 权威日K行情域（officialQuote / 今日涨跌文案） */
+  /** 权威日K行情域（officialQuote / 今日涨跌文案）——环节2 页专用（个股数据，不跨环节） */
   const { officialQuote, loadOfficialQuote, todayChangeText } = useReviewQuote({ currentReviewDate })
 
-  /** 关联事件 / 近3天公告域 */
-  const {
-    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
-    loadEventsByStock, loadAllEvents,
-    newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
-  } = useReviewEvents({ holdings, currentHolding })
+  /** 事件加载函数（事件数据/缓存由 store 全量预载，此处仅取加载入口供切股联动） */
+  const loadEventsByStock = store.loadEventsByStock
+  const loadRecentNewsByStock = store.loadRecentNewsByStock
 
   /** 上一条复盘记录域 */
   const {
@@ -192,8 +176,15 @@ export function usePersonalReview() {
     syncFromData,
   })
 
-  /** 已提醒过的股票（会话级去重：按「股票代码:触发类型」区分，切回同一股票不重复弹框） */
-  const remindedKeys = new Set()
+  /* ========== 复盘提醒收集器（多类自动提醒合并为一个汇总弹窗）========== */
+  const {
+    pendingReminders, remindersDialogVisible,
+    collectReminder, registerReminderHandler,
+    handleReminderAction, closeRemindersDialog,
+  } = useReviewReminders()
+
+  /** 已提醒过的股票（会话级去重，store 级 Set：环节页来回切换不重置、切回同一股票不重复弹框） */
+  const remindedKeys = store.remindedKeys
 
   /** 接近警戒线容忍度：当前价距警戒价在 3% 以内视为「接近」（尚未跌破） */
   const LOSS_WARNING_TOLERANCE = 0.03
@@ -233,9 +224,6 @@ export function usePersonalReview() {
    * 快照未就绪时极值类跳过（由快照就绪 watch 补判一次），接近警戒线不依赖快照可正常判定
    */
   function checkMultiModeReminder(holding) {
-    // 渠道商确认阶段（step=channel-confirm）用户尚未进入个股复盘，禁止弹提醒；
-    // 退出确认环节时由 exitChannelConfirmMode 主动补触发一次
-    if (channelConfirmMode.value) return
     if (!holding?.stockCode) return
     const code = holding.stockCode
     const pool = stockPoolDataMap.value[code]
@@ -252,11 +240,12 @@ export function usePersonalReview() {
       if (highest == null) return // 快照未就绪/加载失败：跳过，就绪 watch 会补判一次
       if (pnl > 0 && highest > 0 && pnl >= highest) {
         remindedKeys.add(key)
-        ElMessageBox.alert(
-          `「${holding.stockName}（${code}）」盈利创新高：当前盈亏 ${pnl} 元（${ratio}%），最高盈利 ${highest} 元。原警戒线按历史高点计算已过时，建议在「策略配置」中更新警戒线（当前 ${pool.warningLine}%）。`,
-          '盈利创新高提醒',
-          { type: 'warning', confirmButtonText: '知道了' }
-        ).catch(() => {})
+        collectReminder({
+          kind: 'notice',
+          level: 'warning',
+          title: '盈利创新高',
+          message: `「${holding.stockName}（${code}）」盈利创新高：当前盈亏 ${pnl} 元（${ratio}%），最高盈利 ${highest} 元。原警戒线按历史高点计算已过时，建议在「策略配置」中更新警戒线（当前 ${pool.warningLine}%）。`,
+        })
       }
       return
     }
@@ -269,11 +258,12 @@ export function usePersonalReview() {
     if (lowest != null && !remindedKeys.has(lowKey)) {
       if (pnl < 0 && lowest <= 0 && pnl <= lowest) {
         remindedKeys.add(lowKey)
-        ElMessageBox.alert(
-          `「${holding.stockName}（${code}）」亏损创新低：当前盈亏 ${pnl} 元（${ratio}%），历史最大亏损 ${lowest} 元，已达最新低点，请注意风险。`,
-          '亏损创新低提醒',
-          { type: 'error', confirmButtonText: '知道了' }
-        ).catch(() => {})
+        collectReminder({
+          kind: 'notice',
+          level: 'error',
+          title: '亏损创新低',
+          message: `「${holding.stockName}（${code}）」亏损创新低：当前盈亏 ${pnl} 元（${ratio}%），历史最大亏损 ${lowest} 元，已达最新低点，请注意风险。`,
+        })
       }
     }
 
@@ -294,11 +284,12 @@ export function usePersonalReview() {
     // 未破警戒线且距警戒价在容忍度内 → 视为「接近」
     if (warningPrice > 0 && currentPrice >= warningPrice && currentPrice <= warningPrice * (1 + LOSS_WARNING_TOLERANCE)) {
       remindedKeys.add(warnKey)
-      ElMessageBox.alert(
-        `「${holding.stockName}（${code}）」接近警戒线：当前价 ${currentPrice.toFixed(digits)} 元，距警戒价 ${warningPrice.toFixed(digits)} 元仅 ${((currentPrice / warningPrice - 1) * 100).toFixed(2)}% 以内，请注意控制风险。`,
-        '接近警戒线提醒',
-        { type: 'warning', confirmButtonText: '知道了' }
-      ).catch(() => {})
+      collectReminder({
+        kind: 'notice',
+        level: 'warning',
+        title: '接近警戒线',
+        message: `「${holding.stockName}（${code}）」接近警戒线：当前价 ${currentPrice.toFixed(digits)} 元，距警戒价 ${warningPrice.toFixed(digits)} 元仅 ${((currentPrice / warningPrice - 1) * 100).toFixed(2)}% 以内，请注意控制风险。`,
+      })
     }
   }
 
@@ -330,26 +321,17 @@ export function usePersonalReview() {
     }
   )
 
-  /* ========== AI 总览与轮询域（拆分计划步骤 4）========== */
+  /* ========== 市场状态域（AI 推断 → 切股对比收集到汇总弹窗 → 确认保存 + 网格档位状态联动）========== */
+  /* 仅环节2 页挂载：环节1/3/4 页不加载个股数据、无本 watch，市场状态提醒源头不存在 */
   const {
-    aiReviewResult, canPersonalReview, isAiRunning,
-    aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
-    retryAiAnalysis,
-  } = useReviewAi({ review, holdings, reviewId, aiRetryLoading, mergeHoldingsAiFields })
-
-  /* ========== 市场状态域（AI 推断 → 切股对比弹窗 → 确认保存 + 网格档位状态联动）========== */
-  const {
-    marketStatusDialogVisible, marketStatusDialogState, marketStatusTierTip,
-    currentMarketStatus, currentBasisTier, currentAdjustedTier,
-    handleMarketStatusSkip, handleMarketStatusConfirm,
-  } = useMarketStatus({ currentHolding, aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm })
-
-  // 顶栏标题固定为「个人复盘」：股票名/状态/风险/盈亏等信息已由 HoldingInfoPanel
-  // 的吸顶持仓信息条在滚动全程持续展示，顶栏无需再拼超长动态标题
-  layoutStore.setPageTitle('个人复盘')
-
-  // 离开个人复盘页时清空动态标题，回退到路由静态 meta.title，避免影响其他页面
-  onUnmounted(() => { layoutStore.setPageTitle('') })
+    marketStatusTierTip,
+    currentMarketStatus, currentBasisTier, currentAdjustedTier, currentStrategyMode,
+  } = useMarketStatus({
+    currentHolding, aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm,
+    reminders: { pendingReminders, remindersDialogVisible, collectReminder, registerReminderHandler },
+    // store 级去重 Set：环节页来回切换（组件销毁重建）不重置，切回同一股票不重复弹
+    sessionPromptedCodes: store.marketStatusPromptedCodes,
+  })
 
   const currentNote = computed({
     get: () => {
@@ -436,151 +418,85 @@ export function usePersonalReview() {
     return holdings.value.filter(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)
   })
 
-  /** 是否所有持股都已编辑（没有 NULL/未编辑的） */
-  const allDraft = computed(() => {
-    return holdings.value.length > 0 && holdings.value.every(
-      h => h.personalReviewStatus !== null && h.personalReviewStatus !== undefined
-    )
-  })
-
-  /* ========== 检查项域 + 渠道商确认域（拆分计划步骤 4）========== */
-  const {
-    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
-    purchaseCheckLoaded, purchaseCheckReady, purchaseCheckConfirmed,
-    loadWatchlistPurchaseCheck, runWatchlistPurchaseAi,
-    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
-    channelHoldingCheckLoaded,
-    loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
-    startCheckAiTask, resumeCheckPollingIfNeeded, resetCheckState,
-  } = useReviewChecks({ reviewId, canPersonalReview, allDraft })
-
-  const {
-    channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
-    autoRunStarted,
-  } = useReviewChannelConfirm({
-    route, router, canPersonalReview, aiReviewResult,
-    startCheckAiTask, refreshChannelHoldingCheck,
-  })
-
-  /* ========== 向导步骤（路由 step 驱动） ==========
-     状态机：''(个股复盘) | 'channel-confirm'(渠道商确认)
-     由 route.query.step 实时驱动：watch 后地址栏手动改 step 或复制 URL 打开均能落到对应步骤
-     channelConfirmMode 由 useReviewChannelConfirm 单独管理（逻辑复用）
-     注：原 'sector-ma38'（板块38评分）步骤已迁至「投资板块」页，此处按未知 step 处理（置空=个股复盘） */
-  const currentStep = ref('')
-
-  /** 从路由同步当前步骤（仅接受已知 `<step>` 值，其余置空=个股复盘） */
-  function syncStepFromRoute() {
-    const s = String(route.query.step || '')
-    currentStep.value = s === 'channel-confirm' ? s : ''
-  }
-
-  // 核心：监听路由 step 变化，手动改地址栏或复制 URL 打开时实时切换步骤
-  watch(() => route.query.step, syncStepFromRoute, { immediate: true })
-
-  /* 渠道商持仓检查 / 关注股检查轮询 / 渠道商确认前置步骤 + AI 自动启动链
-     已抽离至 personalReview/useReviewChecks.js、useReviewChannelConfirm.js */
+  /* ========== 检查项域：环节导航/检查数据/渠道商确认已上收 reviewFlow store ==========
+     本页仅在 handleComplete 完成门禁时读取检查状态（purchaseCheckReady 等，见 store 转发）；
+     检查数据的加载、AI 运行与轮询由 store 持有（环节3/4 页与父壳消费） */
 
   const progress = computed(() => {
     if (holdings.value.length === 0) return 0
     return Math.round((completedCount.value / holdings.value.length) * 100)
   })
 
-  /* ========== 环节进度条域（4 环节显式导航） ==========
-     将页面渲染由「数据自动驱动」改为「由进度条选中的环节显式驱动」：
-     - realPhase      数据实际所处的最新环节（-1=AI 未完成锁定；0..3 对应 4 环节）
-     - maxReachedPhase 历史到达的最高环节（只增不减，进度条「可回跳上限」）
-     - activePhase    用户当前正在查看的环节（可回跳停留，默认跟随最新环节）
-     - pinned         用户手动停留在较早环节时为 true，暂停自动前进，避免打断回跳查看
-     - setPhase       进度条点击：禁止跳越未达环节，同步路由 step 与 channelConfirmMode */
+  /* ========== 切股（store.currentStockCode 驱动 + URL stock 参数同步） ========== */
 
-  /** 环节2（关注股票检查）人工确认标记：全部个股复盘完成后须用户点击「确认」才放行到环节3（渠道商股票检查）。
-   *  与 useReviewChecks 的数据就绪态 purchaseCheckConfirmed（AI 自动确认）解耦，避免该环节被自动跳过 */
-  const watchlistCheckConfirmed = ref(false)
-
-  /** 环节2「确认」：检查就绪（无候选或 AI 完成）后置标记放行到环节3；未就绪弹提示拦截 */
-  function confirmWatchlistCheckStep() {
-    if (!purchaseCheckReady.value) {
-      ElMessage.warning('请先完成关注股票购入检查（AI 分析）后再确认')
-      return
+  /**
+   * 切换当前股票：写入 store.currentStockCode（currentIndex/currentHolding 派生更新）
+   * 并同步 URL stock 参数（URL 为个股定位的唯一事实源，刷新/分享链接可直达该股）
+   */
+  async function selectStockByCode(code) {
+    if (!code || code === store.currentStockCode) return
+    store.currentStockCode = code
+    if (route.query.stock !== code) {
+      router.replace({ query: { ...route.query, stock: code } })
     }
-    watchlistCheckConfirmed.value = true
   }
 
-  /** 数据实际所处的最新环节（受 channelConfirmMode 驱动，回跳时会回落）
-   * 环节0(渠道商确认)为独立中间环节，不依赖个人复盘 AI 完成，故其判断先于 canPersonalReview 门禁；
-   * 仅环节1(个股复盘)/环节2(关注股)/环节3(渠道商持仓检查)需要等个人复盘 AI 完成后才可达 */
-  const realPhase = computed(() => {
-    if (channelConfirmMode.value) return 0
-    if (!canPersonalReview.value) return -1
-    if (allDraft.value) return watchlistCheckConfirmed.value ? 3 : 2
-    return 1
-  })
+  /** 环节2 页数据准备标记：mount 初始化定位期间挂起 watch(currentIndex)，避免与手动预载重复请求 */
+  let preparingStockData = false
 
   /**
-   * 历史最高到达环节（单调递增，只增不减）：
-   * 回跳早期环节会把 realPhase 拉低，但已完成的后续环节必须保持可达，
-   * 因此以 maxReachedPhase 作为进度条「可回跳上限」与「未达环节」判定基准。
+   * 环节2 页挂载后的个股数据准备（父壳已加载公共数据）：
+   * 1. URL stock 参数优先定位当前股票（缺省时定位第一只「未复盘」，与原 uneditedIdx 逻辑一致）
+   * 2. 同步策略/指标表单 + 手动预载当前股个股数据（快照/权威日K/计划/事件/资讯 + 上一条记录）
+   * 3. autoComplete=1 自动完成链（渠道商持仓检查独立页点「完成个人复盘」跳回时触发完整完成流程）
    */
-  const maxReachedPhase = ref(realPhase.value)
-  watch(realPhase, (p) => {
-    if (p > maxReachedPhase.value) maxReachedPhase.value = p
-  })
-
-  /**
-   * 进度条可点击上限：
-   * - 常规取「历史最高到达环节」与「数据真实环节」的较大值，保证回跳后仍能点回已到达环节；
-   * - 关注股检查已完成（allDraft）但尚未人工确认时，第4环节已具备进入条件，提前放开点击（点击即确认放行）
-   */
-  const maxClickablePhase = computed(() => {
-    if (canPersonalReview.value && allDraft.value && !watchlistCheckConfirmed.value) return 3
-    return Math.max(maxReachedPhase.value, realPhase.value)
-  })
-
-  /** 用户当前正在查看的环节（初始跟随真实环节，回跳后可停留） */
-  const activePhase = ref(-1)
-  /** 用户手动停留在较早环节的标记：为 true 时数据推进不再自动覆盖用户停留位置 */
-  const pinned = ref(false)
-
-  // 跟随数据进展推进环节：AI 解锁/数据前进时自动前进；pinned 时不覆盖、AI 未完成时保持 idle
-  watch(realPhase, (p, old) => {
-    if (activePhase.value < 0) {
-      activePhase.value = p
-      return
+  async function prepareIndividualData() {
+    if (!holdings.value.length) return
+    preparingStockData = true
+    // --- 1. 定位当前股票：URL stock 参数优先，缺省定位首个未复盘 ---
+    const qStock = typeof route.query.stock === 'string' ? route.query.stock : ''
+    let targetCode = qStock
+    if (!targetCode) {
+      const uneditedIdx = holdings.value.findIndex(
+        h => h.personalReviewStatus === null || h.personalReviewStatus === undefined,
+      )
+      targetCode = holdings.value[uneditedIdx > 0 ? uneditedIdx : 0]?.stockCode || ''
     }
-    if (!pinned.value && p > old) activePhase.value = p
-  }, { immediate: true })
-
-  // 真正进入「个股分析」环节（index=1）时，对当前展示的股票补一次多模式提醒：
-  // 仅当由「渠道商股票判断」（环节0 → 环节1，old===0）持续推进而来时触发，符合「用户开始逐股复盘」的时机；
-  // 直接加载个股复盘（页面初始化 old=-1）仍是 init 跳变，保持「页面初始化不弹」。
-  watch(activePhase, (p, old) => {
-    if (p === 1 && old === 0) checkMultiModeReminder(currentHolding.value)
-  })
-
-  /** 切换当前展示环节（进度条点击）：前跳拦截 + 同步路由与确认模式 */
-  function setPhase(index) {
-    // 第4环节（渠道商股票检查）需先完成关注股检查的人工确认：
-    // 点步骤条第4步与点「确认，进入渠道商股票检查」按钮等价（AI 未完成时给出同样提示并停留在原环节）
-    if (index === 3 && !watchlistCheckConfirmed.value) {
-      confirmWatchlistCheckStep()
-      if (!watchlistCheckConfirmed.value) return
+    store.currentStockCode = targetCode
+    if (route.query.stock !== targetCode) {
+      router.replace({ query: { ...route.query, stock: targetCode } })
     }
-    const limit = maxClickablePhase.value
-    if (index < 0 || index > limit) return
-    activePhase.value = index
-    // 停留在较早环节=钉住暂停自动前进；点回最新环节自动解除
-    // （确认动作由 watch(realPhase) 异步补齐 maxReachedPhase，此处用 max() 兜底取到真实最高环节）
-    pinned.value = index < Math.max(maxReachedPhase.value, realPhase.value)
-    // 同步 channelConfirmMode：仅环节 0 进入渠道商确认，其余关闭
-    channelConfirmMode.value = index === 0
-    // 同步路由 step，保持 URL / FloatingToc 感知（环节 1/2/3 均为空 step）
-    const q = { uuid: route.query.uuid }
-    if (index === 0) q.step = 'channel-confirm'
-    router.replace({ query: q })
-    // 进入检查环节时按需加载对应检查数据（幂等）
-    if (index === 2 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
-    if (index === 3 && !channelHoldingCheckLoaded.value) loadChannelHoldingCheck()
+    // 等待被 preparingStockData 挂起的 watch(currentIndex) 回调排空，防止与下方手动预载重复请求
+    await nextTick()
+    const code = currentHolding.value?.stockCode
+    // --- 2. 表单同步：策略表单从股池 map（含渠道商自动填充），指标表单从本次复盘行 ---
+    if (code && stockPoolDataMap.value[code]) {
+      await store.autoFillChannelSource(code)
+      syncFromData(stockPoolDataMap.value[code])
+    } else {
+      resetForm()
+    }
+    syncIndicatorFromData(currentHolding.value)
+    fetchPreviousRecord()
+    // --- 3. 手动预载当前股个股数据（store.currentStockCode 初始化前后 index 不变时 watch 不触发） ---
+    if (code) {
+      holdingStore.fetchSnapshotHistory(code)
+      loadOfficialQuote(code)
+      fetchStockPlans(code)
+      // 关联事件（已全量预载，缓存命中不重复请求）
+      loadEventsByStock(code)
+      // 近3天公告/重要资讯（妙想搜索）
+      loadRecentNewsByStock(code)
+    }
+    preparingStockData = false
+    // --- 4. autoComplete 自动完成链：需等 handleComplete 结束后再清理参数，防止误跳转 ---
+    if (route.query.autoComplete === '1') {
+      handleComplete().finally(() => {
+        if (route.path.startsWith('/reviews/personal')) {
+          router.replace({ query: { ...route.query, autoComplete: undefined } })
+        }
+      })
+    }
   }
 
   /* 风险/价格/成本域（pnlInfo、currentRiskStatus、警戒/撤离价、成本拆解、调整最高盈利）
@@ -599,8 +515,13 @@ export function usePersonalReview() {
 
   /* ========== Watcher ========== */
 
-  /** 切换股票时加载快照历史 + 权威日K + 同步表单数据 + 查询历史复盘记录 + 查询关联计划 */
+  /**
+   * 切换股票时加载快照历史 + 权威日K + 同步表单数据 + 查询历史复盘记录 + 查询关联计划
+   * preparingStockData 期间（页面 mount 初始化定位）挂起，由 prepareIndividualData 手动预载，
+   * 避免 store.currentStockCode 初始化触发 watch 与手动预载重复请求
+   */
   watch(currentIndex, async () => {
+    if (preparingStockData) return
     const code = currentHolding.value?.stockCode
     if (code) {
       holdingStore.fetchSnapshotHistory(code)
@@ -616,7 +537,7 @@ export function usePersonalReview() {
     // 策略表单：仍从股池同步（保持现状）
     if (code && stockPoolDataMap.value[code]) {
       // 股票来源为空时，对比渠道商自动填充（来源 + 调入区间/止损区间/仓位）
-      await autoFillChannelSource(code)
+      await store.autoFillChannelSource(code)
       syncFromData(stockPoolDataMap.value[code])
     } else {
       resetForm()
@@ -662,201 +583,8 @@ export function usePersonalReview() {
 
   /* 上一条复盘记录域（fetchPreviousRecord/handleSwitchPreviousRecord）与
      关联计划域（normalizePlanDate/fetchStockPlans/handleReviewPlan/handleReviewPlanConfirm）
-     已抽离至 personalReview/useReviewPreviousRecord.js、useReviewPlans.js */
-
-  /** 加载所有持股的股池数据（风险状态 + 策略表单） */
-  async function loadStockPoolData() {
-    const codeList = holdings.value.map(h => h.stockCode)
-    if (codeList.length === 0) return
-    stockPoolLoading.value = true
-    const results = await Promise.allSettled(
-      codeList.map(code => getStockPoolByCode(code))
-    )
-    results.forEach(async (result, i) => {
-      if (result.status === 'fulfilled') {
-        const data = result.value.data
-        // 股票不在股池时接口返回 data 为 null，跳过该股（避免读 null.dangerLevel 崩溃并中断整批加载）
-        if (!data) return
-        stockPoolDataMap.value[codeList[i]] = {
-          dangerLevel: data.dangerLevel || '',
-          stockStatus: data.stockStatus || '',
-          // 市场状态（上升/下跌/震荡/超买/超卖）：切股时与 AI 推断对比判断是否变更
-          marketStatus: data.marketStatus || '',
-          tradingStrategy: data.tradingStrategy || '',
-          gridTrading: data.gridTrading || '',
-          gridTier: data.gridTier || '',
-          // 网格交易扩展字段（回显依赖，与 saveCurrentStrategy/getSaveData 口径对齐）
-          gridBasePrice: data.gridBasePrice,
-          gridSellQty: data.gridSellQty,
-          gridBuyQty: data.gridBuyQty,
-          gridFrozenQty: data.gridFrozenQty,
-          gridPriceLowerLimit: data.gridPriceLowerLimit,
-          // 冻结点列表（后端返回 JSON 字符串，syncFromData 内部会 JSON.parse）
-          gridFreezePoints: data.gridFreezePoints || '[]',
-          stockLock: data.stockLock,
-          amountLock: data.amountLock,
-          // 条件交易字段（止盈止损 + 回落卖出/反弹买入 参数，切换股票回填依赖此映射）
-          pullbackSellPeak: data.pullbackSellPeak,
-          pullbackSellCumulative: data.pullbackSellCumulative,
-          bounceBuyLow: data.bounceBuyLow,
-          bounceBuyCumulative: data.bounceBuyCumulative,
-          stockPoolId: data.id,
-          warningLine: data.warningLine,
-          withdrawalLine: data.withdrawalLine,
-          industry: data.industry || '',
-          stockSource: data.stockSource || '',
-          // 渠道商信息（调入区间/止损区间/仓位，K线图头部展示用）
-          channelBuyRange: data.channelBuyRange || '',
-          channelStopLossRange: data.channelStopLossRange || '',
-          channelPosition: data.channelPosition || '',
-          note: data.note || '',
-          remark: data.remark || '',
-          currentDrawdown: data.currentDrawdown,
-          warningPrice: data.warningPrice,
-          withdrawalPrice: data.withdrawalPrice,
-          // DK状态（用户在策略配置中设置，固化到 review_holdings 作为每日历史记录）
-          dkStatus: data.dkStatus || '',
-          // BOLL指标（用户在股票指标中设置，固化到 review_holdings 作为每日历史记录）
-          bollStatus: data.bollStatus || '',
-          // 止盈止损扩展字段（回显依赖，与 syncFromData 口径对齐；基准价已从表单移除）
-          takeProfitPrice: data.takeProfitPrice,
-          isPullbackSell: data.isPullbackSell || '',
-          pullbackSellPercent: data.pullbackSellPercent,
-          stopLossPrice: data.stopLossPrice,
-          orderQuantity: data.orderQuantity,
-          // 是否盈利（后端根据 highestProfit >= profit_buffer_threshold 判定，清零时重置为 false）
-          isProfit: data.isProfit ?? false,
-          // 最高盈利（供套餐变化时前端重算 warningPrice/withdrawalPrice，与后端公式保持一致）
-          highestProfit: data.highestProfit != null ? Number(data.highestProfit) : 0,
-          // 历史最大亏损（最负盈亏，用于亏损模式「创新低」提醒锚点）
-          lowestProfit: data.lowestProfit != null ? Number(data.lowestProfit) : 0,
-        }
-        // 首次加载时同步到当前 strategyForm（股票指标已改为从 review_holdings 同步）
-        if (i === currentIndex.value) {
-          syncFromData(data)
-        }
-      }
-    })
-    stockPoolLoading.value = false
-  }
-
-  /* ========== 渠道商对比自动填充（股票来源为空时） ========== */
-
-  /** 渠道商及其股票缓存（[{ name, source, stocks }]），切换复盘记录时清空 */
-  let channelMatchCache = null
-  /** 已告警过的渠道商名称（防止字典不匹配时反复弹 warning 刷屏） */
-  const warnedChannelNames = new Set()
-
-  /** 一次性拉取全部渠道商及其股票（失败返回空数组，不阻塞复盘流程） */
-  async function loadChannelMatches() {
-    if (channelMatchCache) return channelMatchCache
-    const list = []
-    try {
-      const res = await getChannelList({ page: 1, pageSize: 100 })
-      const channels = res.data?.list || []
-      await Promise.allSettled(channels.map(async (ch) => {
-        try {
-          const sRes = await getChannelStocks(ch.id)
-          const src = normalizeStockSource(ch.name)
-          // 渠道商名称映射到股票来源字典失败时：开发期告警一次，方便排查字典差异
-          // 这类渠道商（自定义名称、字典未注册）后续仍会入库 ch.source，但 isChannelStockSource() 会返回 false，不参与自动回填
-          if (src && src === ch.name && !isChannelStockSource(src) && !warnedChannelNames.has(ch.name)) {
-            warnedChannelNames.add(ch.name)
-            ElMessage.warning(`渠道商「${ch.name}」未在 stock_source 字典中注册，命中的股票将无法自动回填股票来源，请检查字典或渠道商命名是否一致`)
-          }
-          list.push({
-            name: ch.name,
-            // 渠道商名 → 股票来源字典值（北向大师→NORTH_MASTER 等；自定义渠道商无法映射时返回原值，后续过滤）
-            source: src,
-            stocks: sRes.data || [],
-          })
-        } catch { /* 单个渠道商股票拉取失败，跳过该渠道商 */ }
-      }))
-    } catch { /* 渠道商列表拉取失败，跳过自动填充 */ }
-    channelMatchCache = list
-    return list
-  }
-
-  /** 按股票代码在所有渠道商股票中查找匹配项，返回渠道商来源与建议数据；未命中返回 null */
-  async function findChannelMatchByCode(stockCode) {
-    const code = String(stockCode || '').trim()
-    if (!code) return null
-    const channels = await loadChannelMatches()
-    for (const ch of channels) {
-      const stock = ch.stocks.find((s) => String(s.stockCode) === code)
-      if (stock) {
-        return {
-          source: ch.source,
-          channelName: ch.name,
-          channelBuyRange: stock.buyRange || '',
-          channelStopLossRange: stock.stopLossRange || '',
-          channelPosition: stock.position || '',
-        }
-      }
-    }
-    return null
-  }
-
-  /**
-   * 单只股票自动填充：仅当股池记录存在且股票来源为空时，
-   * 对比渠道商命中后填充股票来源 + 渠道商参考数据（调入区间/止损区间/仓位）
-   * 自定义渠道商（无法映射为字典来源）不填充，避免产生非法来源值
-   * @param {string} code 股票代码
-   * @returns {Promise<boolean>} 是否完成填充
-   */
-  async function autoFillChannelSource(code) {
-    if (!code) return false
-    const data = stockPoolDataMap.value[code]
-    if (!data || data.stockSource) return false
-    const match = await findChannelMatchByCode(code)
-    // 命中但来源不是字典内合法渠道商来源 → 记一条轻量日志（前面已在列表加载时 warning 过），不再填充
-    if (!match) return false
-    if (!isChannelStockSource(match.source)) return false
-    data.stockSource = match.source
-    data.channelBuyRange = match.channelBuyRange
-    data.channelStopLossRange = match.channelStopLossRange
-    data.channelPosition = match.channelPosition
-    return true
-  }
-
-  /** 全部持股自动填充（复盘加载完成后调用），完成后同步当前股票表单 */
-  async function autoFillChannelSourcesForAll() {
-    const codes = holdings.value.map((h) => h.stockCode).filter(Boolean)
-    if (!codes.length) return
-    await Promise.allSettled(codes.map((code) => autoFillChannelSource(code)))
-    // 当前股票（无论是否被填充都重新 syncFromData 一次）：
-    //   - 后端 getReviewById 已通过 LEFT JOIN COALESCE 把 review_holdings / stock_pool 的 stockSource 带回 holdings；
-    //   - 这里为了和前端 stockPoolDataMap 合并后的最新值保持一致，无条件同步一次，避免首屏 strategyForm.stockSource 仍空。
-    const code = currentHolding.value?.stockCode
-    if (code && stockPoolDataMap.value[code]) {
-      syncFromData(stockPoolDataMap.value[code])
-    }
-  }
-
-  /* recalcWarningPrices / 调整最高盈利（preview/handle/loadAdjustPreludeConfigs）
-     已抽离至 personalReview/useReviewRisk.js */
-
-  /** 将服务端持股 AI 字段合并到本地列表（保留笔记与排序现场） */
-  function mergeHoldingsAiFields(serverHoldings = []) {
-    const byId = new Map((serverHoldings || []).map((h) => [h.id, h]))
-    // 记录当前展示的股票代码，AI 轮询合并（可能触发重排）后恢复，避免审查中的股票被跳转
-    const prevCode = holdings.value[currentIndex.value]?.stockCode
-    holdings.value = sortReviewHoldingsBySuggestion(
-      holdings.value.map((h) => {
-        const updated = byId.get(h.id)
-        if (!updated) return h
-        return {
-          ...h,
-          aiAnalysis: updated.aiAnalysis,
-          aiSuggestion: updated.aiSuggestion,
-        }
-      })
-    )
-    if (prevCode) {
-      const idx = holdings.value.findIndex((h) => h.stockCode === prevCode)
-      if (idx >= 0) currentIndex.value = idx
-    }
-  }
+     已抽离至 personalReview/useReviewPreviousRecord.js、useReviewPlans.js；
+     股池数据加载（loadStockPoolData）与渠道商对比自动填充已上收 reviewFlow store */
 
   /* ===== 单股 AI 分析结果保存到复盘（统一测评接口 ai-query 只读查询 + save-ai-result 写回） ===== */
 
@@ -888,7 +616,7 @@ export function usePersonalReview() {
         holdings: holdings.value,
         aiReviewResult: res.data.aiReviewResult,
       }
-      mergeHoldingsAiFields(res.data.holdings)
+      store.mergeHoldingsAiFields(res.data.holdings)
       ElMessage.success('该股AI分析已完成')
       return true
     } catch (error) {
@@ -903,128 +631,9 @@ export function usePersonalReview() {
     }
   }
 
-  /* retryAiAnalysis / AI 进度轮询（refreshAiProgress/start/stopAiPolling）
-     已抽离至 personalReview/useReviewAi.js（含 watch 与卸载清理） */
-
-  /** 切换复盘记录时清空页面状态，避免 keep-alive / 同路由换参时展示上一条数据 */
-  function resetReviewState() {
-    currentIndex.value = 0
-    review.value = null
-    holdings.value = []
-    notesMap.value = {}
-    predictionMap.value = {}
-    stockPlanMap.value = {}
-    previousRecord.value = null
-    previousRecordList.value = []
-    currentPreviousIndex.value = 0
-    stockPoolDataMap.value = {}
-    stockPlansMap.value = {}
-    eventsByStockMap.value = {}
-    officialQuote.value = null
-    channelMatchCache = null
-    // 重置两类检查状态与轮询 + 自动链标记：切换复盘记录后允许重新触发
-    resetCheckState()
-    autoRunStarted.value = false
-    // 确认模式按当前路由参数重算：仅新建复盘跳转（step=channel-confirm）时进入确认环节
-    channelConfirmMode.value = route.query.step === 'channel-confirm'
-    // 重置环节进度导航：下一轮 watch 会依据新复盘数据重新初始化
-    activePhase.value = -1
-    maxReachedPhase.value = realPhase.value
-    pinned.value = false
-    // 重置环节4人工确认标记：切换复盘记录后需重新确认
-    watchlistCheckConfirmed.value = false
-    // 重置多模式提醒去重记录：切换复盘记录后允许重新提醒
-    remindedKeys.clear()
-  }
-
-  const loadReview = async () => {
-    try {
-      loading.value = true
-      const res = await getReviewDetail(reviewId.value)
-      if (res.code === 0) {
-        review.value = res.data
-        // 排序：按渠道商分组优先，非渠道商保持原顺序排最前，渠道商组内按 AI 建议优先级（继续持有优先）
-        holdings.value = sortReviewHoldingsBySuggestion(res.data.holdings || [])
-
-        // 刷新页面优先选中未复盘的客户：默认定位到第一只「未复盘」（personalReviewStatus 为空）的股票
-        const uneditedIdx = holdings.value.findIndex(
-          (h) => h.personalReviewStatus === null || h.personalReviewStatus === undefined
-        )
-        // 目标仍为 index0（无未复盘，或首个未复盘即 index0）时 watch(currentIndex) 不会触发，
-        // 后面的手动预载块需负责加载；目标 >0 时交由 watch(currentIndex) 自动预载，避免重复请求
-        const stayAtDefault = uneditedIdx === 0 || uneditedIdx === -1
-        if (uneditedIdx > 0) {
-          currentIndex.value = uneditedIdx
-        }
-
-        // 初始化笔记：已有笔记直接使用，空笔记自动填入格式模板
-        // 同时解析笔记中已保存的【预计明日】【股票方案】，并在 textarea 中移除对应行
-        holdings.value.forEach(h => {
-          if (h.id) {
-            const rawNote = h.personalNote?.trim() || ''
-            predictionMap.value[h.id] = parsePrediction(rawNote)
-            stockPlanMap.value[h.id] = parseStockPlan(rawNote)
-            const contentNote = stripStructuredLines(rawNote)
-            notesMap.value[h.id] = contentNote || REVIEW_NOTE_TEMPLATE
-          }
-        })
-
-        // 加载股池数据（风险状态 + 策略表单）
-        await loadStockPoolData()
-
-        // 股票来源为空时，对比渠道商自动填充（来源 + 调入区间/止损区间/仓位）
-        await autoFillChannelSourcesForAll()
-
-        // 股票指标：打开即清空（不展示历史/股池旧值），本地持股缓存同步置空；
-        // 用户填写并保存后（saveCurrentHoldingReview 更新本地缓存），本次会话内切换股票可回填
-        holdings.value.forEach(h => {
-          h.dkStatus = null
-          h.bollStatus = null
-          h.skdjStatus = null
-          h.macdStatus = null
-        })
-        syncIndicatorFromData(currentHolding.value)
-
-        // ★ 定位到 index0（无未复盘，或首个未复盘即 index0）时 currentIndex 未变化，watch 不会触发，
-        // 需手动加载；目标 >0 时 watch(currentIndex) 已自动预载，此处跳过避免重复请求
-        if (stayAtDefault && currentHolding.value?.stockCode) {
-          const code = currentHolding.value.stockCode
-          holdingStore.fetchSnapshotHistory(code)
-          loadOfficialQuote(code)
-          fetchStockPlans(code)
-          // 近3天公告/重要资讯（妙想搜索）：首次加载同样需要拉取，
-          // 否则第 1 只股票的资讯恒为空，关联事件卡片会被数据驱动逻辑误收起
-          loadRecentNewsByStock(code)
-        }
-        fetchPreviousRecord()
-        // 批量预载全部持股的关联事件（每股卡片 + 总览区共用缓存）
-        loadAllEvents()
-      } else {
-        ElMessage.error(res.message || '加载复盘详情失败')
-      }
-    } catch (error) {
-      console.error('加载复盘详情失败:', error)
-      ElMessage.error('加载复盘详情失败')
-    } finally {
-      loading.value = false
-      if (allDraft.value && canPersonalReview.value) {
-        loadWatchlistPurchaseCheck()
-      }
-      // 预载两类检查候选 + 渠道商 AI 运行中时恢复轮询（刷新页面场景；确认环节也需要候选数据）
-      resumeCheckPollingIfNeeded()
-      // 独立渠道商持仓检查页点击「完成个人复盘」→ 携带 autoComplete=1 跳回个人页触发完成
-      // 注意：需等 handleComplete 结束后再清理参数，否则 completion 期间 purchaseCheckConfirmed 变为
-      // true 时，自动跳转 watch 会因看不到 autoComplete 而误跳转
-      if (route.query.autoComplete === '1') {
-        handleComplete().finally(() => {
-          // 完成成功已跳转详情页；失败/取消则清除参数，避免刷新重复触发完成弹窗
-          if (route.path === '/reviews/personal') {
-            router.replace({ path: route.path, query: { ...route.query, autoComplete: undefined } })
-          }
-        })
-      }
-    }
-  }
+  /* retryAiAnalysis / AI 进度轮询 / 公共数据加载（loadReview 拆分的公共部分）
+     已上收 reviewFlow store（父壳 watch route.query.uuid 触发 initForReview）；
+     本页个股数据准备见上方 prepareIndividualData */
 
   /** 保存当前股票的策略到 stock_pool */
   async function saveCurrentStrategy() {
@@ -1041,8 +650,9 @@ export function usePersonalReview() {
 
   /** 保存当前持股的个人复盘笔记到 review_holdings，标记为 DRAFT
    *  同时固化风控指标（使用档位/警戒价格/撤离价格）到 review_holdings
+   *  @param {{ staged?: boolean }} [options] staged=true 为「暂存」：只落库不标 DRAFT（进度状态保持未复盘）
    */
-  async function saveCurrentHoldingReview() {
+  async function saveCurrentHoldingReview(options = {}) {
     const holding = currentHolding.value
     if (!holding?.id) return
     let note = currentNote.value?.trim() || ''
@@ -1084,7 +694,7 @@ export function usePersonalReview() {
       channelPosition: strategyForm.channelPosition || poolData.channelPosition || undefined,
     }
 
-    await saveHoldingReview(holding.id, { personalNote: note, ...metrics })
+    await saveHoldingReview(holding.id, { personalNote: note, ...metrics, staged: !!options.staged })
 
     // 同步更新本地持股的指标值，切换股票回填时以本次保存为准（表单数据源为 review_holdings）
     Object.assign(holding, {
@@ -1104,6 +714,48 @@ export function usePersonalReview() {
   async function saveCurrentAssessment() {
     if (assessmentRef.value?.saveAssessment) {
       await assessmentRef.value.saveAssessment()
+    }
+  }
+
+  /** 暂存按钮 loading（防重复提交） */
+  const staging = ref(false)
+
+  /**
+   * 暂存当前股票：跳过「下一只」全部门禁校验与确认弹窗，直接落库当前输入
+   * （评估条件 + 策略/指标/网格到 stock_pool + 笔记/风控固化到 review_holdings），
+   * 不切换股票、不改变复盘进度状态（staged=true 时后端不标 DRAFT），下次打开自动回显
+   */
+  async function handleStage() {
+    const holding = currentHolding.value
+    if (!holding?.id || staging.value) return
+    staging.value = true
+    try {
+      // 评估条件单独处理，确保错误不被静默吞掉（与「下一只」保存链路口径一致）
+      let assessmentSaved = false
+      try {
+        await saveCurrentAssessment()
+        assessmentSaved = true
+      } catch (e) {
+        console.error('暂存评估条件失败:', e)
+      }
+
+      const saveResults = await Promise.allSettled([
+        saveCurrentStrategy(),
+        saveCurrentHoldingReview({ staged: true }),
+      ])
+      const failedSaves = saveResults.filter((r) => r.status === 'rejected')
+      if (failedSaves.length > 0) {
+        console.error('暂存笔记/策略失败:', failedSaves.map((r) => r.reason))
+        ElMessage.error(`暂存失败（${failedSaves.length} 项），请重试`)
+        return
+      }
+      if (!assessmentSaved) {
+        ElMessage.warning('部分数据暂存失败，请检查评估条件')
+        return
+      }
+      ElMessage.success('已暂存，下次打开自动回显')
+    } finally {
+      staging.value = false
     }
   }
 
@@ -1152,18 +804,22 @@ export function usePersonalReview() {
     return true
   }
 
+  /** 上一只：切股经 store.currentStockCode（URL stock 参数同步） */
   const handlePrev = () => {
-    if (currentIndex.value > 0) {
-      currentIndex.value--
+    const prev = holdings.value[currentIndex.value - 1]
+    if (prev?.stockCode) {
+      selectStockByCode(prev.stockCode)
+      nextTick(() => {
+        document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
+      })
     }
   }
 
-  /** 跳回环节3并定位到当前股票的复盘笔记：切环节 → 展开笔记折叠卡 → 滚动到锚点 */
+  /** 定位到当前股票的复盘笔记：展开笔记折叠卡 → 滚动到锚点（笔记卡片在本环节页内） */
   async function jumpToCurrentStockNote() {
-    if (activePhase.value !== 2) setPhase(2)
     sectionCollapseMap.reviewNotes = true
     await nextTick()
-    // 与 FloatingToc scrollDelay=300 一致，等待环节3 DOM（v-if 重建）渲染完成后再滚动
+    // 与 FloatingToc scrollDelay=300 一致，等待折叠卡展开动画完成后再滚动
     setTimeout(() => {
       document.querySelector('[data-toc-key="reviewNotes"]')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -1368,28 +1024,29 @@ export function usePersonalReview() {
     ).then(() => {}).catch(() => {})
   }
 
-  // 已提示过「冻结上涨需更新基准价」的股票代码集合（切换后再回来不重复弹窗）
-  const frozenRisenPromptedCodes = new Set()
+  // 已提示过「冻结上涨需更新基准价」的股票代码集合（store 级 Set，环节页切换不重置）
+  const frozenRisenPromptedCodes = store.frozenRisenPromptedCodes
 
-  // 切换股票时发现「冻结上涨」，弹出确认框引导更新网格基准价：
+  // 切换股票时发现「冻结上涨」，收集到汇总弹窗引导更新网格基准价：
   // 确认 → 基准价更新为现价，并清空旧冻结点（旧冻结点基于旧基准价，价格上移后失效）
   const promptUpdateGridFrozenBase = () => {
     const holding = currentHolding.value
     const close = Number(officialQuote.value?.close)
     const base = Number(strategyForm.gridBasePrice) || 0
-    return ElMessageBox.confirm(
-      `股票「${holding?.stockName}（${holding?.stockCode}）」已全部冻结，且价格已上涨至 ${close}（基准价 ${base}），建议更新网格基准价以跟进获利。\n是否将基准价更新为现价 ${close}，并清除旧冻结点？`,
-      '冻结股票已上涨',
-      {
-        confirmButtonText: '更新基准价',
-        cancelButtonText: '暂不调整',
-        type: 'warning',
-        distinguishCancelAndClose: true,
-      }
-    ).then(() => {
-      strategyForm.gridBasePrice = Number(close.toFixed(3))
+    // 注册动作处理器：确认时更新基准价并清空旧冻结点；跳过不动
+    registerReminderHandler('frozenRisen', async (reminder, action) => {
+      if (action !== 'confirm') return
+      const price = Number(reminder.payload?.close)
+      strategyForm.gridBasePrice = Number(price.toFixed(3))
       strategyForm.gridFreezePoints = []
-    }).catch(() => {})
+    })
+    collectReminder({
+      kind: 'frozenRisen',
+      level: 'warning',
+      title: '冻结股票已上涨',
+      message: `股票「${holding?.stockName}（${holding?.stockCode}）」已全部冻结，且价格已上涨至 ${close}（基准价 ${base}），建议更新网格基准价以跟进获利。\n是否将基准价更新为现价 ${close}，并清除旧冻结点？`,
+      payload: { close, base },
+    })
   }
 
   /* ===== 股价跌破价格线置空规则 ===== */
@@ -1409,16 +1066,16 @@ export function usePersonalReview() {
     return { belowLimit, belowStop, limit, stop, close }
   })
 
-  // 已提示过「股价跌破需置空」的股票代码集合（切换后再回来不重复弹窗）
-  const priceBrokenPromptedCodes = new Set()
+  // 已提示过「股价跌破需置空」的股票代码集合（store 级 Set，环节页切换不重置）
+  const priceBrokenPromptedCodes = store.priceBrokenPromptedCodes
 
-  // 切换股票时发现现价已跌破网格价格下限/止损价，弹出确认框：
+  // 切换股票时发现现价已跌破网格价格下限/止损价，收集到汇总弹窗：
   // 确认 → 置空失效的「网格基准价」/「止损价」（旧价格线已被跌破，继续沿用无意义）；
   // 置空后由「止损价必填」「网格基准价必填」提交门禁强制重新设定新价格，形成闭环
   const promptResetBrokenPrices = () => {
     const holding = currentHolding.value
     const info = gridPriceBrokenInfo.value
-    if (!holding || !info) return Promise.resolve()
+    if (!holding || !info) return
     const code = holding.stockCode
     const brokenText = [
       info.belowLimit ? `网格价格下限 ${formatPrice(info.limit, code)}` : null,
@@ -1428,21 +1085,21 @@ export function usePersonalReview() {
       info.belowLimit ? '「网格基准价」' : null,
       info.belowStop ? '「止损价」' : null,
     ].filter(Boolean).join('与')
-    return ElMessageBox.confirm(
-      `股票「${holding.stockName}（${code}）」现价 ${formatPrice(info.close, code)} 已跌破${brokenText}，旧价格线已失效。\n是否置空${clearText}？置空后请在「条件交易」中重新设定。`,
-      '股价已跌破价格线',
-      {
-        confirmButtonText: '置空并重设',
-        cancelButtonText: '暂不处理',
-        type: 'warning',
-        distinguishCancelAndClose: true,
-      }
-    ).then(() => {
-      // 仅置空被跌破侧对应的字段：跌破下限清基准价、跌破止损清止损价
-      if (info.belowLimit) strategyForm.gridBasePrice = undefined
-      if (info.belowStop) strategyForm.stopLossPrice = undefined
+    // 注册动作处理器：确认时仅置空被跌破侧对应的字段（跌破下限清基准价、跌破止损清止损价）
+    registerReminderHandler('priceBroken', async (reminder, action) => {
+      if (action !== 'confirm') return
+      const detail = reminder.payload
+      if (detail.belowLimit) strategyForm.gridBasePrice = undefined
+      if (detail.belowStop) strategyForm.stopLossPrice = undefined
       ElMessage.success('已置空失效价格，请在「条件交易」中重新设定')
-    }).catch(() => {})
+    })
+    collectReminder({
+      kind: 'priceBroken',
+      level: 'warning',
+      title: '股价已跌破价格线',
+      message: `股票「${holding.stockName}（${code}）」现价 ${formatPrice(info.close, code)} 已跌破${brokenText}，旧价格线已失效。\n是否置空${clearText}？置空后请在「条件交易」中重新设定。`,
+      payload: { ...info },
+    })
   }
 
   // 跌破检测触发：切股时行情（officialQuote）与表单回填（syncFromData）是两条异步链、先后不定，
@@ -1650,11 +1307,11 @@ export function usePersonalReview() {
           ? `当前处于「欠缺」状态（${nextPoolData.remark || '持仓/市值低于锁定值'}）`
           : `配置了${Number(nextPoolData.stockLock) > 0 ? `股票锁定 ${nextPoolData.stockLock} 股` : `金额锁定 ${nextPoolData.amountLock} 元`}`
 
-        // 记录原索引，用户取消时回退到原股票
-        const originalIndex = currentIndex.value
+        // 记录原股票代码，用户取消时回退到原股票
+        const originalCode = currentHolding.value?.stockCode
 
         // 先切换到下一只股票，让用户看到页面
-        currentIndex.value = nextIndex
+        await selectStockByCode(nextCode)
 
         // 等待 DOM 更新完成，再滚动到顶部
         await nextTick()
@@ -1681,15 +1338,15 @@ export function usePersonalReview() {
           return
         } catch {
           // 用户取消/关闭 → 关闭确认框，切换回原来的股票
-          currentIndex.value = originalIndex
+          await selectStockByCode(originalCode)
           await nextTick()
           document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
           return
         }
       }
 
-      // 无锁定配置 → 正常切换
-      currentIndex.value = nextIndex
+      // 无锁定配置 → 正常切换（store.currentStockCode 驱动，URL stock 参数同步）
+      await selectStockByCode(nextCode)
       // 切换后自动滚动到 main 顶部
       nextTick(() => {
         document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
@@ -1699,43 +1356,8 @@ export function usePersonalReview() {
 
   /* 添加计划弹窗（handleAddPlan/handlePlanConfirm）已抽离至 personalReview/useReviewPlans.js */
 
-  /**
-   * 兜底保存「已填写但尚未落库」的持股笔记（个人复盘完成前的最后防线）：
-   * 覆盖用户通过页签切换逐股填写、未逐只点「下一只」导致的漏存；
-   * 仅保存 notesMap 中笔记非空且非模板骨架（仅标题+今日涨跌+结构化行，由 isTemplateOnlyNote 判定）的股票，
-   * 避免把纯模板误存为 DRAFT。保存成功同步本地状态为 DRAFT，使后续 unedited 检查只拦截真正未写的股票；
-   * 失败不阻塞完成流程（静默记日志），逐只处理时仍会走完整保存。
-   * @returns {Promise<string[]>} 本次兜底保存的「股票名(代码)」列表
-   */
-  async function persistPendingNotes() {
-    const savedNames = []
-    const pending = holdings.value.filter((h) => {
-      if (h.personalReviewStatus === 'DRAFT' || h.personalReviewStatus === 'COMPLETED') return false
-      const note = (notesMap.value[h.id] || '').trim()
-      if (!note) return false
-      // 仅有模板骨架（标题 + 今日涨跌 + 结构化行）不算已填写内容，避免把「模板+今日涨跌」误保存为 DRAFT
-      if (isTemplateOnlyNote(note)) return false
-      return true
-    })
-    if (pending.length === 0) return savedNames
-    const results = await Promise.allSettled(
-      pending.map((h) => saveHoldingReview(h.id, { personalNote: (notesMap.value[h.id] || '').trim() }))
-    )
-    results.forEach((r, i) => {
-      const h = pending[i]
-      if (r.status === 'fulfilled') {
-        // 同步本地状态为 DRAFT，避免 unedited 检查再次拦截这只已保存笔记的股票
-        h.personalReviewStatus = 'DRAFT'
-        savedNames.push(`${h.stockName}(${h.stockCode})`)
-      } else {
-        console.error('兜底保存未复盘笔记失败:', h?.stockCode, r.reason)
-      }
-    })
-    if (savedNames.length > 0) {
-      ElMessage.success(`已自动保存未提交的复盘笔记：${savedNames.join('、')}`)
-    }
-    return savedNames
-  }
+  /* 兜底保存「已填写但尚未落库」的持股笔记（persistPendingNotes）
+     已上收 reviewFlow store（环节2 的 handleComplete 与 autoComplete 链共用） */
 
   const handleComplete = async () => {
     if (holdings.value.length === 0) {
@@ -1744,7 +1366,7 @@ export function usePersonalReview() {
     }
 
     // 兜底保存已填写但未落库的持股笔记（页签切换漏存场景），保存后 unedited 检查只拦截真正未写的股票
-    await persistPendingNotes()
+    await store.persistPendingNotes()
 
     // 检查是否有仍未编辑的持股（personalReviewStatus 为 NULL）
     const unedited = holdings.value.filter(h => h.personalReviewStatus === null || h.personalReviewStatus === undefined)
@@ -1876,17 +1498,18 @@ export function usePersonalReview() {
     }
 
     // 关注股购入检查：仅确保候选已加载且已确认（AI 自动确认 / 无候选），未确认时拦截
+    // （检查数据由 store 持有，环节3/4 页与自动链共用同一份）
     if (!purchaseCheckLoaded.value) {
-      await loadWatchlistPurchaseCheck()
+      await store.loadWatchlistPurchaseCheck()
     }
     if (!purchaseCheckReady.value) {
-      ElMessage.warning('当前股票复盘内容已自动保存。请先在环节4完成关注股票购入检查（AI 分析）后再提交')
+      ElMessage.warning('当前股票复盘内容已自动保存。请先在环节3完成关注股票购入检查（AI 分析）后再提交')
       return
     }
 
     // 渠道商持仓检查：仅确保候选已加载（仅展示 AI 分析，不再作为完成复盘的门禁）
     if (!channelHoldingCheckLoaded.value) {
-      await loadChannelHoldingCheck()
+      await store.loadChannelHoldingCheck()
     }
 
     // 弹窗确认是否完成所有复盘
@@ -1920,6 +1543,8 @@ export function usePersonalReview() {
             stockStatus: data.stockStatus || undefined,
             // 市场状态（上升/下跌/震荡/超买/超卖）：不在条件交易组内，applyConditionTypeClearing 不会误清
             marketStatus: data.marketStatus || undefined,
+            // 已处理的 AI 市场状态建议（确认/跳过均记录）：即时保存失败时随完成复盘兜底重试
+            marketStatusAck: data.marketStatusAck || undefined,
             industry: data.industry || undefined,
             stockSource: data.stockSource || undefined,
             // 渠道商信息（调入区间/止损区间/仓位）
@@ -1987,10 +1612,12 @@ export function usePersonalReview() {
     router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
   }
 
-  /** 点击卡片栏切换股票 */
+  /** 点击卡片栏切换股票（store.currentStockCode 驱动，URL stock 参数同步） */
   function handleTabClick(index) {
     if (index === currentIndex.value) return
-    currentIndex.value = index
+    const target = holdings.value[index]
+    if (!target?.stockCode) return
+    selectStockByCode(target.stockCode)
     // 切换后自动滚动到 main 顶部
     nextTick(() => {
       document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
@@ -2000,12 +1627,12 @@ export function usePersonalReview() {
   /**
    * 跳转到指定股票的条件交易（「需更新止损价」推荐卡片/提交门禁「去上调」用）：
    * 切换股票 + 展开条件交易卡片 + 滚动到条件交易锚点
+   * （调用方均在环节2 页内，无需跨环节跳转）
    */
   function focusConditionTradingByCode(stockCode) {
-    const idx = holdings.value.findIndex(h => h.stockCode === stockCode)
-    if (idx < 0) return
-    if (activePhase.value !== 1) setPhase(1)
-    currentIndex.value = idx
+    const target = holdings.value.find(h => h.stockCode === stockCode)
+    if (!target) return
+    selectStockByCode(target.stockCode)
     sectionCollapseMap.conditionTrading = true  // 展开条件交易卡片
     scrollToConditionTrading()
   }
@@ -2044,18 +1671,28 @@ export function usePersonalReview() {
     } catch { /* 候选加载失败不阻塞：allow-create 仍可自由输入 */ }
   }
 
-  // 路由 uuid/id 变化时重新加载（列表点「继续个人复盘」等同路由换参场景）
+  // 公共数据就绪后执行个股数据准备（公共数据由父壳经 store.initForReview 加载；
+  // 环节2 页每次挂载（首次进入/切环节回来/刷新）都会重新定位并预载当前股）
   watch(
-    reviewId,
-    (id, prevId) => {
-      if (!id) return
-      if (prevId !== undefined && id !== prevId) {
-        resetReviewState()
-      }
-      loadReview()
+    () => store.loading,
+    (isLoading) => {
+      if (isLoading) return
+      prepareIndividualData()
     },
     { immediate: true },
   )
+
+  // 全部个股复盘完成（最后一个未复盘股票经「下一只」保存并标记完成）：
+  // 自动进入环节3（关注股票检查）——恢复拆分多路由前 watch(realPhase) 数据驱动的自动推进行为；
+  // 同时避免停留在环节2 时「下一只」按钮原位切换为「完成个人复盘」造成误点直接完成整个复盘。
+  // !store.loading 护栏：公共数据加载中 holdings 由空→满会让 allDraft 发生一次「空翻转」
+  // （直接打开全已复盘复盘的环节2 URL 场景），此时不跳转、尊重 URL 定位（初始化不抢占用户选择）
+  watch(allDraft, (ready, prev) => {
+    if (ready && prev === false && !store.loading) {
+      store.setPhase(2)
+      ElMessage.success('个股复盘全部完成，已进入「关注股票检查」')
+    }
+  })
 
   /** 图表显示天数（从常用配置加载，默认 30） */
   const chartDisplayDays = ref(30)
@@ -2070,8 +1707,8 @@ export function usePersonalReview() {
   }
 
   return {
-    // 状态
-    loading, submitting, aiRetryLoading, review, holdings, currentIndex, notesMap, predictionMap, stockPlanMap,
+    // 状态（公共数据由 reviewFlow store 提供，此处 toRef 双向绑定转发）
+    submitting, review, holdings, currentIndex, notesMap, predictionMap, stockPlanMap,
     previousRecord, previousRecordLoading, previousRecordList, currentPreviousIndex,
     stockPoolDataMap, stockPoolLoading,
     sectionCollapseMap, strategyFormRef,
@@ -2079,11 +1716,10 @@ export function usePersonalReview() {
     // 关联计划相关状态
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
-    // 关联事件（每股卡片 + 总览区）
-    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
-    loadEventsByStock, loadAllEvents,
+    // 关联事件（每股卡片视图；全量数据由 store 预载）
+    eventsLoading, currentStockEvents,
     // 近3天公告/重要资讯（每股卡片展示，妙想搜索）
-    newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
+    newsLoading, currentStockRecentNews,
     // 策略配置
     strategyForm, strategyFields, strategyRules,
     // 条件交易（多选栏 + 页签展示：启动类型状态 / 类型分组）
@@ -2094,13 +1730,11 @@ export function usePersonalReview() {
     holdingStore,
     // 计算属性
     reviewId, currentReviewDate, currentHolding, aiReviewResult,
-    canPersonalReview, aiProgressText, aiFullyDone, needAiRetry, isAiRunning, aiProgressPercent,
+    canPersonalReview,
     currentNote, isLast,
     currentPrediction, todayChangeText, officialQuote, EXPECT_OPTIONS,
     currentStockPlan, stockPlanDictKey,
     completedCount, uneditedHoldings, allDraft, progress,
-    watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,
-    channelHoldingCheck, channelHoldingCheckLoading, channelHoldingCheckAiLoading,
     currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
     pnlInfo, currentRiskStatus, currentDrawdownFormatted, dangerReasonText, matchedTrendRule,
     currentWarningPrice, currentWithdrawalPrice,
@@ -2118,21 +1752,22 @@ export function usePersonalReview() {
     costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
     // 图表配置
     chartDisplayDays,
-    // 市场状态域（AI 推断 → 切股对比弹窗 → 确认保存 + 网格档位状态联动）
-    marketStatusDialogVisible, marketStatusDialogState, marketStatusTierTip,
-    currentMarketStatus, currentBasisTier, currentAdjustedTier,
-    handleMarketStatusSkip, handleMarketStatusConfirm,
+    // 市场状态域（AI 推断 → 切股对比收集到汇总弹窗 → 确认保存 + 网格档位状态联动）
+    marketStatusTierTip,
+    currentMarketStatus, currentBasisTier, currentAdjustedTier, currentStrategyMode,
+    // 复盘提醒汇总弹窗（多类自动提醒合并展示 + 各区块动作处理）——仅环节2 页挂载
+    pendingReminders, remindersDialogVisible, handleReminderAction, closeRemindersDialog,
     // 方法
-    loadReview, retryAiAnalysis, loadStockPoolData, fetchPreviousRecord,
+    fetchPreviousRecord,
     handleSwitchPreviousRecord,
     saveCurrentStrategy, saveCurrentHoldingReview, saveCurrentAssessment,
+    // 暂存（跳过门禁直接落库、不切股、不改进度状态，下次打开回显）
+    staging, handleStage,
     validateBeforeSave,
     savingHoldingAiRef, saveHoldingAiResult,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
-    runWatchlistPurchaseAi,
-    runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
-    // 渠道商确认前置步骤 + 检查项 AI 自动启动链
-    channelConfirmMode, exitChannelConfirmMode, removeChannelStock,
+    // 切股（store.currentStockCode 驱动 + URL stock 参数同步）
+    selectStockByCode,
     handlePrev, handleNext, handleAddPlan, handlePlanConfirm, handleMemoConfirm,
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
     handleComplete, handleBack, handleViewHistory, handleTabClick,
@@ -2144,10 +1779,6 @@ export function usePersonalReview() {
     scrollToConditionTrading,
     // 需更新止损价推荐卡片：跳转到指定股票的条件交易（切换 + 展开 + 滚动）
     focusConditionTradingByCode,
-    // 环节进度条（4 环节导航）：常量/当前环节/实际可达环节/历史最高环节/可点击上限/切换方法
-    REVIEW_PHASES, realPhase, activePhase, maxReachedPhase, maxClickablePhase, setPhase,
-    // 环节2（关注股票检查）人工确认：标记 + 确认放行方法
-    watchlistCheckConfirmed, confirmWatchlistCheckStep,
     previewAdjustHighestProfit, handleAdjustHighestProfit, loadAdjustPreludeConfigs,
   }
 }

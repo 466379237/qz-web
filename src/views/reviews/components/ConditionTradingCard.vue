@@ -132,7 +132,7 @@
               label-width="100px"
               size="small"
             />
-            <!-- 网格交易-下次买入价提示条：基准价跌网格档位(%)后买入，与「止损价再高一个涨档」的安全线比对（买入价低于安全线才提示贴近） -->
+            <!-- 网格交易-下次买入价提示条：买入价在止损价上方但低于「止损价再高一个涨档」的安全线才提示贴近；买入价低于止损价时按同一涨档阈值判定是否过近（刚卖就买风险），间距足够则中性展示 -->
             <div
               v-if="group.key === 'gridTrading' && gridNextBuyInfo"
               class="condition-trading__next-buy"
@@ -151,14 +151,10 @@
                 :closable="false"
                 show-icon
                 class="condition-trading__next-buy-compare"
-                :title="gridNextBuyInfo.belowStop
-                  ? '买入价已不高于止损价！'
-                  : gridNextBuyInfo.near
-                    ? '买入档贴近止损价！'
-                    : '买入档与止损价间距充足'"
+                :title="nextBuyAlertTitle"
                 :description="nextBuyCompareDesc"
               />
-              <!-- 贴近止损时提供「规避」快捷操作：冻结持仓数量 + 跌档调小到满足安全线的最大安全整数档（置于 alert 外，避免 default 插槽覆盖 description） -->
+              <!-- 贴近/低于止损价且过近时提供「规避」快捷操作：冻结持仓数量 + 跌档调小到满足安全线的最大安全整数档（间距足够的低于止损价不显示；置于 alert 外，避免 default 插槽覆盖 description） -->
               <el-button
                 v-if="gridNextBuyInfo.near"
                 type="warning"
@@ -320,15 +316,16 @@ const gridLowerLimitWarning = computed(() => {
  * 买入价/间距公式统一走 calcGridNextBuyGap 共享纯函数（与提交硬门禁同口径，避免两处漂移）。
  * 安全线 = 止损价 × (1 + 涨(%)/100)：买入价至少高于止损价一个涨档（一个反弹卖出档），
  * 买入后才有「涨一个涨档卖出盈利」对「跌至止损价退出」的对称空间（未设置涨档时退化为最小间距 1%，与硬门禁同口径）；
- * 买入价低于安全线判定「贴近」——买入后不足一个涨档就会触及止损（warning 软提示，与 1% 硬门禁并存）；
- * 买入价不高于止损价属危险配置（买入即处于止损区），单独分支提示（硬门禁按 |间距|≥1% 判定，拦不住深跌破）。
+ * 买入价在止损价上方但低于安全线判定「贴近」——买入后不足一个涨档就会触及止损（warning 软提示，与 1% 硬门禁并存）；
+ * 买入价不高于止损价：间距不足一个涨档（未设涨档按 1%）判「刚卖就买」风险（止损卖出后很快再次买入）→ warning +「规避」；
+ * 间距足够视为「止损后低位接回」的正常配置 → info 中性展示（不显示「规避」、不影响提交）。
  * 满足安全线允许的最大整数跌档 maxSafeDown = floor((1 - 安全线/基准价)×100)：
  * 跌档越大买入价越低、越贴近止损，故建议方向为「跌档 ≤ maxSafeDown」；
  * 基准价本身距止损不足一个涨档时 maxSafeDown ≤ 0，只能上调基准价或下调止损价。
  * 判定一律用未舍入值，避免价格按精度取整后边界翻转。
  * 价格按证券类型取小数位（股票 2 位 / ETF·转债 3 位）
  */
-// 涨档未设置时安全线比对退化的最小间距（%），与提交硬门禁（usePersonalReview GRID_NEXT_BUY_STOP_MIN_GAP_PCT）同口径
+// 涨档未设置时安全线比对/低于止损间距判定退化的最小间距（%），与提交硬门禁（usePersonalReview GRID_NEXT_BUY_STOP_MIN_GAP_PCT）同口径
 const NEXT_BUY_STOP_MIN_GAP_PCT = 1
 const gridNextBuyInfo = computed(() => {
   const base = Number(strategyForm.gridBasePrice)
@@ -344,16 +341,18 @@ const gridNextBuyInfo = computed(() => {
   const nextBuy = Number(nextBuyRaw.toFixed(digits)) // 展示值，与价格 precision 对齐
   // 无止损价：仅展示买入价，不做比对（模板以 near === null 隐藏 alert）
   if (!(stop > 0)) {
-    return { nextBuy, stop: 0, up: upValid ? up : null, down, safeLine: null, gapPct: null, maxSafeDown: null, near: null, belowStop: false }
+    return { nextBuy, stop: 0, up: upValid ? up : null, down, safeLine: null, gapPct: null, maxSafeDown: null, near: null, belowStop: false, belowStopClose: false }
   }
   // 安全线用未舍入值参与判定，展示值按价格精度舍入
   const thresholdPct = upValid ? up : NEXT_BUY_STOP_MIN_GAP_PCT
   const safeLineRaw = stop * (1 + thresholdPct / 100)
   const safeLine = Number(safeLineRaw.toFixed(digits))
-  // 买入价不高于止损价：买入即处于止损区（硬门禁按 |间距|≥1% 判定，拦不住深跌破，此处软提示兜底）
+  // 买入价不高于止损价：间距不足一个涨档（未设涨档按 1%）才算「刚卖就买」风险——
+  // 止损卖出后很快会再次触发网格买入；间距足够视为「止损后低位接回」的正常配置（info 中性展示）
   const belowStop = nextBuyRaw <= stop
-  // 买入价低于安全线判定「贴近」——买入后不足一个涨档就会触及止损
-  const near = belowStop || nextBuyRaw < safeLineRaw
+  const belowStopClose = belowStop && gap.gapPct < thresholdPct
+  // 买入价在止损价上方但低于安全线判定「贴近」——买入后不足一个涨档就会触及止损
+  const near = belowStopClose || (!belowStop && nextBuyRaw < safeLineRaw)
   // 买入价距止损价的整数百分比（相对止损价），文案直观展示间距
   const gapPct = Math.round(gap.gapPct)
   // 满足安全线允许的最大整数跌档：跌档 ≤ maxSafeDown 时买入价 ≥ 安全线（向下取整后复验，防舍入边界翻转）
@@ -361,7 +360,7 @@ const gridNextBuyInfo = computed(() => {
   while (maxSafeDown >= 1 && base * (1 - maxSafeDown / 100) < safeLineRaw) {
     maxSafeDown -= 1
   }
-  return { nextBuy, stop, up: upValid ? up : null, down, safeLine, gapPct, maxSafeDown, near, belowStop }
+  return { nextBuy, stop, up: upValid ? up : null, down, safeLine, gapPct, maxSafeDown, near, belowStop, belowStopClose }
 })
 
 /** 比对提示描述文案：间距用整数百分比，安全线/买入价按证券类型精度展示；涨档未设置时按最小间距 1% 口径 */
@@ -369,12 +368,20 @@ const nextBuyCompareDesc = computed(() => {
   const info = gridNextBuyInfo.value
   if (!info || info.near === null) return ''
   const head = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，距止损价 ${info.stop}`
-  // 买入价不高于止损价：买入即处于止损区（危险配置，单独提示）
-  if (info.belowStop) {
-    return `${head} ${info.gapPct}%，买入价已不高于止损价（买入即处于止损区），请调小「跌(%)」或上调「基准价」。`
+  // 低于止损价场景文案带方向（低于），避免「距止损价 X%」绝对距离的方向歧义
+  const belowHead = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，低于止损价 ${info.stop}`
+  // 1) 买入价低于止损价且间距不足一个涨档：止损卖出后很快会再次买入（刚卖就买）风险，请拉开间距
+  if (info.belowStopClose) {
+    return info.up !== null
+      ? `${belowHead} 仅 ${info.gapPct}%，不足一个涨档（${info.up}%）；止损卖出后很快会再次买入，请调整「跌(%)」或「基准价」拉开间距。`
+      : `${belowHead} 仅 ${info.gapPct}%，不足最小间距 1%（未设置涨(%)）；止损卖出后很快会再次买入，请调整「跌(%)」或「基准价」拉开间距。`
   }
+  // 2) 买入价低于止损价但间距足够：止损后低位接回的正常配置，中性展示
+  if (info.belowStop) {
+    return `${belowHead} 约 ${info.gapPct}%，间距充足。`
+  }
+  // 3) 买入价在止损价上方但低于安全线：留给反弹的空间不足一个涨档
   if (info.near) {
-    // 买入价低于安全线：留给反弹的空间不足一个涨档
     const advice = info.maxSafeDown >= 1
       ? `建议跌档 ≤ ${info.maxSafeDown}%。`
       : `基准价距止损价不足一个涨档，请上调「基准价」或下调「止损价」。`
@@ -382,10 +389,20 @@ const nextBuyCompareDesc = computed(() => {
       ? `${head} 仅 ${info.gapPct}%，小于一个涨档（${info.up}%）；安全线为 ${info.safeLine}（止损价再高 ${info.up}%），${advice}`
       : `${head} 仅 ${info.gapPct}%，不足最小间距 1%（未设置涨(%)），${advice}`
   }
-  // 买入价不低于安全线：间距充足
+  // 4) 买入价不低于安全线：间距充足
   return info.up !== null
     ? `${head} 约 ${info.gapPct}%，已留出至少一个涨档（${info.up}%）空间（安全线 ${info.safeLine}），间距充足。`
     : `${head} 约 ${info.gapPct}%（未设置涨(%)，按最小间距 1% 判断），间距充足。`
+})
+
+/** 提示条标题：低于止损（过近/间距充足）、上方贴近、上方间距充足 */
+const nextBuyAlertTitle = computed(() => {
+  const info = gridNextBuyInfo.value
+  if (!info || info.near === null) return ''
+  if (info.belowStop) {
+    return info.near ? '买入价低于止损价且间距过近！' : '买入价低于止损价，间距充足'
+  }
+  return info.near ? '买入档贴近止损价！' : '买入档与止损价间距充足'
 })
 
 /** 当前激活的条件交易页签（默认第一个启动类型） */
@@ -439,7 +456,7 @@ function recordGridFreezePoint() {
 }
 
 /**
- * 「规避」：买入档贴近止损时的快捷操作
+ * 「规避」：买入档贴近止损（含低于止损价-过近）时的快捷操作
  * 1) 当前持仓数量填入「冻结数量」；2) 冻结当前记录（保留贴近止损的深跌档参数，便于日后恢复）；
  * 3) 「跌(%)」调小到满足安全线（买入价 ≥ 止损价再高一个涨档）的最大整数跌幅，使买入价回到安全线上方
  */
@@ -449,8 +466,9 @@ function handleGridAvoid() {
   recordGridFreezePoint()
   const info = gridNextBuyInfo.value
   const down = Number(strategyForm.gridTradingDown) || 0
-  // 数据缺失或已满足安全间距则不改值（防御：near=true 时 maxSafeDown 数学上必小于当前跌档）
-  if (!info || (!info.near && !info.belowStop)) {
+  // 数据缺失或无需规避（near=false：低于止损价-间距足够，或止损价上方-不贴近）则不改值
+  // （防御：near=true 时 maxSafeDown 数学上必小于当前跌档）
+  if (!info || !info.near) {
     ElMessage.info('当前跌档已满足安全间距，无需调整')
     return
   }

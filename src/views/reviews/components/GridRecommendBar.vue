@@ -2,6 +2,10 @@
   <!-- 网格交易推荐参数条：汇总推荐档位/警戒价/38战法值/推荐数量，一键填充表单（档位与现价均缺失时整体隐藏） -->
   <div v-if="visible" class="grid-recommend">
     <span class="grid-recommend__label">推荐参数</span>
+    <!-- 当前策略模式：平衡木（等比缩放）/ 跷跷板（趋势侧不对称），未选择按平衡木处理 -->
+    <el-tag size="small" type="warning" effect="dark" class="grid-recommend__tag">
+      {{ currentStrategyMode }}
+    </el-tag>
     <el-tag size="small" type="info" effect="plain" class="grid-recommend__tag">档位 {{ adjustedTierText }}</el-tag>
     <el-tag size="small" type="warning" effect="plain" class="grid-recommend__tag">警戒价 {{ warningPriceText }}</el-tag>
     <el-tag size="small" type="primary" effect="plain" class="grid-recommend__tag">MA3 {{ ma3Text }}</el-tag>
@@ -46,7 +50,7 @@ const DEFAULT_GRID_AMOUNT = 5000
 const {
   currentHolding, currentGridTier, currentWarningPrice,
   aiReviewResult, officialQuote, strategyForm,
-  currentMarketStatus, currentBasisTier, currentAdjustedTier,
+  currentMarketStatus, currentBasisTier, currentAdjustedTier, currentStrategyMode,
 } = usePersonalReviewContext()
 
 /** 当前股票的统一 AI 评估结构（与 StockAssessmentCard 同口径） */

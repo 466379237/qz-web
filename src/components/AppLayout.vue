@@ -63,7 +63,11 @@
           </el-sub-menu>
           <!-- 功能与复盘管理之间的分隔线 -->
           <el-menu-item index="" disabled class="sidebar-divider-item" />
-          <el-menu-item index="/reviews"><el-icon><Notebook /></el-icon><span>复盘管理</span></el-menu-item>
+          <el-sub-menu index="/reviews">
+            <template #title><el-icon><Notebook /></el-icon><span>复盘管理</span></template>
+            <el-menu-item index="/reviews/daily"><span>日复盘</span></el-menu-item>
+            <el-menu-item index="/reviews/weekly"><span>周复盘</span></el-menu-item>
+          </el-sub-menu>
         </el-menu>
       </div>
     </el-aside>
@@ -219,7 +223,9 @@ const activeMenu = computed(() => {
     return path
   }
   if (path.startsWith('/plans')) return path
-  if (path.startsWith('/reviews')) return '/reviews'
+  // 复盘管理：日复盘/周复盘按自身路径高亮；新建/个人复盘/详情等子页归属「日复盘」
+  if (path.startsWith('/reviews/daily') || path.startsWith('/reviews/weekly')) return path
+  if (path.startsWith('/reviews')) return '/reviews/daily'
   if (path.startsWith('/stock-pool')) {
     if (path.startsWith('/stock-pool/concepts')) return '/stock-pool/concepts'
     if (path.startsWith('/stock-pool/cb')) return '/stock-pool/cb'

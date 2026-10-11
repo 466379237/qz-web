@@ -614,6 +614,8 @@ export interface StockPoolItem {
   stockStatus?: string
   /** 市场状态：上升/下跌/震荡/超买/超卖（个人复盘弹窗确认，AI 推断辅助，空=未设置） */
   marketStatus?: string | null
+  /** 已处理的 AI 市场状态建议（个人复盘弹窗确认/跳过均记录，同一建议不重复提醒；空=未处理过） */
+  marketStatusAck?: string | null
   /** 股票类型（数据字典：stock_type，NORMAL普通股票/MAIN主力股票） */
   stockType?: string
   dangerLevel?: string
@@ -707,6 +709,8 @@ export interface StockPoolDto {
   stockStatus?: string
   /** 市场状态：上升/下跌/震荡/超买/超卖（个人复盘弹窗确认后更新） */
   marketStatus?: string
+  /** 已处理的 AI 市场状态建议（确认/跳过均记录，同一建议不重复提醒） */
+  marketStatusAck?: string
   /** 股票类型（数据字典：stock_type，NORMAL普通股票/MAIN主力股票） */
   stockType?: string
   industry?: string

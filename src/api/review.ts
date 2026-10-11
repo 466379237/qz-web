@@ -109,6 +109,8 @@ export function saveHoldingReview(
     skdjStatus?: string
     /** MACD指标（从 stock_pool 实时数据固化，作为每日历史记录） */
     macdStatus?: string
+    /** 暂存模式：落库但不将复盘状态标记为 DRAFT（个人复盘「暂存」按钮使用） */
+    staged?: boolean
   }
 ) {
   return post(`/reviews/holdings/${holdingId}/save-personal-review`, data)

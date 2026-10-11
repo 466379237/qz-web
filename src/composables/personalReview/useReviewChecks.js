@@ -17,8 +17,10 @@ import {
  * @param {import('vue').ComputedRef} deps.reviewId 复盘 ID
  * @param {import('vue').ComputedRef<boolean>} deps.canPersonalReview AI 总览是否完成
  * @param {import('vue').ComputedRef<boolean>} deps.allDraft 是否所有持股都已编辑
+ * @param {boolean} [deps.manualCleanup] 手动清理模式（Pinia store 等非组件上下文使用）：
+ *   不注册 onUnmounted 自动停轮询，由调用方（父壳卸载时）自行调用 stopCheckPolling
  */
-export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
+export function useReviewChecks({ reviewId, canPersonalReview, allDraft, manualCleanup = false }) {
   /* ========== 关注股购入检查 ========== */
 
   const watchlistPurchaseCheck = ref(null)
@@ -287,8 +289,8 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft }) {
     maybeStartCheckPolling()
   }
 
-  // 组件卸载清理轮询定时器，防止内存泄漏
-  onUnmounted(stopCheckPolling)
+  // 组件卸载清理轮询定时器，防止内存泄漏（store 等非组件上下文由调用方手动停）
+  if (!manualCleanup) onUnmounted(stopCheckPolling)
 
   /** 切换复盘记录时重置两类检查状态并停止轮询（供 core 的 resetReviewState 调用） */
   function resetCheckState() {

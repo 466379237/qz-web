@@ -1,0 +1,342 @@
+<template>
+  <!-- 环节2：个股逐股复盘（个股进度与股票切换栏仅在本环节展示）
+       AI 总览未完成时锁定（与原单页行为一致，重试入口经 store.retryAiAnalysis） -->
+  <div v-if="!canPersonalReview" class="personal-review-locked">
+    <el-empty description="AI 总览尚未完成，完成后即可开始个人复盘" :image-size="72">
+      <el-button type="primary" :loading="store.aiRetryLoading" @click="store.retryAiAnalysis">
+        重新生成 AI 分析
+      </el-button>
+    </el-empty>
+  </div>
+
+  <div v-else>
+    <el-progress
+      :percentage="progress"
+      :stroke-width="8"
+      :format="() => `${completedCount}/${holdings.length}`"
+      class="wizard-progress"
+    />
+    <!-- 需更新止损价推荐卡片：加权随机抽 3 只重点股票，点击跳转该股条件交易 -->
+    <StopLossPickCard
+      :holdings="holdings"
+      :stock-pool-data-map="stockPoolDataMap"
+      @pick="handleStopLossPick"
+    />
+    <!-- 股票切换卡片栏（当前股票由 URL stock 参数驱动，切换时实时更新地址栏） -->
+    <StockTabBar
+      :holdings="holdings"
+      :current-index="currentIndex"
+      @select="handleTabClick"
+    />
+
+    <div v-if="holdings.length === 0" class="empty-holdings">
+      <el-empty description="该复盘没有持股数据，请返回重新创建" />
+      <el-button type="primary" @click="handleBack">返回复盘列表</el-button>
+    </div>
+
+    <div v-else-if="uneditedHoldings.length === 0 && currentIndex === 0 && !allDraft" class="empty-holdings">
+      <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
+    </div>
+
+    <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 复盘笔记 -->
+    <div v-else-if="currentHolding" class="holding-card">
+      <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
+      <EventReviewCard />
+      <PlanReviewCard />
+      <StockAssessmentCard />
+      <StrategyConfigCard />
+      <KlineChartCard />
+      <AiReviewCard />
+      <IndicatorCard />
+      <ConditionTradingCard />
+      <ReviewNotesCard />
+
+      <div class="wizard-actions">
+        <el-button @click="handlePrev" :disabled="currentIndex === 0">
+          <el-icon><ArrowLeft /></el-icon>
+          上一只
+        </el-button>
+        <div class="wizard-actions-right">
+          <el-button size="default" @click="handleAddPlan">
+            <el-icon><Plus /></el-icon>
+            添加计划
+          </el-button>
+          <!-- 暂存：跳过「下一只」门禁校验直接落库当前股票输入（不切股、不改进度状态），下次打开回显 -->
+          <el-button size="default" :loading="staging" @click="handleStage">
+            <el-icon><Files /></el-icon>
+            暂存
+          </el-button>
+          <el-button type="primary" @click="handleNext" v-if="!allDraft">
+            下一只
+            <el-icon><ArrowRight /></el-icon>
+          </el-button>
+          <!-- 全部股票复盘完成后（allDraft），回跳规范逐股界面时也可直接提交 -->
+          <el-button
+            v-if="allDraft"
+            type="success"
+            @click="handleComplete"
+            :loading="submitting"
+          >
+            <el-icon><Check /></el-icon>
+            完成个人复盘
+          </el-button>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="empty-holdings">
+      <el-empty description="暂无可见持股数据" />
+    </div>
+  </div>
+
+  <!-- 右侧悬浮目录：环节2 逐股复盘卡片目录，点击跳转各复盘模块，滚动自动高亮 -->
+  <FloatingToc
+    v-if="canPersonalReview"
+    ref="floatingTocRef"
+    :items="tocItems"
+    :scroll-delay="300"
+    @select="handleTocSelect"
+  />
+
+  <!-- 添加计划弹框 -->
+  <PlanFormDialog
+    v-model="showPlanDialog"
+    :stock-code="planStock?.stockCode || currentHolding?.stockCode || ''"
+    :stock-name="planStock?.stockName || currentHolding?.stockName || ''"
+    :default-date="defaultPlanDate"
+    :default-content="planDefaultContent"
+    :loading="planSubmitting"
+    @confirm="handlePlanConfirm"
+    @memo="handleMemoConfirm"
+  />
+
+  <!-- 计划复盘弹窗 -->
+  <ReviewPlanDialog
+    v-model="showReviewPlanDialog"
+    :plan="currentReviewPlan"
+    :submitting="reviewPlanSubmitting"
+    @confirm="handleReviewPlanConfirm"
+  />
+
+  <!-- 调整最高盈利弹窗（子组件，内部实时预览与提交） -->
+  <AdjustProfitDialog v-model="adjustDialogVisible" />
+
+  <!-- 复盘提醒汇总弹窗：进入环节2 / 切股时自动触发的多类提醒（市场状态确认 / 冻结上涨 /
+       跌破价格线 / 多模式提醒）合并为一个弹窗分区展示——仅本环节页挂载（源头隔离） -->
+  <ReviewRemindersDialog
+    v-model="remindersDialogVisible"
+    :reminders="pendingReminders"
+    :tier-tip="marketStatusTierTip"
+    @close="closeRemindersDialog"
+    @action="handleReminderAction"
+  />
+
+  <!-- 盈利模式止损价低于成本价门禁弹窗（当前股票，去上调止损价引导） -->
+  <el-dialog
+    v-model="showStopLossBelowCostRequired"
+    title="盈利止损价低于成本价"
+    width="420px"
+    :close-on-click-modal="false"
+  >
+    <el-alert
+      type="error"
+      :closable="false"
+      show-icon
+      :title="`股票「${stopLossBelowCostMeta.stockName}（${stopLossBelowCostMeta.stockCode}）」当前盈利，止损价（${stopLossBelowCostMeta.stopText}）低于成本价（${stopLossBelowCostMeta.costText}）`"
+      description="盈利持仓的止损价应随盈利上移、高于成本价。请先在「条件交易」的「止盈止损」页签中将止损价上调至成本价上方，再继续。"
+    />
+    <template #footer>
+      <el-button @click="showStopLossBelowCostRequired = false">稍后处理</el-button>
+      <el-button
+        type="primary"
+        @click="
+          showStopLossBelowCostRequired = false;
+          focusConditionTradingByCode(stopLossBelowCostMeta.stockCode)
+        "
+      >去上调止损价</el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 盈利模式止损价低于成本价门禁弹窗（完成个人复盘批量拦截） -->
+  <el-dialog
+    v-model="showStopLossBelowCostBatch"
+    title="部分盈利股票止损价低于成本价"
+    width="440px"
+    :close-on-click-modal="false"
+  >
+    <el-alert
+      type="error"
+      :closable="false"
+      show-icon
+      title="以下盈利股票止损价低于成本价，暂无法完成复盘"
+      :description="`请先逐只将「止损价」上调至成本价上方后再提交：${stopLossBelowCostBatchNames}`"
+    />
+    <template #footer>
+      <el-button type="primary" @click="showStopLossBelowCostBatch = false">知道了</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+/**
+ * 环节2（个股复盘）页面 —— /reviews/personal/individual?uuid=xxx&stock=000333
+ * 个人复盘拆分多路由改造：个股数据（行情/快照/股池表单）仅在本页加载，
+ * 复盘提醒汇总弹窗（冻结上涨/跌破价格线/市场状态确认/多模式）仅在本页挂载；
+ * 当前股票由 URL stock 参数唯一驱动（切股 = router.replace 更新参数，刷新/分享链接直达该股）。
+ */
+defineOptions({ name: 'IndividualReviewPage' })
+
+import { ref, computed, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { ArrowLeft, ArrowRight, Check, Files, Plus } from '@element-plus/icons-vue'
+import StockTabBar from '@/components/reviews/StockTabBar.vue'
+import FloatingToc from '@/components/FloatingToc.vue'
+import PlanFormDialog from '@/components/PlanFormDialog.vue'
+import ReviewPlanDialog from '@/views/plans/ReviewPlanDialog.vue'
+import { useReviewFlowStore } from '@/stores/reviewFlow'
+import { usePersonalReview } from '@/composables/usePersonalReview'
+// @ts-ignore - holidays.js 无类型声明
+import { getNextWorkingDay } from '@/utils/holidays'
+// 环节2 逐股复盘子卡片（provide/inject 共享上下文，避免逐层透传 props）
+import AiReviewCard from '../components/AiReviewCard.vue'
+import HoldingInfoPanel from '../components/HoldingInfoPanel.vue'
+import KlineChartCard from '../components/KlineChartCard.vue'
+import StockAssessmentCard from '../components/StockAssessmentCard.vue'
+import StrategyConfigCard from '../components/StrategyConfigCard.vue'
+import ConditionTradingCard from '../components/ConditionTradingCard.vue'
+import IndicatorCard from '../components/IndicatorCard.vue'
+import ReviewNotesCard from '../components/ReviewNotesCard.vue'
+import PlanReviewCard from '../components/PlanReviewCard.vue'
+import EventReviewCard from '../components/EventReviewCard.vue'
+import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
+import ReviewRemindersDialog from '../components/ReviewRemindersDialog.vue'
+import StopLossPickCard from '../components/StopLossPickCard.vue'
+import { providePersonalReview } from '../composables/usePersonalReviewContext'
+
+/** 环节公共数据/导航经 store；个股域经 usePersonalReview composable */
+const store = useReviewFlowStore()
+const ctx = usePersonalReview()
+providePersonalReview(ctx)
+
+const {
+  submitting, holdings, currentIndex, stockPoolDataMap,
+  sectionCollapseMap, showPlanDialog, planSubmitting, planDefaultContent, planStock,
+  showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
+  currentHolding, currentReviewDate,
+  canPersonalReview, completedCount, uneditedHoldings, allDraft, progress,
+  handleAddPlan, handlePlanConfirm, handleMemoConfirm, handleReviewPlanConfirm,
+  handleComplete, handleBack, handleTabClick, handlePrev, handleNext,
+  // 暂存（跳过门禁直接落库、不切股、不改进度状态）
+  staging, handleStage,
+  // 盈利模式止损价 ≥ 成本价门禁（dialog 状态 + 去上调滚动）
+  showStopLossBelowCostRequired, stopLossBelowCostMeta,
+  showStopLossBelowCostBatch, stopLossBelowCostBatchNames,
+  // 复盘提醒汇总弹窗（多类自动提醒合并展示 + 市场状态档位预览联动）
+  pendingReminders, remindersDialogVisible, marketStatusTierTip,
+  handleReminderAction, closeRemindersDialog,
+  // 需更新止损价推荐卡片跳转
+  focusConditionTradingByCode,
+} = ctx
+
+/** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
+const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
+
+/**
+ * 需更新止损价推荐卡片点击：跳转到该股票的条件交易页签（切换 + 展开 + 滚动）
+ */
+function handleStopLossPick(payload: { code: string }) {
+  showStopLossBelowCostRequired.value = false
+  focusConditionTradingByCode(payload.code)
+}
+
+/**
+ * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名（环节2 逐股复盘卡片目录）
+ */
+const tocItems = computed(() => [
+  { key: 'aiReview', label: 'AI 复盘总览' },
+  { key: 'holding', label: '持仓信息' },
+  { key: 'eventTracking', label: '关联事件' },
+  { key: 'planReview', label: '关联计划' },
+  { key: 'assessment', label: '股票评估' },
+  { key: 'strategyConfig', label: '策略配置' },
+  { key: 'kline', label: '指标图' },
+  { key: 'stockAiReview', label: 'AI 复盘' },
+  { key: 'indicator', label: '股票指标' },
+  { key: 'conditionTrading', label: '条件交易' },
+  { key: 'reviewNotes', label: '复盘笔记' },
+])
+const floatingTocRef = ref()
+
+/**
+ * 点击目录项：折叠卡片先自动展开；滚动由 FloatingToc（scrollDelay=300）负责
+ * @param key 目录项 key（即锚点 data-toc-key）
+ */
+function handleTocSelect(key: string) {
+  // 持仓信息为非折叠模块，无需展开
+  if (key === 'holding') return
+  if (sectionCollapseMap[key] === false) {
+    sectionCollapseMap[key] = true
+  }
+}
+
+// 切换股票或目录项变化后，刷新悬浮目录高亮位置
+watch(() => currentHolding.value, () => {
+  floatingTocRef.value?.refresh()
+})
+watch(tocItems, () => {
+  floatingTocRef.value?.refresh()
+})
+
+/* ===== 调整最高盈利弹窗（子组件 AdjustProfitDialog） ===== */
+
+const adjustDialogVisible = ref(false)
+
+/** 持仓指标网格「调整」按钮回调：有股票代码时打开弹窗（初始化由弹窗内部完成） */
+function openAdjustHighestProfitDialog() {
+  if (!currentHolding.value?.stockCode) {
+    ElMessage.warning('请先选择一只股票')
+    return
+  }
+  adjustDialogVisible.value = true
+}
+</script>
+
+<style scoped>
+.wizard-progress {
+  margin-bottom: 12px;
+}
+
+.empty-holdings {
+  text-align: center;
+  padding: 40px 0;
+}
+
+.holding-card {
+  margin-top: 8px;
+}
+
+.wizard-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, var(--border));
+}
+
+.wizard-actions-right {
+  display: flex;
+  gap: 8px;
+}
+
+.personal-review-locked {
+  margin-top: 8px;
+  padding: 12px 0;
+  background: var(--el-fill-color-blank, #fff);
+  border-radius: 8px;
+}
+
+/* 悬浮目录跳转的模块锚点：落点需避开吸顶条再留空隙（与原页口径一致） */
+[data-toc-key] {
+  scroll-margin-top: 240px;
+}
+</style>

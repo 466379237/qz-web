@@ -99,7 +99,7 @@
 </template>
 
 <script setup lang="ts">
-defineOptions({ name: 'Reviews' })
+defineOptions({ name: 'ReviewDaily' })
 
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'

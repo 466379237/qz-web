@@ -14,8 +14,10 @@ import { getReviewDetail, completeReview } from '@/api/review'
  * @param {import('vue').ComputedRef} deps.reviewId 复盘 ID
  * @param {import('vue').Ref<boolean>} deps.aiRetryLoading 续跑 loading（core 声明，供按钮态共享）
  * @param {Function} deps.mergeHoldingsAiFields 合并服务端持股 AI 字段
+ * @param {boolean} [deps.manualCleanup] 手动清理模式（Pinia store 等非组件上下文使用）：
+ *   不注册 onUnmounted 自动停轮询，由调用方（父壳卸载时）自行调用 stopAiPolling
  */
-export function useReviewAi({ review, holdings, reviewId, aiRetryLoading, mergeHoldingsAiFields }) {
+export function useReviewAi({ review, holdings, reviewId, aiRetryLoading, mergeHoldingsAiFields, manualCleanup = false }) {
   /** AI 复盘结果（JSON 对象；创建时后端异步执行大模型 AI 复盘，失败时为 null） */
   const aiReviewResult = computed(() => review.value?.aiReviewResult || null)
 
@@ -170,8 +172,8 @@ export function useReviewAi({ review, holdings, reviewId, aiRetryLoading, mergeH
     else stopAiPolling()
   }, { immediate: true })
 
-  // 组件卸载清理轮询定时器，防止内存泄漏
-  onUnmounted(stopAiPolling)
+  // 组件卸载清理轮询定时器，防止内存泄漏（store 等非组件上下文由调用方手动停）
+  if (!manualCleanup) onUnmounted(stopAiPolling)
 
   return {
     aiReviewResult, canPersonalReview, aiProgress, isAiRunning,

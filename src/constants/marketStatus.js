@@ -1,11 +1,18 @@
 /**
- * 市场状态常量与纯函数（上升/下跌/震荡/超买/超卖）
- * 供个人复盘页「市场状态确认弹窗 + 网格档位状态联动」使用：
- * - inferMarketStatusFromAi：从 AI 股票分析建议推断市场状态（关键词启发式）
- * - resolveGridTierForStatus：基准推荐档位 × 状态系数 → 调整后涨/跌档位
- *   基准优先取后端「涨跌幅→推荐档位」算法结果（stock_pool.grid_tier），
- *   状态只做单边风险修正（下跌/超卖调 down、超买调 up），不覆盖推荐算法。
+ * 市场状态常量与纯函数
+ * 供个人复盘页「市场状态确认弹窗 + 网格档位状态联动」使用
+ * 策略模式（数据字典 trading_strategy，迁移 150 重构）：
+ * - 平衡木模式（默认/保守）：涨跌档位同步（up = down × 1.1 由 UI 层失焦联动维护），
+ *   状态修正时等比例缩放两侧档位（修复旧版仅 down×1.5 单方向放大的不对称问题）
+ * - 跷跷板模式（激进）：趋势方向侧不对称放大（趋势侧×2.0 / 另一侧×1.5），
+ *   震荡状态退化为平衡木（up = down × 1.1 同步，系数×1.0）
  */
+
+/** 策略模式常量（与数据字典 trading_strategy 值一致，迁移 150 写入） */
+export const STRATEGY_MODES = {
+  BALANCE_BEAM: '平衡木模式',  // 保守，适合震荡市：等比例缩放，修复单方向不对称
+  SEESAW: '跷跷板模式',        // 激进，适合趋势市：趋势侧不对称放大
+}
 
 /** 市场状态选项（value 中文直存 stock_pool.market_status，与 stock_status 存中文惯例一致） */
 export const MARKET_STATUS_OPTIONS = [
@@ -22,19 +29,31 @@ export const MARKET_STATUS_TAG_TYPE_MAP = Object.fromEntries(
 )
 
 /**
- * 默认状态系数表（与迁移 148 写入的 sys_configs.grid_status_factors 值一致）
- * up = 涨档（卖出%）系数、down = 跌档（买入%）系数：
- * - 下跌 down×1.5：跌档调大，避免下跌趋势中买入档过密贴近止损
- * - 超买 up×1.25：冲高卖出机会大，涨档放大
- * - 超卖 down×0.8：低位易反弹，买入档收窄避免错过
- * - 上升/震荡不调：涨跌幅推荐基准保持主导
+ * 平衡木模式默认状态系数表（各市场状态等比例缩放，up/down 同系数）
+ * 修复旧版「下跌 down×1.5」单方向放大的不对称问题：
+ * 下跌时买入大跨度但卖出仍小跨度 → 连续操作后「高价买低价卖」
+ * 新版下跌 up/down 同×1.5：整体网格等比变宽，买卖节奏同步
  */
-export const DEFAULT_GRID_STATUS_FACTORS = {
-  上升: { up: 1, down: 1 },
-  下跌: { up: 1, down: 1.5 },
-  震荡: { up: 1, down: 1 },
-  超买: { up: 1.25, down: 1 },
-  超卖: { up: 1, down: 0.8 },
+export const DEFAULT_BALANCE_BEAM_FACTORS = {
+  上升: { up: 1.2,  down: 1.2 },
+  下跌: { up: 1.5,  down: 1.5 },
+  震荡: { up: 1,    down: 1 },
+  超买: { up: 1.25, down: 1.25 },
+  超卖: { up: 0.8,  down: 0.8 },
+}
+
+/**
+ * 跷跷板模式默认状态系数表（趋势方向侧×2.0 / 另一侧×1.5，不对称放大）
+ * 下跌/超卖 → 跌档（买入）×2.0、涨档（卖出）×1.5
+ * 上升/超买 → 涨档（卖出）×2.0、跌档（买入）×1.5
+ * 震荡 → ×1.0 不调整（退化为平衡木，up = down × 1.1 由 UI 层维护）
+ */
+export const DEFAULT_SEESAW_FACTORS = {
+  上升: { up: 2.0, down: 1.5 },
+  下跌: { up: 1.5, down: 2.0 },
+  震荡: { up: 1,   down: 1 },
+  超买: { up: 2.0, down: 1.5 },
+  超卖: { up: 1.5, down: 2.0 },
 }
 
 /**
@@ -90,25 +109,32 @@ export function inferMarketStatusFromAi(aiStock) {
 }
 
 /**
- * 基准档位 × 状态系数 → 调整后涨/跌档位
- * 基准回退链：gridTier（涨跌幅推荐算法结果）→ gridTrading（已配置档位）→ 默认 2.2/2；
- * 结果四舍五入 2 位小数（与档位输入框 precision: 2 对齐，规避浮点污染）。
- * 状态无系数（含上升/震荡系数 1）时结果等于基准原值。
+ * 基准档位 × 状态系数 → 调整后涨/跌档位（按策略模式选择系数表）
+ * 基准回退链：gridTier（涨跌幅推荐算法结果）→ gridTrading（已配置档位）→ 默认 2.2/2
+ * 结果四舍五入 2 位小数（与档位输入框 precision: 2 对齐，规避浮点污染）
+ * 注：up = down × 1.1 同步关系由 UI 层（useStrategyConfig.handleGridTradingDownBlur）维护，
+ *     此处仅做状态系数修正，不强制覆盖用户已配置的档位比例
  * @param {object} params
  * @param {{up:number,down:number}|null} params.basisTier 基准档位 {up:涨%,down:跌%}（splitGridTradingValue 结果）
  * @param {string|null} [params.status] 市场状态；空/未知状态视为不调整
- * @param {object|null} [params.factors] 状态系数表（grid_status_factors），缺省用内置默认
+ * @param {string|null} [params.strategy] 策略模式（STRATEGY_MODES）；空值按平衡木处理（保守）
+ * @param {object|null} [params.factors] 状态系数表（grid_status_factors / grid_seesaw_factors），
+ *   缺省按策略模式取内置默认（平衡木=等比 / 跷跷板=不对称）
  * @returns {{up:number,down:number}|null} 调整后档位；无基准时返回 null
  */
-export function resolveGridTierForStatus({ basisTier, status, factors } = {}) {
-  if (!basisTier || !Number.isFinite(Number(basisTier.up)) || !Number.isFinite(Number(basisTier.down))) {
-    return null
+export function resolveGridTierForStatus({ basisTier, status, factors, strategy } = {}) {
+  if (!basisTier || !Number.isFinite(Number(basisTier.up)) || !Number.isFinite(Number(basisTier.down)) || !status) {
+    return basisTier || null
   }
-  const table = factors && typeof factors === 'object' ? factors : DEFAULT_GRID_STATUS_FACTORS
-  const f = status ? table[status] : null
-  const upFactor = f && Number(f.up) > 0 ? Number(f.up) : 1
-  const downFactor = f && Number(f.down) > 0 ? Number(f.down) : 1
+  const isSeesaw = strategy === STRATEGY_MODES.SEESAW
+  const defaultTable = isSeesaw ? DEFAULT_SEESAW_FACTORS : DEFAULT_BALANCE_BEAM_FACTORS
+  const table = (factors && typeof factors === 'object') ? factors : defaultTable
+  const f = table[status]
+  if (!f) return basisTier
   const round2 = (n) => Math.round(n * 100) / 100
+  const upFactor = Number(f.up) > 0 ? Number(f.up) : 1
+  const downFactor = Number(f.down) > 0 ? Number(f.down) : 1
+  if (upFactor === 1 && downFactor === 1) return basisTier
   return {
     up: round2(Number(basisTier.up) * upFactor),
     down: round2(Number(basisTier.down) * downFactor),
@@ -116,8 +142,23 @@ export function resolveGridTierForStatus({ basisTier, status, factors } = {}) {
 }
 
 /**
+ * 跷跷板模式：趋势转换节点的调仓建议文案
+ * 仅在跷跷板模式下有意义（平衡木模式等比缩放，无需考虑趋势转换）
+ * @param {string} prevStatus 上一状态
+ * @param {string} nextStatus 当前选中状态
+ * @returns {string} 调仓建议文案；状态相同或非趋势转换时返回空串
+ */
+export function buildConversionAdvice(prevStatus, nextStatus) {
+  if (!prevStatus || !nextStatus || prevStatus === nextStatus) return ''
+  if (prevStatus === '下跌' && nextStatus === '上升') return '趋势由跌转升（转换节点），跷跷板模式建议：买入加仓'
+  if (prevStatus === '上升' && nextStatus === '下跌') return '趋势由升转跌（转换节点），跷跷板模式建议：卖出减仓'
+  if (nextStatus === '震荡') return '趋势转为震荡（转换节点），建议考虑切换为平衡木模式'
+  return ''
+}
+
+/**
  * 状态档位调整预览文案（弹窗内展示，确认前后同口径）
- * 示例：「推荐档位 涨3.2%/跌3%，按【下跌】调整 → 涨 3.2% / 跌 4.5%」
+ * 示例：「基准档位 涨3.2% / 跌3%，按【下跌】调整 → 涨 3.2% / 跌 4.5%」
  * @returns {string} 无调整或无基准时返回 ''
  */
 export function buildTierAdjustTip({ basisTier, tier, status } = {}) {
