@@ -16,19 +16,19 @@
       :format="() => `${completedCount}/${holdings.length}`"
       class="wizard-progress"
     />
-    <!-- 需更新止损价推荐卡片：加权随机抽 3 只重点股票，点击跳转该股条件交易 -->
-    <StopLossPickCard
-      :holdings="holdings"
-      :stock-pool-data-map="stockPoolDataMap"
-      @pick="handleStopLossPick"
-    />
+   
     <!-- 股票切换卡片栏（当前股票由 URL stock 参数驱动，切换时实时更新地址栏） -->
     <StockTabBar
       :holdings="holdings"
       :current-index="currentIndex"
       @select="handleTabClick"
     />
-
+ <!-- 需更新止损价推荐卡片：加权随机抽 3 只重点股票，点击跳转该股条件交易 -->
+    <StopLossPickCard
+      :holdings="holdings"
+      :stock-pool-data-map="stockPoolDataMap"
+      @pick="handleStopLossPick"
+    />
     <div v-if="holdings.length === 0" class="empty-holdings">
       <el-empty description="该复盘没有持股数据，请返回重新创建" />
       <el-button type="primary" @click="handleBack">返回复盘列表</el-button>

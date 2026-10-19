@@ -1,5 +1,5 @@
 <!--
- * AI 模式列表页
+ * AI 智能体列表页
  * 管理「大模型 + Skills 调试台」的调试配置（名称/说明/系统提示词/绑定技能/启停）
  * 操作：新增 / 编辑 / 启停 / 删除 / 进入调试台（详情页）
  * 使用基础组件：SearchBar 查询栏、BaseCard、BaseTable 表格、EditDialog 弹窗
@@ -15,11 +15,11 @@
     >
       <!-- 右侧新增按钮 -->
       <template #extra>
-        <el-button type="primary" size="small" @click="openAddDialog">新增模式</el-button>
+        <el-button type="primary" size="small" @click="openAddDialog">新增智能体</el-button>
       </template>
     </SearchBar>
 
-    <!-- 模式表格 -->
+    <!-- 智能体表格 -->
     <BaseCard>
       <BaseTable
         :columns="columns"
@@ -33,7 +33,7 @@
         @page-change="handlePageChange"
         @size-change="handleSizeChange"
       >
-        <!-- 模式名称列：多 Agent 标签 -->
+        <!-- 智能体名称列：多 Agent 标签 -->
         <template #col-modeName="{ row }">
           <span>{{ row.modeName }}</span>
           <el-tag v-if="row.runMode === 'multi_agent'" size="small" type="warning" style="margin-left: 6px;">多Agent</el-tag>
@@ -58,7 +58,7 @@
 
         <!-- 空数据 -->
         <template #empty>
-          <el-empty description="暂无 AI 模式，请点击右上角新增" />
+          <el-empty description="暂无智能体，请点击右上角新增" />
         </template>
 
         <!-- 操作列 -->
@@ -74,8 +74,8 @@
     <EditDialog
       v-model="dialogVisible"
       :is-edit="isEditing"
-      edit-title="编辑模式"
-      create-title="新增模式"
+      edit-title="编辑智能体"
+      create-title="新增智能体"
       width="760px"
       :fields="formFields"
       :model="form"
@@ -189,13 +189,13 @@ const saving = ref(false)
 
 /** 查询栏字段配置 */
 const searchFields: FieldConfig[] = [
-  { prop: 'searchQuery', label: '模式名称', type: 'input', placeholder: '搜索模式名称', width: '200px' },
+  { prop: 'searchQuery', label: '智能体名称', type: 'input', placeholder: '搜索智能体名称', width: '200px' },
 ]
 
 /** 表格列配置 */
 const columns: ColumnConfig[] = [
-  { prop: 'modeName', label: '模式名称', minWidth: 140 },
-  { prop: 'id', label: '模式ID', width: 90, align: 'center' },
+  { prop: 'modeName', label: '智能体名称', minWidth: 140 },
+  { prop: 'id', label: '智能体ID', width: 90, align: 'center' },
   { prop: 'skills', label: '绑定技能', minWidth: 200 },
   { prop: 'description', label: '说明', minWidth: 280, ellipsis: true },
   { prop: 'enabled', label: '状态', width: 90, align: 'center' },
@@ -238,7 +238,7 @@ function handleSizeChange(size: number) {
 
 /** 表单校验规则 */
 const formRules = {
-  modeName: [{ required: true, message: '模式名称不能为空', trigger: 'blur' }],
+  modeName: [{ required: true, message: '智能体名称不能为空', trigger: 'blur' }],
 }
 
 /** 技能下拉选项（来自 ai_skills） */
@@ -255,11 +255,11 @@ const modelOptions = computed(() =>
 /** 表单字段配置（skillIds/角色编辑器用插槽渲染；多Agent字段按 runMode 动态出现） */
 const formFields = computed<FieldConfig[]>(() => {
   const fields: FieldConfig[] = [
-    { prop: 'modeName', label: '模式名称', type: 'input', placeholder: '如 短信解析调试' },
+    { prop: 'modeName', label: '智能体名称', type: 'input', placeholder: '如 短信解析调试' },
     { prop: 'description', label: '说明', type: 'input', placeholder: '角色：…｜擅长：…｜用途一句话' },
     {
       prop: 'runMode',
-      label: '运行模式',
+      label: '运行方式',
       type: 'select',
       placeholder: '单次调用 / 多Agent',
       options: [
@@ -324,7 +324,7 @@ function addRole() {
   if (form.value.agentRoles.length < 8) form.value.agentRoles.push(emptyRole())
 }
 
-/** 加载模式列表（后端分页＋关键词过滤） */
+/** 加载智能体列表（后端分页＋关键词过滤） */
 async function loadModes() {
   loading.value = true
   try {
@@ -380,14 +380,14 @@ function goDebug(row: AiModeRecord) {
   router.push({ path: '/ai/modes/detail', query: { modeId: row.id } })
 }
 
-/** 新增模式 */
+/** 新增智能体 */
 function openAddDialog() {
   isEditing.value = false
   form.value = emptyForm()
   dialogVisible.value = true
 }
 
-/** 编辑模式（skillIds 从逗号串解析；multi_agent 时把 agentConfig JSON 拆回角色编辑器） */
+/** 编辑智能体（skillIds 从逗号串解析；multi_agent 时把 agentConfig JSON 拆回角色编辑器） */
 function openEditDialog(row: AiModeRecord) {
   isEditing.value = true
   let agentRoles = [emptyRole(), emptyRole()]
@@ -435,7 +435,7 @@ function buildAgentConfig(): string | null {
   if (form.value.runMode !== 'multi_agent') return null
   const roles = form.value.agentRoles
   if (roles.length < 2 || roles.length > 8) {
-    throw new Error('多 Agent 模式需要 2~8 个角色')
+    throw new Error('多 Agent 运行方式需要 2~8 个角色')
   }
   const keys = new Set<string>()
   for (const [i, r] of roles.entries()) {
@@ -489,10 +489,10 @@ async function handleFormSave() {
   }
 }
 
-/** 删除模式 */
+/** 删除智能体 */
 async function handleDelete(row: AiModeRecord) {
   try {
-    await ElMessageBox.confirm(`确定删除模式「${row.modeName}」吗？历史调试记录将保留。`, '确认删除', {
+    await ElMessageBox.confirm(`确定删除智能体「${row.modeName}」吗？历史调试记录将保留。`, '确认删除', {
       type: 'warning',
       confirmButtonText: '删除',
       cancelButtonText: '取消',

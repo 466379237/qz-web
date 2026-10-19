@@ -26,14 +26,6 @@
         <el-button type="primary" @click="confirmAndGoChannelCheck">
           确认，进入渠道商股票检查
         </el-button>
-        <el-button
-          type="success"
-          :loading="completing"
-          @click="goComplete"
-        >
-          <el-icon><Check /></el-icon>
-          完成个人复盘
-        </el-button>
       </div>
     </div>
   </div>

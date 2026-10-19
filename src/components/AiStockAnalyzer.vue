@@ -19,7 +19,7 @@
       </el-button>
     </div>
 
-    <!-- 使用的 AI 模式 / 模型信息 -->
+    <!-- 使用的 智能体 / 模型信息 -->
     <div v-if="metaRef" class="ai-stock-analyzer__meta">
       <span>模式：{{ metaRef.usedAiMode.modeName }}</span>
       <span>模型：{{ metaRef.usedAiModel.modelName }}</span>

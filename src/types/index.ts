@@ -896,9 +896,9 @@ export interface ReviewRecord {
   overallFeeling?: string
   /** 今日持仓百分比 */
   positionPercent?: number
-  /** AI 复盘实际使用的 AI 模式（后端聚合：优先快照，无快照则回退当前默认模式） */
+  /** AI 复盘实际使用的 智能体（后端聚合：优先快照，无快照则回退当前默认模式） */
   usedAiMode?: { id: number; modeName: string } | null
-  /** AI 复盘按证券类型实际使用的 AI 模式快照（股票/ETF/可转债各一条，供列表展示三模式分流） */
+  /** AI 复盘按证券类型实际使用的 智能体快照（股票/ETF/可转债各一条，供列表展示三模式分流） */
   usedAiModes?: Array<{ type: 'STOCK' | 'ETF' | 'CB'; id: number; modeName: string }>
   createdAt: string
   updatedAt: string
@@ -1156,7 +1156,7 @@ export interface SaveAiModelDto {
   enabled?: boolean
 }
 
-// ---------- AI 模式（大模型 + Skills 调试台） ----------
+// ---------- 智能体（大模型 + Skills 调试台） ----------
 /** 绑定技能摘要（列表/详情展示用） */
 export interface AiModeSkill {
   id: number
@@ -1164,7 +1164,7 @@ export interface AiModeSkill {
   skillKey: string
 }
 
-/** AI 模式记录 */
+/** 智能体记录 */
 export interface AiModeRecord {
   id: number
   uuid: string
@@ -1192,7 +1192,7 @@ export interface AiModeRecord {
   updatedAt: string
 }
 
-/** 创建/更新 AI 模式请求 */
+/** 创建/更新 智能体请求 */
 export interface SaveAiModeDto {
   modeName?: string
   description?: string
@@ -1225,7 +1225,7 @@ export interface AiAgentConfig {
   keepInputInSynth?: boolean
 }
 
-/** AI 模式调试运行请求 */
+/** 智能体调试运行请求 */
 export interface RunAiModeDto {
   /** 实际调用的大模型 id */
   modelId: number
@@ -1237,7 +1237,7 @@ export interface RunAiModeDto {
   systemPrompt?: string
 }
 
-/** AI 模式调试运行结果 */
+/** 智能体调试运行结果 */
 export interface AiModeRunResult {
   /** 落库后的运行记录 */
   run: AiModeRunRecord
@@ -1251,7 +1251,7 @@ export interface AiModeRunResult {
   parseStatus: string
 }
 
-/** AI 模式运行记录（历史回看） */
+/** 智能体运行记录（历史回看） */
 export interface AiModeRunRecord {
   id: number
   uuid: string
@@ -1289,7 +1289,7 @@ export interface AiModeRunStartResult {
   runId: number
 }
 
-/** AI 模式用量统计（按模型分组） */
+/** 智能体用量统计（按模型分组） */
 export interface AiModeUsageStats {
   days: number
   totalRuns: number

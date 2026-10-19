@@ -1,6 +1,6 @@
 <!--
  * 周分析报告 — 固定 HTML 模板渲染
- * 由后端「周分析」AI 模式输出的固定 JSON（WeeklyAnalysisReportData）驱动，
+ * 由后端「周分析」智能体输出的固定 JSON（WeeklyAnalysisReportData）驱动，
  * 缺失字段统一显示「暂无法确认」，保证每次展示结构统一。
 -->
 <template>

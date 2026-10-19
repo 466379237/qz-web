@@ -8,32 +8,32 @@ import type {
   RunAiModeDto,
 } from '@/types'
 
-/** 查询 AI 模式列表（支持按名称关键词过滤，全量返回） */
+/** 查询 智能体列表（支持按名称关键词过滤，全量返回） */
 export function getAiModes(params?: { keyword?: string }) {
   return get<AiModeRecord[]>('/ai-modes', params)
 }
 
-/** 分页查询 AI 模式列表（带 page 时服务端分页返回 {list,total,page,pageSize}） */
+/** 分页查询 智能体列表（带 page 时服务端分页返回 {list,total,page,pageSize}） */
 export function getAiModesPage(params?: { page?: number; pageSize?: number; keyword?: string }) {
   return get<{ list: AiModeRecord[]; total: number; page: number; pageSize: number }>('/ai-modes', params)
 }
 
-/** 创建 AI 模式 */
+/** 创建 智能体 */
 export function createAiMode(data: SaveAiModeDto) {
   return post<AiModeRecord>('/ai-modes', data)
 }
 
-/** 更新 AI 模式 */
+/** 更新 智能体 */
 export function updateAiMode(id: number, data: SaveAiModeDto) {
   return put<AiModeRecord>(`/ai-modes/${id}`, data)
 }
 
-/** 切换 AI 模式启用状态 */
+/** 切换 智能体启用状态 */
 export function toggleAiMode(id: number) {
   return patch(`/ai-modes/${id}/toggle`, {})
 }
 
-/** 删除 AI 模式（软删除，历史运行记录保留） */
+/** 删除 智能体（软删除，历史运行记录保留） */
 export function deleteAiMode(id: number) {
   return del(`/ai-modes/${id}`)
 }

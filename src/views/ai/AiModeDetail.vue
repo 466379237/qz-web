@@ -1,16 +1,16 @@
 <!--
- * AI 模式调试台（详情页）
+ * AI 智能体调试台（详情页）
  * 大模型 + 绑定技能 + 系统提示词（需保存后生效）+ 测试模板/输入 → 一键调试
  * 完整展示：请求日志、返回日志、解析结果；历史调试记录可回看
 -->
 <template>
   <div class="ai-mode-detail">
-    <!-- 顶部：模式信息 -->
+    <!-- 顶部：智能体信息 -->
     <BaseCard>
       <div class="detail-header">
         <div>
           <h3 class="mode-title">
-            {{ mode?.modeName || 'AI 模式调试' }}
+            {{ mode?.modeName || '智能体调试' }}
             <el-tag v-if="isMultiAgent" size="small" type="warning" style="margin-left: 8px;">多Agent</el-tag>
           </h3>
           <p v-if="mode?.description" class="mode-desc">{{ mode.description }}</p>
@@ -50,7 +50,7 @@
             clearable
             collapse-tags
             collapse-tags-tooltip
-            placeholder="选择要调用的技能（默认已预填模式绑定）"
+            placeholder="选择要调用的技能（默认已预填智能体绑定）"
             style="width: 100%;"
           >
             <el-option
@@ -163,7 +163,7 @@
           <el-empty v-else description="尚未调试，点击「发送调试」生成解析结果" :image-size="60" />
         </el-tab-pane>
 
-        <!-- Agent 轨迹（多 Agent 模式） -->
+        <!-- Agent 轨迹（多 Agent 运行方式） -->
         <el-tab-pane v-if="agentTraces.length" label="Agent 轨迹" name="traces">
           <el-collapse>
             <el-collapse-item
@@ -369,7 +369,7 @@ const route = useRoute()
 const router = useRouter()
 const modeId = computed(() => Number(route.query.modeId) || 0)
 
-/** 模式数据（从列表接口按 id 查找） */
+/** 智能体数据（从列表接口按 id 查找） */
 const mode = ref<AiModeRecord | null>(null)
 const isMultiAgent = computed(() => mode.value?.runMode === 'multi_agent')
 /** 多 Agent 角色数（从 agentConfig 解析，损坏时按 4 提示） */
@@ -442,7 +442,7 @@ function handleTemplateChange(label: string | null) {
   applyTemplateByLabel(label)
 }
 
-/** 按模式预填默认测试模板（仅首次加载模式时） */
+/** 按智能体预填默认测试模板（仅首次加载智能体时） */
 function applyDefaultTemplate() {
   const def = getDefaultAiModeTestTemplate(mode.value?.modeName)
   if (!def) return
@@ -499,12 +499,12 @@ function formatTraceJson(val: any) {
   }
 }
 
-/** 加载模式：从列表中找到当前 modeId 的模式，并预填配置 */
+/** 加载智能体：从列表中找到当前 modeId 的智能体，并预填配置 */
 async function loadMode(options?: { applyDefaultInput?: boolean }) {
   const res = await getAiModes()
   const found = (res.data || []).find((m: AiModeRecord) => m.id === modeId.value)
   if (!found) {
-    ElMessage.warning('AI 模式不存在或已删除')
+    ElMessage.warning('智能体不存在或已删除')
     return
   }
   mode.value = found
@@ -518,10 +518,10 @@ async function loadMode(options?: { applyDefaultInput?: boolean }) {
   }
 }
 
-/** 保存 Skills / 系统提示词到模式（写库后才对调试与业务生效） */
+/** 保存 Skills / 系统提示词到智能体（写库后才对调试与业务生效） */
 async function handleSaveConfig() {
   if (!mode.value) {
-    ElMessage.warning('模式未加载')
+    ElMessage.warning('智能体未加载')
     return
   }
   if (!isDirty.value) {
@@ -606,7 +606,7 @@ async function handleRun() {
     currentRunId.value = res.data.runId
     startPolling(res.data.runId)
   } catch (e: any) {
-    // 启动失败（模式停用/模型缺失等），拦截器已提示
+    // 启动失败（智能体停用/模型缺失等），拦截器已提示
     running.value = false
     currentRunId.value = 0
     errorMessage.value = e?.message || ''
@@ -797,7 +797,7 @@ function formatTime(time: string) {
 
 onMounted(async () => {
   if (!modeId.value) {
-    ElMessage.warning('缺少模式 ID，请从列表页进入')
+    ElMessage.warning('缺少智能体 ID，请从列表页进入')
     return
   }
   await Promise.all([loadMode({ applyDefaultInput: true }), loadModels(), loadSkills()])

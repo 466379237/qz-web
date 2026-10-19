@@ -164,7 +164,7 @@
       <div v-if="weeklyMeta" class="weekly-review__weekly-meta">
         <span v-if="weeklyMeta.generatedAt">生成时间：{{ formatDateTime(weeklyMeta.generatedAt) }}</span>
         <span v-if="weeklyMeta.dataFetchedAt">数据时间：{{ weeklyMeta.dataFetchedAt }}</span>
-        <span v-if="weeklyMeta.usedAiMode">AI 模式：{{ weeklyMeta.usedAiMode.modeName }}</span>
+        <span v-if="weeklyMeta.usedAiMode">智能体：{{ weeklyMeta.usedAiMode.modeName }}</span>
         <span v-if="weeklyMeta.usedAiModel">模型：{{ weeklyMeta.usedAiModel.modelName }}</span>
       </div>
       <el-alert v-if="weeklyError" type="error" :closable="false" :title="weeklyError" class="weekly-review__weekly-alert" />

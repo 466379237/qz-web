@@ -203,39 +203,43 @@ import {
   moveDown,
 } from '@/constants/homeConfig'
 
-/** 复盘管理选用的 AI 模式配置键（值为 ai_modes.id） */
+/** 复盘管理选用的智能体配置键（值为 ai_modes.id） */
 const REVIEW_AI_MODE_CONFIG_KEY = 'review_ai_mode_id'
-/** 热点风向选用的 AI 模式配置键 */
+/** 热点风向选用的智能体配置键 */
 const HOTSPOT_AI_MODE_CONFIG_KEY = 'hotspot_ai_mode_id'
 /** 热点风向选用的大模型配置键（空=全局默认） */
 const HOTSPOT_AI_MODEL_CONFIG_KEY = 'hotspot_ai_model_id'
-/** 股票测评选用的 AI 模式配置键 */
+/** 股票测评选用的智能体配置键 */
 const STOCK_EVAL_AI_MODE_CONFIG_KEY = 'stock_eval_ai_mode_id'
 /** 股票测评选用的大模型配置键（空=全局默认） */
 const STOCK_EVAL_AI_MODEL_CONFIG_KEY = 'stock_eval_ai_model_id'
-/** 股票 AI 模式（复盘 / 测评共用） */
+/** 股票智能体（复盘 / 测评共用） */
 const STOCK_AI_MODE_CONFIG_KEY = 'stock_ai_mode_id'
-/** ETF 复盘 AI 模式（空则回退股票AI模式） */
+/** ETF 复盘智能体（空则回退股票智能体） */
 const ETF_AI_MODE_CONFIG_KEY = 'etf_ai_mode_id'
-/** 可转债复盘 AI 模式（空则回退股票AI模式） */
+/** 可转债复盘智能体（空则回退股票智能体） */
 const CB_AI_MODE_CONFIG_KEY = 'cb_ai_mode_id'
-/** 关注事件选用的 AI 模式配置键 */
+/** 关注事件选用的智能体配置键 */
 const EVENT_AI_MODE_CONFIG_KEY = 'event_ai_mode_id'
 /** 关注事件选用的大模型配置键（空=全局默认） */
 const EVENT_AI_MODEL_CONFIG_KEY = 'event_ai_model_id'
-/** 渠道商持仓检查选用的 AI 模式配置键（空则回退股票AI模式） */
+/** 渠道商持仓检查选用的智能体配置键（空则回退股票智能体） */
 const CHANNEL_HOLDING_AI_MODE_CONFIG_KEY = 'channel_holding_ai_mode_id'
 /** 渠道商持仓检查选用的大模型配置键（空=全局默认） */
 const CHANNEL_HOLDING_AI_MODEL_CONFIG_KEY = 'channel_holding_ai_model_id'
+/** 聊天窗口选用的智能体配置键（空则回退股票智能体） */
+const CHAT_AI_MODE_CONFIG_KEY = 'chat_ai_mode_id'
+/** 聊天窗口选用的大模型配置键（空=跟随智能体/全局默认） */
+const CHAT_AI_MODEL_CONFIG_KEY = 'chat_ai_model_id'
 
 const configs = ref<any[]>([])
 const loading = ref(false)
 const saving = ref(false)
-/** 全部 AI 模式（含停用，用于列表展示名称） */
+/** 全部智能体（含停用，用于列表展示名称） */
 const aiModes = ref<AiModeRecord[]>([])
 /** 全部 AI 大模型（含停用，用于列表展示名称） */
 const aiModels = ref<AiModelRecord[]>([])
-/** 仅启用中的 AI 模式（用于下拉选择） */
+/** 仅启用中的智能体（用于下拉选择） */
 const enabledAiModes = computed(() => aiModes.value.filter((m) => m.enabled))
 /** 仅启用中的 AI 大模型 */
 const enabledAiModels = computed(() => aiModels.value.filter((m) => m.enabled))
@@ -299,7 +303,7 @@ const groupOptions = computed(() =>
   groupList.value.map((g) => ({ label: g.label, value: g.key })),
 )
 
-/** 启用中的 AI 模式下拉（config_value 存 id 字符串） */
+/** 启用中的智能体下拉（config_value 存 id 字符串） */
 const enabledAiModeOptions = computed(() =>
   enabledAiModes.value.map((m) => ({ label: m.modeName, value: String(m.id) })),
 )
@@ -361,6 +365,14 @@ function isStockEvalAiModelKey(key?: string) {
   return key === STOCK_EVAL_AI_MODEL_CONFIG_KEY
 }
 
+function isChatAiModeKey(key?: string) {
+  return key === CHAT_AI_MODE_CONFIG_KEY
+}
+
+function isChatAiModelKey(key?: string) {
+  return key === CHAT_AI_MODEL_CONFIG_KEY
+}
+
 function isAiModeSelectKey(key?: string) {
   return isReviewAiModeKey(key)
     || isHotspotAiModeKey(key)
@@ -370,6 +382,7 @@ function isAiModeSelectKey(key?: string) {
     || isCbAiModeKey(key)
     || isEventAiModeKey(key)
     || isChannelHoldingAiModeKey(key)
+    || isChatAiModeKey(key)
 }
 
 function isOptionalAiModelKey(key?: string) {
@@ -377,18 +390,19 @@ function isOptionalAiModelKey(key?: string) {
     || isStockEvalAiModelKey(key)
     || isEventAiModelKey(key)
     || isChannelHoldingAiModelKey(key)
+    || isChatAiModelKey(key)
 }
 
 function isProtectedAiConfigKey(key?: string) {
   return isAiModeSelectKey(key) || isOptionalAiModelKey(key)
 }
 
-/** 列表展示：AI 模式/模型显示名称，其余显示原始值 */
+/** 列表展示：智能体/模型显示名称，其余显示原始值 */
 function formatConfigValue(row: { configKey?: string; configValue?: string }) {
   if (isAiModeSelectKey(row.configKey)) {
     const id = String(row.configValue || '')
     const mode = aiModes.value.find((m) => String(m.id) === id)
-    if (!mode) return id ? `${id}（模式不存在）` : '未选择'
+    if (!mode) return id ? `${id}（智能体不存在）` : '未选择'
     return mode.enabled ? mode.modeName : `${mode.modeName}（已停用）`
   }
   if (isOptionalAiModelKey(row.configKey)) {
@@ -407,9 +421,9 @@ function buildConfigValueField(configKey?: string): FieldConfig {
   if (isAiModeSelectKey(configKey)) {
     return {
       prop: 'configValue',
-      label: 'AI模式',
+      label: '智能体',
       type: 'select',
-      placeholder: enabledAiModeOptions.value.length ? '请选择启用中的AI模式' : '暂无启用中的AI模式',
+      placeholder: enabledAiModeOptions.value.length ? '请选择启用中的智能体' : '暂无启用中的智能体',
       options: enabledAiModeOptions.value,
     }
   }
@@ -684,8 +698,8 @@ async function loadAiModes() {
     const res = await getAiModes()
     aiModes.value = res.data || []
   } catch (e: any) {
-    // 模式列表失败不阻断配置页，仅影响 AI 模式下拉
-    console.warn('加载AI模式失败:', e?.message)
+    // 模式列表失败不阻断配置页，仅影响智能体下拉
+    console.warn('加载智能体失败:', e?.message)
   }
 }
 
@@ -780,28 +794,34 @@ watch(
   (key) => {
     if (isReviewAiModeKey(key)) {
       addForm.value.configGroup = 'ai'
-      if (!addForm.value.configName) addForm.value.configName = '复盘AI模式'
+      if (!addForm.value.configName) addForm.value.configName = '复盘智能体'
     } else if (isHotspotAiModeKey(key)) {
       addForm.value.configGroup = 'ai'
-      if (!addForm.value.configName) addForm.value.configName = '热点风向AI模式'
+      if (!addForm.value.configName) addForm.value.configName = '热点风向智能体'
     } else if (isHotspotAiModelKey(key)) {
       addForm.value.configGroup = 'ai'
       if (!addForm.value.configName) addForm.value.configName = '热点风向AI模型'
     } else if (isStockEvalAiModeKey(key)) {
       addForm.value.configGroup = 'ai'
-      if (!addForm.value.configName) addForm.value.configName = '股票测评AI模式'
+      if (!addForm.value.configName) addForm.value.configName = '股票测评智能体'
     } else if (isStockEvalAiModelKey(key)) {
       addForm.value.configGroup = 'ai'
       if (!addForm.value.configName) addForm.value.configName = '股票测评AI模型'
     } else if (isStockAiModeKey(key)) {
       addForm.value.configGroup = 'ai'
-      if (!addForm.value.configName) addForm.value.configName = '股票AI模式（复盘/测评共用）'
+      if (!addForm.value.configName) addForm.value.configName = '股票智能体（复盘/测评共用）'
     } else if (isEventAiModeKey(key)) {
       addForm.value.configGroup = 'ai'
-      if (!addForm.value.configName) addForm.value.configName = '关注事件AI模式'
+      if (!addForm.value.configName) addForm.value.configName = '关注事件智能体'
     } else if (isEventAiModelKey(key)) {
       addForm.value.configGroup = 'ai'
       if (!addForm.value.configName) addForm.value.configName = '关注事件AI模型'
+    } else if (isChatAiModeKey(key)) {
+      addForm.value.configGroup = 'ai'
+      if (!addForm.value.configName) addForm.value.configName = '聊天智能体'
+    } else if (isChatAiModelKey(key)) {
+      addForm.value.configGroup = 'ai'
+      if (!addForm.value.configName) addForm.value.configName = '聊天AI模型'
     }
   },
 )

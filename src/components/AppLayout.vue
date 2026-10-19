@@ -59,7 +59,7 @@
             <template #title><el-icon><MagicStick /></el-icon><span>AI 管理</span></template>
             <el-menu-item index="/ai/settings"><span>AI 设置</span></el-menu-item>
             <el-menu-item index="/ai/skills"><span>skills 管理</span></el-menu-item>
-            <el-menu-item index="/ai/modes"><span>AI 模式</span></el-menu-item>
+            <el-menu-item index="/ai/modes"><span>AI 智能体</span></el-menu-item>
           </el-sub-menu>
           <!-- 功能与复盘管理之间的分隔线 -->
           <el-menu-item index="" disabled class="sidebar-divider-item" />
@@ -130,6 +130,9 @@
         <el-button type="primary" :loading="passwordSubmitting" @click="handleChangePassword">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- AI 聊天悬浮窗：全站可用 -->
+    <ChatWidget />
   </el-container>
 </template>
 
@@ -137,6 +140,7 @@
 import { ref, computed, onMounted, watch, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import ChatWidget from '@/components/chat/ChatWidget.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useLayoutStore } from '@/stores/layout'
 import { useTabsStore } from '@/stores/tabs'

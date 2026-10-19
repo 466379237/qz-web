@@ -326,8 +326,11 @@ export function usePersonalReview() {
   const {
     marketStatusTierTip,
     currentMarketStatus, currentBasisTier, currentAdjustedTier, currentStrategyMode,
+    // 首屏补评估入口：初始化定位到持仓首只时 watch 检测不到变化，需显式调一次
+    evaluateMarketStatus,
   } = useMarketStatus({
-    currentHolding, aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm,
+    currentHolding, currentStockCode: store.currentStockCode,
+    aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm,
     reminders: { pendingReminders, remindersDialogVisible, collectReminder, registerReminderHandler },
     // store 级去重 Set：环节页来回切换（组件销毁重建）不重置，切回同一股票不重复弹
     sessionPromptedCodes: store.marketStatusPromptedCodes,
@@ -489,6 +492,12 @@ export function usePersonalReview() {
       loadRecentNewsByStock(code)
     }
     preparingStockData = false
+    // 首屏补评估：初始化定位的股票若恰为持仓列表首只，store.currentIndex「找不到兜底 0」
+    // 会让 currentHolding 在赋值前后指向同一对象，挂在它上的提醒 watch 全部不触发（首屏漏弹）。
+    // 此处显式评估一次，保证首次进入页面也能收到市场状态/多模式提醒；
+    // 两类提醒各有会话级去重（marketStatusPromptedCodes / remindedKeys），不会与后续 watch 重复弹。
+    evaluateMarketStatus()
+    checkMultiModeReminder(currentHolding.value)
     // --- 4. autoComplete 自动完成链：需等 handleComplete 结束后再清理参数，防止误跳转 ---
     if (route.query.autoComplete === '1') {
       handleComplete().finally(() => {

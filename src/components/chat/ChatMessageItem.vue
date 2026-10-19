@@ -1,0 +1,284 @@
+<template>
+  <div class="chat-msg" :class="`chat-msg--${message.role}`">
+    <div class="chat-msg__avatar" :class="`chat-msg__avatar--${message.role}`">
+      {{ isUser ? '我' : 'AI' }}
+    </div>
+
+    <div class="chat-msg__body">
+      <!-- 用户消息：保留换行，不渲染 markdown -->
+      <div v-if="isUser" class="chat-msg__user">{{ message.content }}</div>
+
+      <template v-else>
+        <div v-if="message.content" class="chat-msg__md" v-html="rendered"></div>
+        <div v-else-if="message.status === 'streaming'" class="chat-msg__thinking">
+          <span class="dot" /><span class="dot" /><span class="dot" />
+          正在想…
+        </div>
+
+        <div v-if="message.status === 'error'" class="chat-msg__error">生成失败：{{ message.content || '请重试' }}</div>
+        <div v-else-if="message.status === 'aborted'" class="chat-msg__aborted">已停止生成</div>
+
+        <!-- 这次用了什么数据：可折叠，方便核查 AI 有没有瞎编 -->
+        <el-collapse v-if="contextLines.length" class="chat-msg__ctx">
+          <el-collapse-item name="ctx">
+            <template #title>
+              <span class="chat-msg__ctx-title">这次参考了 {{ contextLines.length }} 项数据</span>
+            </template>
+            <div class="chat-msg__ctx-list">
+              <div v-for="(item, i) in contextLines" :key="i">{{ item }}</div>
+            </div>
+          </el-collapse-item>
+        </el-collapse>
+
+        <div class="chat-msg__footer">
+          <span v-if="message.agentName && message.role === 'assistant'" class="chat-msg__meta">
+            {{ message.agentName }}
+          </span>
+          <span v-if="message.durationMs" class="chat-msg__meta">{{ (message.durationMs / 1000).toFixed(1) }}s</span>
+          <span class="chat-msg__disclaimer">仅供参考，不构成投资建议</span>
+          <el-button
+            v-if="message.role === 'assistant' && message.status === 'success' && message.content"
+            link
+            size="small"
+            class="chat-msg__copy"
+            @click="copy"
+          >复制</el-button>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
+import { ElMessage } from 'element-plus'
+import type { ChatMessage } from '@/api/chat'
+
+const props = defineProps<{ message: ChatMessage }>()
+
+const isUser = computed(() => props.message.role === 'user')
+
+/** AI 输出走 markdown → 必须过 DOMPurify，防止模型被诱导输出脚本 */
+const rendered = computed(() => {
+  const raw = props.message.content || ''
+  if (!raw) return ''
+  try {
+    const html = marked.parse(raw, { async: false }) as string
+    return DOMPurify.sanitize(html)
+  } catch {
+    return DOMPurify.sanitize(raw.replace(/\n/g, '<br/>'))
+  }
+})
+
+/** 数据摘要转成人话列表 */
+const contextLines = computed(() => {
+  const ctx = props.message.contextSummary
+  if (!ctx) return []
+  const out: string[] = []
+  if (ctx.stock?.name) out.push(`标的：${ctx.stock.name}（${ctx.stock.code || '—'}）`)
+  if (ctx.quote) {
+    out.push(`行情：${ctx.quote.price} 元，${ctx.quote.changePct}%，量 ${ctx.quote.volume}`)
+    if (ctx.quote.dataDate) out.push(`行情时间：${ctx.quote.dataDate} ${ctx.quote.dataTime || ''}`)
+  } else if (ctx.stock) {
+    out.push('行情：本次未取到')
+  }
+  if (ctx.holding) {
+    out.push(`持仓：${ctx.holding.quantity} 股，成本 ${ctx.holding.costPrice} 元`)
+    if (ctx.holding.pnlRatio != null) out.push(`浮动盈亏：${ctx.holding.pnlRatio}%`)
+  } else if (ctx.stock) {
+    out.push('持仓：当前未持有')
+  }
+  if (ctx.dimensions) out.push(`增强维度：${ctx.dimensions}`)
+  return out
+})
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(props.message.content)
+    ElMessage.success('已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择文本')
+  }
+}
+</script>
+
+<style scoped>
+.chat-msg {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  align-items: flex-start;
+}
+.chat-msg--user {
+  flex-direction: row-reverse;
+}
+.chat-msg__avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.chat-msg__avatar--user {
+  background: #387bff;
+  color: #fff;
+}
+.chat-msg__avatar--assistant {
+  background: #eef3ff;
+  color: #387bff;
+}
+.chat-msg__body {
+  max-width: calc(100% - 40px);
+  min-width: 0;
+}
+.chat-msg__user {
+  background: #387bff;
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 10px 2px 10px 10px;
+  line-height: 1.6;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chat-msg__md {
+  background: #f7f9fc;
+  border: 1px solid #eef1f6;
+  border-radius: 2px 10px 10px 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.72;
+  color: #2b3244;
+  word-break: break-word;
+  overflow-x: auto;
+}
+.chat-msg__md :deep(p) {
+  margin: 0 0 8px;
+}
+.chat-msg__md :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.chat-msg__md :deep(ul),
+.chat-msg__md :deep(ol) {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.chat-msg__md :deep(li) {
+  margin: 3px 0;
+}
+.chat-msg__md :deep(strong) {
+  color: #1a1f2e;
+}
+.chat-msg__md :deep(code) {
+  background: #eef1f6;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 12px;
+}
+.chat-msg__md :deep(h1),
+.chat-msg__md :deep(h2),
+.chat-msg__md :deep(h3) {
+  font-size: 14px;
+  margin: 10px 0 6px;
+}
+.chat-msg__md :deep(table) {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.chat-msg__md :deep(th),
+.chat-msg__md :deep(td) {
+  border: 1px solid #e3e8f0;
+  padding: 4px 8px;
+}
+.chat-msg__thinking {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #8a93a6;
+  font-size: 12px;
+  background: #f7f9fc;
+  border: 1px solid #eef1f6;
+  border-radius: 2px 10px 10px 10px;
+  padding: 10px 12px;
+}
+.chat-msg__thinking .dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #b4bccb;
+  animation: chat-blink 1.2s infinite;
+}
+.chat-msg__thinking .dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.chat-msg__thinking .dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes chat-blink {
+  0%, 60%, 100% { opacity: 0.25; }
+  30% { opacity: 1; }
+}
+.chat-msg__error {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #d9534f;
+}
+.chat-msg__aborted {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8a93a6;
+}
+.chat-msg__ctx {
+  margin-top: 6px;
+  border: none;
+}
+.chat-msg__ctx :deep(.el-collapse-item__header) {
+  height: 26px;
+  line-height: 26px;
+  border-bottom: none;
+  font-size: 12px;
+  color: #8a93a6;
+  background: transparent;
+}
+.chat-msg__ctx :deep(.el-collapse-item__wrap) {
+  border-bottom: none;
+  background: transparent;
+}
+.chat-msg__ctx :deep(.el-collapse-item__content) {
+  padding-bottom: 0;
+}
+.chat-msg__ctx-list {
+  font-size: 12px;
+  color: #667089;
+  line-height: 1.7;
+  background: #fbfcfe;
+  border: 1px dashed #e3e8f0;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.chat-msg__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.chat-msg__meta {
+  font-size: 11px;
+  color: #a6aebd;
+}
+.chat-msg__disclaimer {
+  font-size: 11px;
+  color: #b9bfca;
+}
+.chat-msg__copy {
+  font-size: 11px;
+  color: #8a93a6;
+}
+</style>

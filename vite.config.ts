@@ -24,6 +24,14 @@ export default defineConfig(({ mode }) => {
         '@': resolve(__dirname, 'src'),
       },
     },
+    /**
+     * marked / dompurify 不参与依赖预构建。
+     * 原因：本地沙箱对批量删除有保护，vite 提交新的 deps 缓存时会删除临时目录超过阈值导致进程退出；
+     * 这两个包本身是纯 ESM，浏览器可直接加载，生产构建由 rollup 正常打包，不受影响。
+     */
+    optimizeDeps: {
+      exclude: ['marked', 'dompurify'],
+    },
     // 预览服务器代理（npm run preview 时生效）
     preview: {
       port: 4173,

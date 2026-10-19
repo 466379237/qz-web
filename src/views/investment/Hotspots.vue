@@ -767,7 +767,7 @@ async function loadSnapshot() {
   }
 }
 
-/** 调用常用配置中的热点风向 AI 模式/模型（查询前后端实时拉最新行情） */
+/** 调用常用配置中的热点风向 智能体/模型（查询前后端实时拉最新行情） */
 async function handleAiQuery() {
   aiQueryLoading.value = true
   aiQueryError.value = ''
@@ -829,7 +829,7 @@ async function handleAiQuery() {
   }
 }
 
-/** 生成周分析报告：调用「周分析」AI 模式（交易团队模式），固定 JSON 渲染到页签内 */
+/** 生成周分析报告：调用「周分析」智能体（交易团队模式），固定 JSON 渲染到页签内 */
 async function handleWeeklyAnalysis() {
   if (weeklyLoading.value) return
   weeklyLoading.value = true

@@ -146,7 +146,7 @@ async function loadLatestWeeklyAnalysis() {
   }
 }
 
-/** 生成周分析报告：调用「周分析」AI 模式，固定 JSON 渲染（后端同步落库 source=MANUAL） */
+/** 生成周分析报告：调用「周分析」智能体，固定 JSON 渲染（后端同步落库 source=MANUAL） */
 async function handleWeeklyAnalysis() {
   if (weeklyLoading.value) return
   weeklyLoading.value = true

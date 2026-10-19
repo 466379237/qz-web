@@ -32,6 +32,10 @@ const DEFAULT_BASIS_TIER = { up: 2.2, down: 2 }
 /**
  * @param {object} deps
  * @param {import('vue').ComputedRef} deps.currentHolding 当前持股
+ * @param {import('vue').Ref<string>} deps.currentStockCode 当前股票代码（切股唯一驱动源）：
+ *   必须作为触发源之一——读取 currentHolding.stockCode 时，若初始定位的股票恰为持仓列表首只，
+ *   store.currentIndex 的「找不到兜底 0」会让 currentHolding 在赋值前后指向同一对象（无变化），
+ *   首次进入页面的 watch 因此不触发（漏弹），改用代码本身即可覆盖初始化场景
  * @param {import('vue').ComputedRef} deps.aiReviewResult AI 复盘结果（review.aiReviewResult）
  * @param {import('vue').Ref<object>} deps.stockPoolDataMap 股池数据缓存（key=stockCode）
  * @param {import('vue').Ref<boolean>} deps.stockPoolLoading 股池数据加载中
@@ -41,7 +45,7 @@ const DEFAULT_BASIS_TIER = { up: 2.2, down: 2 }
  *   个人复盘拆分多路由后环节页各自 mount/unmount，本地 Set 会随组件销毁丢失导致重复弹窗，
  *   注入 store 级 Set 后去重记录跨环节存续；未注入时退化为组件本地 Set（原行为）
  */
-export function useMarketStatus({ currentHolding, aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm, reminders, sessionPromptedCodes }) {
+export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResult, stockPoolDataMap, stockPoolLoading, strategyForm, reminders, sessionPromptedCodes }) {
   /** 平衡木模式状态系数表（sys_configs 读取失败/缺项回退内置默认） */
   const gridStatusFactors = ref({ ...DEFAULT_BALANCE_BEAM_FACTORS })
   /** 跷跷板模式状态系数表（sys_configs 读取失败/缺项回退内置默认） */
@@ -189,9 +193,11 @@ export function useMarketStatus({ currentHolding, aiReviewResult, stockPoolDataM
     })
   }
 
-  // 切股 / AI 结果就绪 / 股池数据加载完成时评估（首次进入页面 currentIndex 不变，由 stockPoolLoading 变化触发）
+  // 切股 / AI 结果就绪 / 股池数据加载完成时评估
+  // 触发源含 currentStockCode（切股唯一事实源）：首次进入页面时由「空 → 目标代码」的真实变化触发，
+  // 避免只监听 currentHolding.stockCode 时因「序号兜底 0、首只股票前后无变化」导致首屏漏弹
   watch(
-    () => [currentHolding.value?.stockCode, aiReviewResult.value, stockPoolLoading.value],
+    () => [currentStockCode.value, currentHolding.value?.stockCode, aiReviewResult.value, stockPoolLoading.value],
     () => evaluateMarketStatus(),
   )
 
@@ -291,5 +297,7 @@ export function useMarketStatus({ currentHolding, aiReviewResult, stockPoolDataM
     currentBasisTier,
     currentAdjustedTier,
     loadGridStatusFactors,
+    // 供环节2 页初始化末尾显式补评估（首屏定位到持仓首只时 watch 无变化场景）
+    evaluateMarketStatus,
   }
 }

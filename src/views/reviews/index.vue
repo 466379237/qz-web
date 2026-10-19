@@ -56,7 +56,7 @@
             <el-tag v-else type="danger" size="small">失败</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="使用 AI 模式" min-width="200" show-overflow-tooltip>
+        <el-table-column label="使用智能体" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <el-tooltip v-if="typeModeSummary(row)" :content="typeModeDetail(row)" placement="top">
               <el-tag size="small" type="info">

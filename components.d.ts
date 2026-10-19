@@ -18,6 +18,8 @@ declare module 'vue' {
     ChannelConfirmStep: typeof import('./src/components/reviews/ChannelConfirmStep.vue')['default']
     ChannelHoldingCheck: typeof import('./src/components/reviews/ChannelHoldingCheck.vue')['default']
     ChannelStockDialog: typeof import('./src/components/investment/ChannelStockDialog.vue')['default']
+    ChatMessageItem: typeof import('./src/components/chat/ChatMessageItem.vue')['default']
+    ChatWidget: typeof import('./src/components/chat/ChatWidget.vue')['default']
     ChipDistributionCard: typeof import('./src/components/stock/ChipDistributionCard.vue')['default']
     ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
     DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
