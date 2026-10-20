@@ -44,6 +44,7 @@ import { useReviewPlans } from './personalReview/useReviewPlans'
 import { useReviewRisk, isProfitStopLossBelowCost } from './personalReview/useReviewRisk'
 import { useMarketStatus } from './personalReview/useMarketStatus'
 import { useReviewReminders } from './personalReview/useReviewReminders'
+import { runReviewRules } from './personalReview/reviewRules'
 
 export function usePersonalReview() {
   const route = useRoute()
@@ -85,18 +86,21 @@ export function usePersonalReview() {
 
   const submitting = ref(false)
 
-  /** 各折叠卡片展开/收起状态 */
+  /** 各折叠卡片展开/收起状态
+   *  默认只展开「必须填写」的卡片（策略配置 / 条件交易 / 股票指标 / 复盘笔记），
+   *  AI 复盘、K线、股票评估、关联计划、关联事件默认收起：
+   *  原先 10 张卡全展开，一屏塞不下，用户要滑 3-4 屏才能到「复盘笔记」——而那才是本环节的必做项。 */
   const sectionCollapseMap = reactive({
-    aiReview: true,  // AI 复盘总览卡片默认展开
-    stockAiReview: true,  // 单股 AI 复盘卡片默认展开
-    kline: true,  // K线图卡片默认展开
-    assessment: true,
-    strategyConfig: true,
-    conditionTrading: true,  // 条件交易卡片默认展开
-    indicator: true,  // 股票指标卡片默认展开
-    reviewNotes: true,
-    planReview: true,  // 关联计划卡片默认展开
-    eventTracking: true,  // 关联事件卡片默认展开
+    aiReview: true,  // AI 复盘总览卡片（父壳渲染，保持展开）
+    stockAiReview: false,  // 单股 AI 复盘：读多写少，收起
+    kline: false,  // K线图卡片：占高最大，收起
+    assessment: false,  // 股票评估：收起
+    strategyConfig: true,  // 股票来源为必填项，保持展开
+    conditionTrading: true,  // 止损价/网格为必填门禁项，保持展开
+    indicator: true,  // DK状态/BOLL为必填项，保持展开
+    reviewNotes: true,  // 复盘笔记为必填项，保持展开
+    planReview: false,  // 关联计划：收起
+    eventTracking: false,  // 关联事件：收起
   })
 
   /** BaseForm 组件 ref */
@@ -348,6 +352,43 @@ export function usePersonalReview() {
     }
   })
 
+  /* ========== 保存状态 / 必填进度（页面顶部状态条用） ========== */
+
+  /** 每只股票最近一次保存成功的时间（HH:mm），未保存过则为空 */
+  const lastSavedAtMap = reactive({})
+  /** 当前股票最近保存时间；空串表示本次会话还没存过 */
+  const lastSavedAt = computed(() => lastSavedAtMap[currentHolding.value?.id] || '')
+
+  /** 笔记基线：切股/加载完成时的笔记内容，用于判断「有没有没保存的改动」 */
+  const noteBaseline = reactive({})
+  /** 当前股票笔记是否有未保存改动 */
+  const noteDirty = computed(() => {
+    const id = currentHolding.value?.id
+    if (!id) return false
+    if (!(id in noteBaseline)) return false
+    return (currentNote.value || '') !== (noteBaseline[id] || '')
+  })
+  /** 记录笔记基线（加载完成 / 保存成功后调用） */
+  function markNoteBaseline() {
+    const id = currentHolding.value?.id
+    if (!id) return
+    noteBaseline[id] = currentNote.value || ''
+  }
+
+  /**
+   * 当前股票必填项完成情况（与提交门禁同一口径：股票来源 / DK·BOLL / 复盘笔记）
+   * 顶部状态条据此显示「本只必填 2/3」，点某一项可直接跳到对应卡片。
+   */
+  const currentFillState = computed(() => {
+    const note = (currentNote.value || '').trim()
+    const items = [
+      { key: 'strategyConfig', label: '股票来源', done: !!String(strategyForm.stockSource || '').trim() },
+      { key: 'indicator', label: 'DK/BOLL', done: !!String(indicatorForm.dkStatus || '').trim() && !!String(indicatorForm.bollStatus || '').trim() },
+      { key: 'reviewNotes', label: '复盘笔记', done: !!note && !isTemplateOnlyNote(note) },
+    ]
+    return { items, done: items.filter(i => i.done).length, total: items.length }
+  })
+
   /** 当前股票的预计明日涨跌预测值（与下拉框双向绑定） */
   const currentPrediction = computed({
     get: () => {
@@ -481,6 +522,8 @@ export function usePersonalReview() {
     }
     syncIndicatorFromData(currentHolding.value)
     fetchPreviousRecord()
+    // 记录笔记基线：此时表单/笔记已同步完成，后续差异即「用户未保存的改动」
+    markNoteBaseline()
     // --- 3. 手动预载当前股个股数据（store.currentStockCode 初始化前后 index 不变时 watch 不触发） ---
     if (code) {
       holdingStore.fetchSnapshotHistory(code)
@@ -554,6 +597,8 @@ export function usePersonalReview() {
     // 股票指标：从本次复盘的 review_holdings 同步（新复盘为空，续填恢复已保存值）
     syncIndicatorFromData(currentHolding.value)
     fetchPreviousRecord()
+    // 切股后重置笔记基线（上一只的未保存改动不应算到这一只头上）
+    markNoteBaseline()
   })
 
   /**
@@ -566,6 +611,9 @@ export function usePersonalReview() {
     const note = notesMap.value[id]
     if (note && note.trim() === REVIEW_NOTE_TEMPLATE.trim()) {
       notesMap.value[id] = buildBaseTemplate()
+      // 这是系统自动注入的「今日涨跌」，不是用户改动：
+      // 同步刷新笔记基线，否则会被「未保存改动」误判，离开页面时白弹一次确认框
+      markNoteBaseline()
     }
     // 冻结股票已上涨：收盘价加载完成后，若持仓已全部冻结且现价涨过网格基准价，
     // 一次性提醒更新基准价（用 Set 记录已提示过的股票，切换后再回来不重复弹窗）
@@ -678,23 +726,36 @@ export function usePersonalReview() {
     }
 
     // 保存时把「综合评分」评分行合并进复盘笔记（与评分面板同口径；未设置指标时为空串不追加）
+    // 口径说明：评分只取「用户本次填写的指标」（indicatorForm），与页面 StockScorePanel 完全一致；
+    // 下方固化到 review_holdings 的指标则是「表单优先、股池兜底」——
+    // 原实现评分取表单、固化取股池，而完成复盘时本函数早于 saveCurrentStrategy，
+    // 股池里可能还是上一轮旧值，于是同一次保存会写下「8.2 分 + 旧指标」这种自相矛盾的数据。
+    const code = holding.stockCode
+    const poolData = stockPoolDataMap.value[code] || {}
+    const effectiveIndicators = {
+      dkStatus: indicatorForm.dkStatus || poolData.dkStatus || undefined,
+      bollStatus: indicatorForm.bollStatus || poolData.bollStatus || undefined,
+      skdjStatus: indicatorForm.skdjStatus || poolData.skdjStatus || undefined,
+      macdStatus: indicatorForm.macdStatus || poolData.macdStatus || undefined,
+      volumeStatus: indicatorForm.volumeStatus || poolData.volumeStatus || undefined,
+    }
+
     const scoreLine = formatScoreLine(indicatorForm, assessmentConditions.value)
     if (scoreLine && !note.includes(SCORE_TAG)) {
       note = note ? `${note}\n${scoreLine}` : scoreLine
     }
 
     // 从 stockPoolDataMap 读取当前股票的实时风控指标，固化到 review_holdings
-    const code = holding.stockCode
-    const poolData = stockPoolDataMap.value[code] || {}
     const metrics = {
       gridTier: poolData.gridTier || undefined,
       warningPrice: poolData.warningPrice != null ? Number(poolData.warningPrice) : undefined,
       withdrawalPrice: poolData.withdrawalPrice != null ? Number(poolData.withdrawalPrice) : undefined,
-      // 股票指标固化（从 stock_pool 实时数据快照到 review_holdings 作为本次复盘的历史记录）
-      dkStatus: poolData.dkStatus || undefined,
-      bollStatus: poolData.bollStatus || undefined,
-      skdjStatus: poolData.skdjStatus || undefined,
-      macdStatus: poolData.macdStatus || undefined,
+      // 股票指标固化：表单优先（本次用户填的），缺失才回落到股池旧值——
+      // 保证「评分用的指标」与「存下来的指标」不会再出现两套值
+      dkStatus: effectiveIndicators.dkStatus,
+      bollStatus: effectiveIndicators.bollStatus,
+      skdjStatus: effectiveIndicators.skdjStatus,
+      macdStatus: effectiveIndicators.macdStatus,
       // 股票来源 + 渠道商 3 字段固化到 review_holdings（保存后下次打开不再依赖 stock_pool / autoFill 兜底）
       // 优先 strategyForm（当前用户在表单里选择/编辑过的），其次 poolData（autoFill 或股池原始值）
       stockSource: strategyForm.stockSource || poolData.stockSource || undefined,
@@ -704,6 +765,11 @@ export function usePersonalReview() {
     }
 
     await saveHoldingReview(holding.id, { personalNote: note, ...metrics, staged: !!options.staged })
+
+    // 记录本次保存时间 + 刷新笔记基线（顶部状态条显示「已保存 09:42」，离开拦截据此判断有无改动）
+    const now = new Date()
+    lastSavedAtMap[holding.id] = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    noteBaseline[holding.id] = currentNote.value || ''
 
     // 同步更新本地持股的指标值，切换股票回填时以本次保存为准（表单数据源为 review_holdings）
     Object.assign(holding, {
@@ -768,49 +834,132 @@ export function usePersonalReview() {
     }
   }
 
+  /* ==========================================================================
+   * 提交门禁（规则表聚合 · 一次列全）
+   * 原实现把 10 余条规则写成串行 if，一轮只报一条，用户要反复点击 10 次；
+   * 且同一规则在「下一只 / 完成个人复盘」两处各写一遍，口径已漂移。
+   * 现在：规则集中在 personalReview/reviewRules.js，本文件只负责组装上下文、
+   * 一次跑完、把问题交给 ReviewIssueDialog 统一展示。
+   * ========================================================================== */
+
+  /** 门禁问题清单（ReviewIssueDialog 渲染源） */
+  const reviewIssueDialogVisible = ref(false)
+  const reviewIssueAction = ref('提交')
+  const reviewIssues = ref([])
+
   /**
-   * 保存前必填校验：股票来源（策略配置）、DK状态（股票指标）、复盘笔记
-   * - 股票来源、DK状态：分别通过策略配置/股票指标 BaseForm 的 validate 方法触发 rules 校验
-   * - 复盘笔记：手动校验非空，且不能只是模板原文（避免用户未补充内容直接提交）
-   * @returns {Promise<boolean>} 校验是否通过
+   * 组装规则上下文
+   * 关键约定：当前股优先取「表单实时值」（用户刚改但还没走「下一只」写库），
+   * 其余股取股池已落库值。这条约定原先是每个 if 各自判断一次，漏一处就会绕开门禁，
+   * 现在统一收在这里，规则表不用再关心取值来源。
+   * @param {'current'|'all'} scope
    */
-  async function validateBeforeSave(actionText = '保存') {
-    // 1. 校验策略配置 BaseForm（股票来源）
-    if (strategyFormRef?.value) {
-      try {
-        await strategyFormRef.value.validate()
-      } catch {
-        ElMessage.error('请完善策略配置必填项（股票来源）')
-        return false
+  function buildRuleContext(scope = 'current') {
+    const currentCode = currentHolding.value?.stockCode || ''
+
+    /** 取某只股票某字段的有效值（当前股取表单，其余取股池） */
+    const valueOf = (code, field) => {
+      if (code === currentCode) {
+        if (field in strategyForm) {
+          const v = strategyForm[field]
+          return v === '' || v == null ? (field in indicatorForm ? indicatorForm[field] : v) : v
+        }
+        return indicatorForm[field]
       }
+      return (stockPoolDataMap.value[code] || {})[field]
     }
 
-    // 2. 校验股票指标 BaseForm（DK状态）
-    if (indicatorFormRef?.value) {
-      try {
-        await indicatorFormRef.value.validate()
-      } catch {
-        ElMessage.error('请选择DK状态')
-        return false
+    /** 是否已启动网格交易（当前股看表单勾选，其余按自身字段推断） */
+    const isGridActive = (code) => {
+      if (code === currentCode) return conditionActiveTypes.value.includes('gridTrading')
+      const map = stockPoolDataMap.value[code]
+      return map ? inferActiveTypesFromData(map).includes('gridTrading') : false
+    }
+
+    /** 是否盈利模式（优先 isProfit 字段，缺失时按盈亏率回退） */
+    const isProfit = (code) => {
+      const map = stockPoolDataMap.value[code] || {}
+      if (map.isProfit != null) return map.isProfit === true
+      const h = holdings.value.find((x) => x.stockCode === code)
+      return Number(h?.pnlRatio) >= 0
+    }
+
+    /** 成本价：当前股优先资金持有成本，其余用复盘行成本 */
+    const costOf = (h) => {
+      if (h.stockCode === currentCode) {
+        return Number(costBreakdown.value?.costPrice) || Number(h.costPrice) || 0
       }
+      return Number(h.costPrice) || 0
     }
 
-    // 3. 手动校验复盘笔记非空
-    const note = currentNote.value?.trim() || ''
-    if (!note) {
-      await showNoteRequired('复盘笔记为空', actionText)
-      return false
+    return {
+      scope,
+      holdings: holdings.value,
+      currentCode,
+      minGapPct: GRID_NEXT_BUY_STOP_MIN_GAP_PCT,
+      valueOf,
+      isGridActive,
+      isProfit,
+      costOf,
+      calcGridGap: calcGridNextBuyGap,
+      fmtPrice: formatPrice,
+      noteOf: (h) => notesMap.value[h.id] || '',
+      isTemplateOnlyNote,
     }
+  }
 
-    // 4. 额外校验：复盘笔记不能只是模板骨架（标题 + 今日涨跌注入 + 结构化行），避免用户未补充内容直接提交
-    //    用 isTemplateOnlyNote 替代 buildBaseTemplate 全等比较：原实现依赖 todayChangeText 加载状态，
-    //    officialQuote 未就绪时「模板+今日涨跌」≠「无今日行的模板」，无正文笔记会被放行保存（窗口期漏洞）
-    if (isTemplateOnlyNote(note)) {
-      await showNoteRequired('复盘笔记仍为模板原文，未补充任何内容', actionText)
-      return false
+  /**
+   * 静默触发两个 BaseForm 校验：只为让缺填字段在页面上画红框，
+   * 具体缺什么由规则表统一汇总到弹窗（不再逐个 ElMessage.error）。
+   */
+  async function paintFormErrors() {
+    const tasks = []
+    if (typeof strategyFormRef?.value?.validate === 'function') {
+      tasks.push(Promise.resolve(strategyFormRef.value.validate()).catch(() => {}))
     }
+    if (typeof indicatorFormRef?.value?.validate === 'function') {
+      tasks.push(Promise.resolve(indicatorFormRef.value.validate()).catch(() => {}))
+    }
+    await Promise.all(tasks)
+  }
 
-    return true
+  /**
+   * 保存/提交前的统一门禁
+   * @param {string} actionText 被拦截的动作文案（用于弹窗标题说明）
+   * @param {'current'|'all'} scope current=只校验当前股；all=校验全部持股（完成复盘时用）
+   * @returns {Promise<boolean>} 是否全部通过
+   */
+  async function validateBeforeSave(actionText = '保存', scope = 'current') {
+    await paintFormErrors()
+    const issues = runReviewRules(buildRuleContext(scope))
+    reviewIssues.value = issues
+    if (!issues.length) {
+      reviewIssueDialogVisible.value = false
+      return true
+    }
+    reviewIssueAction.value = actionText
+    reviewIssueDialogVisible.value = true
+    return false
+  }
+
+  /**
+   * 问题清单「去修」：切到对应股票 → 展开折叠卡 → 滚到锚点
+   * @param {{stockCode?: string, anchor?: string}} issue
+   */
+  async function focusReviewIssue(issue) {
+    reviewIssueDialogVisible.value = false
+    if (!issue?.anchor) return
+    if (issue.stockCode && issue.stockCode !== currentHolding.value?.stockCode) {
+      await selectStockByCode(issue.stockCode)
+      await nextTick()
+    }
+    if (sectionCollapseMap[issue.anchor] === false) sectionCollapseMap[issue.anchor] = true
+    await nextTick()
+    // 与 FloatingToc scrollDelay 一致：等折叠展开动画结束再滚动
+    setTimeout(() => {
+      document.querySelector(`[data-toc-key="${issue.anchor}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 320)
   }
 
   /** 上一只：切股经 store.currentStockCode（URL stock 参数同步） */
@@ -1184,50 +1333,10 @@ export function usePersonalReview() {
       }
     }
 
-    // 止损条件必填校验：每只股票必须有撤离条件，未配置止损价则拦截
-    if (!hasStopLossCondition()) {
-      await showStopLossRequired('进入下一只')
-      return
-    }
-
-    // 网格基准价必填校验：启动网格交易时基准价是网格买卖价的锚点（跌破下限置空后需重设）
-    if (conditionActiveTypes.value.includes('gridTrading') && !(Number(strategyForm.gridBasePrice) > 0)) {
-      await showGridBasePriceRequired('进入下一只')
-      return
-    }
-
-    // 盈利模式止损价 ≥ 成本价门禁：盈利股止损价低于成本则禁止提交（止损应随盈利上移）
-    if (stopLossBelowCostRequired.value) {
-      openStopLossBelowCostRequired()
-      return
-    }
-
-    // 价格下限硬性校验：网格下边界价不得低于止损价，违反则拦截
-    if (!gridLowerLimitValid.value) {
-      await showGridLowerLimitRequired('进入下一只')
-      return
-    }
-
-    // 下次买入价与止损价间距硬性校验：相差不足止损价 1% 则拦截（买入后极易立刻触发止损）
-    if (gridNextBuyStopTooClose.value?.tooClose) {
-      await showGridNextBuyStopTooCloseRequired('进入下一只')
-      return
-    }
-
-    // 盈利+网格交易冻结数量硬性校验：未填冻结数量则拦截
-    if (!gridFrozenQtyValid.value) {
-      await showGridFrozenRequired('进入下一只')
-      return
-    }
-
-    // 冻结上涨必填校验：冻结股票价格已上涨则必须更新网格基准价
-    if (!gridFrozenRisenRequired.value) {
-      await showGridFrozenBaseRequired('进入下一只')
-      return
-    }
-
-    // 保存前必填校验：股票来源、DK状态、复盘笔记
-    const isValid = await validateBeforeSave('进入下一只')
+    // 提交门禁：一次跑完全部规则（止损价 / 网格基准价 / 盈利止损低于成本 / 价格下限 /
+    // 买卖间距 / 冻结数量 / 股票来源 / 股票指标 / 复盘笔记），有问题时弹「还差什么」清单，
+    // 每条可一键定位；不再一轮只报一条（规则见 personalReview/reviewRules.js）
+    const isValid = await validateBeforeSave('进入下一只', 'current')
     if (!isValid) return
 
     // 校验通过后笔记一定非空，直接保存
@@ -1385,106 +1494,9 @@ export function usePersonalReview() {
       return
     }
 
-    // 止损条件必填校验：每只股票都必须有撤离条件（止损价 > 0，止盈止损开关已废弃）
-    const missingStopLoss = holdings.value.filter(h => {
-      const map = stockPoolDataMap.value[h.stockCode]
-      return !(Number(map?.stopLossPrice) > 0)
-    })
-    if (missingStopLoss.length > 0) {
-      const names = missingStopLoss.map(h => `${h.stockName}(${h.stockCode})`).join('、')
-      ElMessage.error(`以下股票未配置止损价（撤离条件），提交前请先逐只填写「止损价」：${names}`)
-      return
-    }
-
-    // 网格基准价必填校验（全部持股）：启动网格交易的股票必须填写基准价（网格买卖价的计算锚点）
-    // 当前股票取表单实时值（可能尚未经「下一只」写回 stockPoolDataMap）；其余股票取落库 map
-    const missingGridBase = holdings.value.filter(h => {
-      const map = stockPoolDataMap.value[h.stockCode]
-      const isCurrent = h.stockCode === currentHolding.value?.stockCode
-      const gridActive = isCurrent
-        ? conditionActiveTypes.value.includes('gridTrading')
-        : map ? inferActiveTypesFromData(map).includes('gridTrading') : false
-      if (!gridActive) return false
-      const base = isCurrent ? strategyForm.gridBasePrice : map?.gridBasePrice
-      return !(Number(base) > 0)
-    })
-    if (missingGridBase.length > 0) {
-      const names = missingGridBase.map(h => `${h.stockName}(${h.stockCode})`).join('、')
-      ElMessage.error(`以下股票已启动网格交易但未填写「基准价」（网格买卖价的计算锚点，跌破下限置空后需重设），提交前请先逐只填写：${names}`)
-      return
-    }
-
-    // 盈利模式止损价 ≥ 成本价门禁（全部持股）：盈利股止损价低于成本则禁止提交（止损应随盈利上移）
-    // 当前股票取表单实时值（可能尚未经「下一只」回写 stockPoolDataMap）；其余股票取落库 map 与复盘行成本
-    const gatedNames = collectStopLossBelowCostBatchNames()
-    if (gatedNames) {
-      stopLossBelowCostBatchNames.value = gatedNames
-      showStopLossBelowCostBatch.value = true
-      return
-    }
-
-    // 价格下限硬性校验（全部持股）：网格下边界价不得低于止损价，违反则拦截
-    const lowerLimitErrors = holdings.value.filter(h => {
-      const map = stockPoolDataMap.value[h.stockCode]
-      const limit = Number(map?.gridPriceLowerLimit)
-      const stop = Number(map?.stopLossPrice)
-      return (limit > 0 && stop > 0) && limit < stop
-    })
-    if (lowerLimitErrors.length > 0) {
-      const names = lowerLimitErrors.map(h => `${h.stockName}(${h.stockCode})`).join('、')
-      ElMessage.error(`以下股票的价格下限低于止损价，提交前请先逐只调整「价格下限」（网格下边界价不得低于止损价）：${names}`)
-      return
-    }
-
-    // 下次买入价与止损价间距硬性校验（全部持股）：相差不足止损价 1% 则拦截。
-    // 当前股票表单值可能尚未经「下一只」写回 stockPoolDataMap（本校验早于 saveCurrentStrategy），
-    // 故当前股必须取 strategyForm 实时值，否则用户在最后一只直接点完成会绕开门禁；其余股票取落库 map，
-    // 跌档从 gridTrading "涨/跌" 合并串解析（脏串解析为 null 时跳过，不误伤）。
-    const currentCode = currentHolding.value?.stockCode
-    const nextBuyTooCloseErrors = holdings.value.filter(h => {
-      const map = stockPoolDataMap.value[h.stockCode]
-      const isCurrent = h.stockCode === currentCode
-      const gridActive = isCurrent
-        ? conditionActiveTypes.value.includes('gridTrading')
-        : map ? inferActiveTypesFromData(map).includes('gridTrading') : false
-      if (!gridActive) return false
-      const down = isCurrent
-        ? strategyForm.gridTradingDown
-        : splitGridTradingValue(map?.gridTrading)?.down
-      return calcGridNextBuyGap({
-        base: isCurrent ? strategyForm.gridBasePrice : map?.gridBasePrice,
-        down,
-        stop: isCurrent ? strategyForm.stopLossPrice : map?.stopLossPrice,
-        minGapPct: GRID_NEXT_BUY_STOP_MIN_GAP_PCT,
-      })?.tooClose === true
-    })
-    if (nextBuyTooCloseErrors.length > 0) {
-      const names = nextBuyTooCloseErrors.map(h => `${h.stockName}(${h.stockCode})`).join('、')
-      ElMessage.error(`以下股票的下次买入价与止损价相差不足止损价的1%（网格买入后极易立刻触发止损），提交前请先逐只调整网格「基准价」或「跌(%)」拉开间距：${names}`)
-      return
-    }
-
-    // 冻结数量硬性校验（全部持股）：盈利模式且已启动网格交易的股票，冻结数量必须 > 0（冻结底仓继续做 T 扩大盈利）
-    const missingFrozenQty = holdings.value.filter(h => {
-      const map = stockPoolDataMap.value[h.stockCode]
-      const gridActive = map ? inferActiveTypesFromData(map).includes('gridTrading') : false
-      return isProfitMode(map, h) && gridActive && !(Number(map?.gridFrozenQty) > 0)
-    })
-    if (missingFrozenQty.length > 0) {
-      const names = missingFrozenQty.map(h => `${h.stockName}(${h.stockCode})`).join('、')
-      ElMessage.error(`以下股票盈利且启动网格交易但未填写冻结数量（需冻结底仓继续做 T），提交前请先逐只填写「冻结数量」：${names}`)
-      return
-    }
-
-    // 冻结上涨必填校验：当前股票冻结且价格已上涨过基准价，提交前必须更新网格基准价
-    if (!gridFrozenRisenRequired.value) {
-      await showGridFrozenBaseRequired('完成个人复盘')
-      return
-    }
-
-    // 保存前必填校验：当前股票的股票来源、DK状态、复盘笔记
-    const isValid = await validateBeforeSave('完成个人复盘')
-    if (!isValid) return
+    // 提交门禁：一次跑完全部规则，问题按股票分组列全（可逐条定位）
+    const gateOk = await validateBeforeSave('完成个人复盘', 'all')
+    if (!gateOk) return
 
     // 先保存当前股票（评估条件 + 笔记 + 策略）：确保即使后续被关注股门禁拦截，
     // 当前股票笔记也已落库，不再因「完成」被拦截而丢失（历史 bug：门禁先于保存导致最后一只笔记丢失）
@@ -1773,6 +1785,10 @@ export function usePersonalReview() {
     // 暂存（跳过门禁直接落库、不切股、不改进度状态，下次打开回显）
     staging, handleStage,
     validateBeforeSave,
+    // 提交门禁问题清单（一次列全 + 逐条定位）
+    reviewIssueDialogVisible, reviewIssueAction, reviewIssues, focusReviewIssue,
+    // 保存状态条（已保存时间 / 本只必填进度）与未保存改动标记
+    lastSavedAt, currentFillState, noteDirty, markNoteBaseline,
     savingHoldingAiRef, saveHoldingAiResult,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
     // 切股（store.currentStockCode 驱动 + URL stock 参数同步）

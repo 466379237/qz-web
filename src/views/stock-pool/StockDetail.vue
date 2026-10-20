@@ -396,6 +396,7 @@
 defineOptions({ name: 'StockPoolDetail' })
 
 import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { track } from '@/utils/track'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
@@ -507,7 +508,11 @@ async function loadData() {
   }
 }
 
-onMounted(loadData)
+onMounted(() => {
+  loadData()
+  // 记录「看了哪只股票的详情」：用于分析做决策时实际参考了哪些标的
+  if (stockCode) track('stock_detail_view', { code: String(stockCode) })
+})
 
 /* ========== 股票信息展示 ========== */
 

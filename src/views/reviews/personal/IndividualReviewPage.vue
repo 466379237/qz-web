@@ -16,6 +16,14 @@
       :format="() => `${completedCount}/${holdings.length}`"
       class="wizard-progress"
     />
+
+    <!-- 保存状态条：已保存时间 + 本只必填进度（可点击定位）+ 整份进度 -->
+    <ReviewStatusBar
+      :saved-at="lastSavedAt"
+      :fill="currentFillState"
+      :progress-text="`${completedCount}/${holdings.length}`"
+      @focus="focusRequiredField"
+    />
    
     <!-- 股票切换卡片栏（当前股票由 URL stock 参数驱动，切换时实时更新地址栏） -->
     <StockTabBar
@@ -62,7 +70,12 @@
             添加计划
           </el-button>
           <!-- 暂存：跳过「下一只」门禁校验直接落库当前股票输入（不切股、不改进度状态），下次打开回显 -->
-          <el-button size="default" :loading="staging" @click="handleStage">
+          <el-button
+            size="default"
+            :loading="staging"
+            @click="handleStage"
+            v-track="{ target: 'review_draft_save' }"
+          >
             <el-icon><Files /></el-icon>
             暂存
           </el-button>
@@ -131,50 +144,14 @@
     @action="handleReminderAction"
   />
 
-  <!-- 盈利模式止损价低于成本价门禁弹窗（当前股票，去上调止损价引导） -->
-  <el-dialog
-    v-model="showStopLossBelowCostRequired"
-    title="盈利止损价低于成本价"
-    width="420px"
-    :close-on-click-modal="false"
-  >
-    <el-alert
-      type="error"
-      :closable="false"
-      show-icon
-      :title="`股票「${stopLossBelowCostMeta.stockName}（${stopLossBelowCostMeta.stockCode}）」当前盈利，止损价（${stopLossBelowCostMeta.stopText}）低于成本价（${stopLossBelowCostMeta.costText}）`"
-      description="盈利持仓的止损价应随盈利上移、高于成本价。请先在「条件交易」的「止盈止损」页签中将止损价上调至成本价上方，再继续。"
-    />
-    <template #footer>
-      <el-button @click="showStopLossBelowCostRequired = false">稍后处理</el-button>
-      <el-button
-        type="primary"
-        @click="
-          showStopLossBelowCostRequired = false;
-          focusConditionTradingByCode(stopLossBelowCostMeta.stockCode)
-        "
-      >去上调止损价</el-button>
-    </template>
-  </el-dialog>
-
-  <!-- 盈利模式止损价低于成本价门禁弹窗（完成个人复盘批量拦截） -->
-  <el-dialog
-    v-model="showStopLossBelowCostBatch"
-    title="部分盈利股票止损价低于成本价"
-    width="440px"
-    :close-on-click-modal="false"
-  >
-    <el-alert
-      type="error"
-      :closable="false"
-      show-icon
-      title="以下盈利股票止损价低于成本价，暂无法完成复盘"
-      :description="`请先逐只将「止损价」上调至成本价上方后再提交：${stopLossBelowCostBatchNames}`"
-    />
-    <template #footer>
-      <el-button type="primary" @click="showStopLossBelowCostBatch = false">知道了</el-button>
-    </template>
-  </el-dialog>
+  <!-- 提交门禁问题清单：一次列全「还差什么」，每条可「去修」自动定位 -->
+  <ReviewIssueDialog
+    v-model="reviewIssueDialogVisible"
+    :issues="reviewIssues"
+    :action-text="reviewIssueAction"
+    :current-code="currentHolding?.stockCode || ''"
+    @fix="focusReviewIssue"
+  />
 </template>
 
 <script setup lang="ts">
@@ -186,8 +163,9 @@
  */
 defineOptions({ name: 'IndividualReviewPage' })
 
-import { ref, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Files, Plus } from '@element-plus/icons-vue'
 import StockTabBar from '@/components/reviews/StockTabBar.vue'
 import FloatingToc from '@/components/FloatingToc.vue'
@@ -210,6 +188,8 @@ import PlanReviewCard from '../components/PlanReviewCard.vue'
 import EventReviewCard from '../components/EventReviewCard.vue'
 import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
 import ReviewRemindersDialog from '../components/ReviewRemindersDialog.vue'
+import ReviewIssueDialog from '../components/ReviewIssueDialog.vue'
+import ReviewStatusBar from '../components/ReviewStatusBar.vue'
 import StopLossPickCard from '../components/StopLossPickCard.vue'
 import { providePersonalReview } from '../composables/usePersonalReviewContext'
 
@@ -228,9 +208,10 @@ const {
   handleComplete, handleBack, handleTabClick, handlePrev, handleNext,
   // 暂存（跳过门禁直接落库、不切股、不改进度状态）
   staging, handleStage,
-  // 盈利模式止损价 ≥ 成本价门禁（dialog 状态 + 去上调滚动）
-  showStopLossBelowCostRequired, stopLossBelowCostMeta,
-  showStopLossBelowCostBatch, stopLossBelowCostBatchNames,
+  // 提交门禁问题清单（一次列全 + 逐条定位）
+  reviewIssueDialogVisible, reviewIssueAction, reviewIssues, focusReviewIssue,
+  // 保存状态条 + 未保存改动标记
+  lastSavedAt, currentFillState, noteDirty,
   // 复盘提醒汇总弹窗（多类自动提醒合并展示 + 市场状态档位预览联动）
   pendingReminders, remindersDialogVisible, marketStatusTierTip,
   handleReminderAction, closeRemindersDialog,
@@ -245,9 +226,38 @@ const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value
  * 需更新止损价推荐卡片点击：跳转到该股票的条件交易页签（切换 + 展开 + 滚动）
  */
 function handleStopLossPick(payload: { code: string }) {
-  showStopLossBelowCostRequired.value = false
   focusConditionTradingByCode(payload.code)
 }
+
+/** 状态条上的必填项点击：复用问题清单的定位能力（展开卡片 + 滚动到锚点） */
+function focusRequiredField(key: string) {
+  focusReviewIssue({ key, anchor: key, stockCode: currentHolding.value?.stockCode || '', reason: '' })
+}
+
+/* ===== 未保存改动保护：路由离开 + 关闭/刷新浏览器都拦一道 =====
+ * 原先切侧边栏或关页签，没点「暂存/下一只」的笔记直接丢，用户毫无感知。 */
+onBeforeRouteLeave(async () => {
+  if (!noteDirty.value) return true
+  try {
+    await ElMessageBox.confirm(
+      '这一只的复盘笔记有改动还没保存，离开后会丢失。',
+      '有未保存的改动',
+      { confirmButtonText: '仍然离开', cancelButtonText: '留下继续编辑', type: 'warning' },
+    )
+    return true
+  } catch {
+    return false
+  }
+})
+
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (!noteDirty.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+
+onMounted(() => window.addEventListener('beforeunload', handleBeforeUnload))
+onUnmounted(() => window.removeEventListener('beforeunload', handleBeforeUnload))
 
 /**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名（环节2 逐股复盘卡片目录）
@@ -316,11 +326,19 @@ function openAdjustHighestProfitDialog() {
 }
 
 .wizard-actions {
+  /* 固定在内容区底部：卡片收起后列表变短、卡片很多时列表变长，
+     操作按钮始终在视野内，不用为了点「下一只」再滑到底 */
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-top: 8px;
+  padding: 8px 6px;
+  background: var(--bg-card, #fff);
   border-top: 1px solid var(--border, var(--border));
+  border-radius: 0 0 6px 6px;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.07);
 }
 
 .wizard-actions-right {

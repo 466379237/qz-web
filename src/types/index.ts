@@ -29,6 +29,12 @@ export interface User {
   username: string
   displayName: string
   role: UserRole | string
+  /**
+   * 能力位（后端按用户名白名单计算，登录 / profile 时下发）
+   * 例：['base', 'analytics:view']
+   * 前端只认这个数组，不要硬编码用户名或角色判断隐藏页权限。
+   */
+  permissions?: string[]
   lastLoginAt: string | null
   createdAt?: string
   updatedAt?: string

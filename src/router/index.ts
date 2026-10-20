@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 
 /*
@@ -172,6 +173,18 @@ const routes: RouteRecordRaw[] = [
             component: () => import('@/views/settings/StockPoolSync.vue'),
             meta: { title: '数据同步', roles: ['SUPER_ADMIN'] },
           },
+          /*
+           * 使用分析：隐藏页 —— 侧边栏菜单刻意不挂，只能手输地址进入。
+           * 短别名 /analytics 便于直接敲；权限走能力位 analytics:view
+           * （后端 .env 的 ANALYTICS_ALLOWED_USERS 白名单，默认 ljc,admin）。
+           */
+          {
+            path: 'analytics',
+            alias: ['/analytics'],
+            name: 'SettingsAnalytics',
+            component: () => import('@/views/settings/Analytics.vue'),
+            meta: { title: '使用分析', perm: 'analytics:view' },
+          },
         ],
       },
       {
@@ -219,6 +232,13 @@ router.beforeEach(async (to, _from, next) => {
       if (!role || !requiredRoles.includes(role)) {
         return next('/dashboard')
       }
+    }
+
+    // 能力位校验：meta.perm 存在时必须命中用户权限（如隐藏页 analytics:view）
+    const requiredPerm = to.meta.perm as string | undefined
+    if (requiredPerm && !(authStore.user?.permissions ?? []).includes(requiredPerm)) {
+      ElMessage.warning('没有权限访问该页面')
+      return next('/settings/common')
     }
     return next()
   }

@@ -5,7 +5,7 @@
  * 页面加载自动读取最近一次定时/手动生成的周分析报告（每交易日 10:00 定时汇总），并常显数据时间
 -->
 <template>
-  <BaseCard title="周分析" body-padding="8px">
+  <BaseCard title="周分析" body-padding="8px" v-track-expose="{ target: 'home_weekly_card' }">
     <template #header>
       <el-button
         type="primary"

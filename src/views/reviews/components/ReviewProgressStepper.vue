@@ -14,6 +14,7 @@
       </div>
       <span v-if="i < phases.length - 1" class="review-step__line" :class="{ 'is-done': i < reached }"></span>
       <span class="review-step__label">{{ ph.label }}</span>
+      <span v-if="hints[i]" class="review-step__hint">{{ hints[i] }}</span>
     </div>
   </div>
 </template>
@@ -24,14 +25,16 @@ import { computed } from 'vue'
 defineOptions({ name: 'ReviewProgressStepper' })
 
 const props = defineProps({
-  /** 当前选中的环节序号（0-4） */
+  /** 当前选中的环节序号（0-3） */
   current: { type: Number, required: true },
-  /** 数据实际已达的最高环节序号（0-4，-1 表示 AI 未完成锁定） */
+  /** 数据实际已达的最高环节序号（0-3，-1 表示 AI 未完成锁定） */
   reached: { type: Number, default: -1 },
   /** 可点击上限（默认等于 reached）：用于「已达进入条件、尚待人工确认」的下一环节提前放开点击 */
   clickable: { type: Number, default: null },
   /** 环节元数据（[{ key, label }, ...]，顺序即序号） */
   phases: { type: Array, required: true },
+  /** 每个环节下方的一行状态小字（如「3/8 已填」），用于说明卡在哪 */
+  hints: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['select'])
@@ -136,6 +139,21 @@ const handleClick = (i) => {
   text-align: center;
   white-space: nowrap;
   transition: color 0.2s;
+}
+
+/* 状态小字：告诉用户这个环节「差什么」（已确认 / 3/8 已填 / AI 分析中 …） */
+.review-step__hint {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.review-step--current .review-step__hint {
+  color: var(--el-color-primary);
 }
 
 /* current：主色实心圆点 + 放大尺寸 + 标签高亮 */

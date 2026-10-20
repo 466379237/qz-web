@@ -189,6 +189,7 @@ import { getAiModels } from '@/api/aiModel'
 import { SearchBar, BaseCard, BaseTable, EditDialog } from '@/components/base'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
 import type { AiModeRecord, AiModelRecord } from '@/types'
+import { setTrackEnabled } from '@/utils/track'
 import {
   HOME_CARD_CONFIG_KEY,
   HOME_CARD_ENABLED_CONFIG_KEY,
@@ -205,6 +206,8 @@ import {
 
 /** 复盘管理选用的智能体配置键（值为 ai_modes.id） */
 const REVIEW_AI_MODE_CONFIG_KEY = 'review_ai_mode_id'
+/** 使用分析埋点总开关（值为 '1' 开启 / '0' 关闭） */
+const ANALYTICS_ENABLED_CONFIG_KEY = 'analytics_enabled'
 /** 热点风向选用的智能体配置键 */
 const HOTSPOT_AI_MODE_CONFIG_KEY = 'hotspot_ai_mode_id'
 /** 热点风向选用的大模型配置键（空=全局默认） */
@@ -397,8 +400,16 @@ function isProtectedAiConfigKey(key?: string) {
   return isAiModeSelectKey(key) || isOptionalAiModelKey(key)
 }
 
+/** 布尔开关型配置（值必须是 '1' / '0'） */
+function isOnOffConfigKey(key?: string) {
+  return key === ANALYTICS_ENABLED_CONFIG_KEY
+}
+
 /** 列表展示：智能体/模型显示名称，其余显示原始值 */
 function formatConfigValue(row: { configKey?: string; configValue?: string }) {
+  if (isOnOffConfigKey(row.configKey)) {
+    return String(row.configValue) === '1' ? '开启' : '关闭'
+  }
   if (isAiModeSelectKey(row.configKey)) {
     const id = String(row.configValue || '')
     const mode = aiModes.value.find((m) => String(m.id) === id)
@@ -416,8 +427,20 @@ function formatConfigValue(row: { configKey?: string; configValue?: string }) {
   return row.configValue || ''
 }
 
-/** 配置值字段：模式/模型用下拉，其余为文本输入 */
+/** 配置值字段：模式/模型用下拉，开关型用 开启/关闭，其余为文本输入 */
 function buildConfigValueField(configKey?: string): FieldConfig {
+  if (isOnOffConfigKey(configKey)) {
+    return {
+      prop: 'configValue',
+      label: '开关',
+      type: 'select',
+      placeholder: '请选择',
+      options: [
+        { label: '开启', value: '1' },
+        { label: '关闭', value: '0' },
+      ],
+    }
+  }
   if (isAiModeSelectKey(configKey)) {
     return {
       prop: 'configValue',
@@ -851,6 +874,10 @@ async function handleAddSave() {
   saving.value = true
   try {
     await createSysConfig(addForm.value)
+    // 新增的若正好是埋点开关，立即生效（避免"改了没反应"）
+    if (addForm.value.configKey === ANALYTICS_ENABLED_CONFIG_KEY) {
+      setTrackEnabled(String(addForm.value.configValue) === '1')
+    }
     ElMessage.success('新增成功')
     addDialogVisible.value = false
     await loadConfigs()
@@ -886,7 +913,14 @@ async function handleEditSave() {
       configGroup: editForm.value.configGroup,
       description: editForm.value.description,
     })
-    ElMessage.success('更新成功')
+    // 埋点总开关：保存后立即生效，不需要刷新页面/重启
+    if (editForm.value.configKey === ANALYTICS_ENABLED_CONFIG_KEY) {
+      const on = String(editForm.value.configValue) === '1'
+      setTrackEnabled(on)
+      ElMessage.success(on ? '已开启行为采集' : '已关闭行为采集（前端停止上报，后端也不再入库）')
+    } else {
+      ElMessage.success('更新成功')
+    }
     editDialogVisible.value = false
     await loadConfigs()
   } catch (e: any) {

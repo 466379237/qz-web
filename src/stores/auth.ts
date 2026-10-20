@@ -12,6 +12,20 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => !!token.value)
   /** 是否为超级管理员（可建号） */
   const isSuperAdmin = computed(() => user.value?.role === 'SUPER_ADMIN')
+  /**
+   * 是否可查看「使用分析」隐藏页（/settings/analytics）
+   * 只看后端下发的能力位，不在前端硬编码用户名/角色——白名单统一在 qz-backend/.env
+   */
+  const canViewAnalytics = computed(() => (user.value?.permissions ?? []).includes('analytics:view'))
+
+  /**
+   * 登录态校验结果的有效期
+   * 路由守卫每次导航都会调 verifyToken()，原先等于「每点一次菜单就请求一次 /auth/profile」，
+   * 弱网下页面会明显卡一下。这里加 5 分钟缓存：真正过期/失效时 401 拦截器仍会兜底清理。
+   */
+  const VERIFY_TTL = 5 * 60 * 1000
+  /** 上次校验成功的时间戳（0 = 未校验） */
+  let verifiedAt = 0
 
   /** 板块38自动分析起始小时（与后端 MA38_AUTO_START_HOUR 对齐）：15:00 前只登记定时器，到点再触发 */
   const MA38_WARMUP_HOUR = 15
@@ -78,17 +92,22 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 校验当前 token 是否有效（调用后端 /auth/profile） */
-  async function verifyToken(): Promise<boolean> {
+  /** 校验当前 token 是否有效（调用后端 /auth/profile；5 分钟内复用上次结果） */
+  async function verifyToken(force = false): Promise<boolean> {
     if (!token.value) return false
+    // 命中缓存直接放行，避免每次路由跳转都打一次 profile
+    if (!force && verifiedAt > 0 && Date.now() - verifiedAt < VERIFY_TTL) return true
     try {
       const res = await getProfile()
       user.value = res.data
+      verifiedAt = Date.now()
       // 已登录进入系统（含刷新页面）：登记板块38自动分析（幂等，15:00 前只登记定时器）
+      // 只在真正校验成功时登记，不再随着每次导航重复重建定时器
       scheduleSectorMa38Warmup()
       return true
     } catch {
       // token 无效或后端不可用，清除登录态
+      verifiedAt = 0
       token.value = null
       user.value = null
       clearAuthStorage()
@@ -109,6 +128,8 @@ export const useAuthStore = defineStore('auth', () => {
     const res = await loginApi(dto)
     token.value = res.data.token
     user.value = res.data.user
+    // 新登录态：清空上一次的校验缓存，下次导航重新校验
+    verifiedAt = 0
     const targetStorage = remember ? localStorage : sessionStorage
     const oppositeStorage = remember ? sessionStorage : localStorage
     // 2. 写入当前账号
@@ -127,6 +148,7 @@ export const useAuthStore = defineStore('auth', () => {
   /** 登出 */
   async function logout() {
     try { await logoutApi() } catch { /* ignore */ }
+    verifiedAt = 0
     token.value = null
     user.value = null
     clearAuthStorage()
@@ -141,5 +163,5 @@ export const useAuthStore = defineStore('auth', () => {
     return changePasswordApi(dto)
   }
 
-  return { token, user, isAuthenticated, isSuperAdmin, initAuth, verifyToken, login, logout, changePassword }
+  return { token, user, isAuthenticated, isSuperAdmin, canViewAnalytics, initAuth, verifyToken, login, logout, changePassword }
 })

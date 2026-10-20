@@ -28,6 +28,7 @@
           :reached="store.maxReachedPhase"
           :clickable="store.maxClickablePhase"
           :phases="REVIEW_PHASES"
+          :hints="store.phaseHints"
           @select="store.setPhase"
         />
 

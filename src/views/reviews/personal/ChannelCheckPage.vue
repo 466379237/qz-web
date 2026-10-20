@@ -27,6 +27,7 @@
           type="success"
           :loading="completing"
           @click="goComplete"
+          v-track="{ target: 'review_finish' }"
         >
           <el-icon><Check /></el-icon>
           完成个人复盘

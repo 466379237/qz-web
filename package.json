@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build",
+    "build": "vite build",
+    "build:checked": "vue-tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview --mode production",
-    "typecheck": "vue-tsc -b --noEmit"
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test:rules": "node scripts/review-rules.check.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.0",

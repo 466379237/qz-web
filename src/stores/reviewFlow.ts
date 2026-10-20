@@ -42,6 +42,34 @@ const PHASE_PATHS = [
   '/reviews/personal/channel-check',
 ]
 
+/* ========== 环节进度本地持久化（sessionStorage，按复盘 ID 隔离） ==========
+ * 「已到达环节」与「环节3 人工确认」原先只存内存，刷新页面会整体倒退：
+ * 进度条上已完成环节变灰不可回跳，环节4 还要重新确认一次。
+ * 这两项属于操作进度（不是后端业务数据），先落 sessionStorage 让刷新不掉；
+ * 后续如需多端一致，再迁到 reviews 表的 max_reached_phase / watchlist_confirmed_at。
+ */
+const PHASE_STORAGE_PREFIX = 'qz:review-phase:'
+
+interface PersistedPhase {
+  maxReached: number
+  watchlistConfirmed: boolean
+}
+
+function readPersistedPhase(id: string | number): PersistedPhase | null {
+  if (!id) return null
+  try {
+    const raw = sessionStorage.getItem(PHASE_STORAGE_PREFIX + String(id))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PersistedPhase>
+    return {
+      maxReached: Number.isFinite(Number(parsed.maxReached)) ? Number(parsed.maxReached) : -1,
+      watchlistConfirmed: parsed.watchlistConfirmed === true,
+    }
+  } catch {
+    return null
+  }
+}
+
 export const useReviewFlowStore = defineStore('reviewFlow', () => {
   /* ========== 基础状态 ========== */
 
@@ -319,10 +347,38 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     if (p > maxReachedPhase.value) maxReachedPhase.value = p
   })
 
+  /** 落盘当前环节进度（reviewId 变化时由 initForReview 恢复，避免写入到别的复盘） */
+  function persistPhaseProgress() {
+    const id = reviewId.value
+    if (!id) return
+    try {
+      sessionStorage.setItem(
+        PHASE_STORAGE_PREFIX + String(id),
+        JSON.stringify({ maxReached: maxReachedPhase.value, watchlistConfirmed: watchlistCheckConfirmed.value }),
+      )
+    } catch { /* 存储异常忽略：最多退化为原有「刷新丢失」行为 */ }
+  }
+  watch([maxReachedPhase, watchlistCheckConfirmed], persistPhaseProgress)
+
   /** 进度条可点击上限（关注股检查完成待人工确认时提前放开环节 4，点击即确认放行） */
   const maxClickablePhase = computed(() => {
     if (canPersonalReview.value && allDraft.value && !watchlistCheckConfirmed.value) return 3
     return Math.max(maxReachedPhase.value, realPhase.value)
+  })
+
+  /**
+   * 进度条每个环节下方的一行状态小字
+   * 目的：让用户一眼看出「卡在哪、差什么」，而不是只看到一个灰色的圆点。
+   */
+  const phaseHints = computed<string[]>(() => {
+    const total = holdings.value.length
+    const done = holdings.value.filter((h: any) => h?.personalReviewStatus != null).length
+    return [
+      maxReachedPhase.value >= 1 ? '已确认' : '待确认渠道股',
+      total ? `${done}/${total} 已填` : '待上传持股',
+      purchaseCheckReady.value ? '已就绪待确认' : (isAiRunning.value ? 'AI 分析中' : '待 AI 分析'),
+      channelHoldingCheckLoaded.value ? '可查看' : '未开始',
+    ]
   })
 
   /** 环节 3「确认」：检查就绪（无候选或 AI 完成）后置标记放行环节 4；未就绪提示拦截 */
@@ -336,6 +392,23 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   }
 
   /**
+   * 进度条灰态环节的拦截原因（点不动时告诉用户「差什么」，而不是静默丢弃）
+   * 原先 setPhase 里是 `if (index > maxClickablePhase) return`，用户点了没反应，
+   * 分不清是页面坏了还是不让点。
+   */
+  function phaseBlockReason(index: number): string {
+    if (!canPersonalReview.value) return 'AI 总览尚未完成，完成后才能切换环节'
+    if (index >= 2 && !allDraft.value) {
+      const pending = holdings.value.filter((h: any) => h?.personalReviewStatus == null).length
+      return `还有 ${pending} 只股票未完成个股分析，完成后才能进入关注股检查`
+    }
+    if (index === 3 && !purchaseCheckReady.value) {
+      return '请先在「关注股检查」完成 AI 分析并确认，再进入渠道商持仓检查'
+    }
+    return '当前环节暂不可进入'
+  }
+
+  /**
    * 进度条点击切换环节：门禁校验（环节 4 需环节 3 人工确认 / 禁止跳越未达环节）+ 路由跳转，
    * 并对检查数据做幂等加载；uuid 随 query 保留
    */
@@ -343,7 +416,10 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     if (index === 3 && !watchlistCheckConfirmed.value) {
       if (!confirmWatchlistCheckStep()) return
     }
-    if (index < 0 || index > maxClickablePhase.value) return
+    if (index < 0 || index > maxClickablePhase.value) {
+      ElMessage.warning(phaseBlockReason(index))
+      return
+    }
     const uuid = (router.currentRoute.value.query.uuid as string) || String(reviewId.value || '')
     router.push({ path: PHASE_PATHS[index], query: { uuid } })
     if (index === 2 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
@@ -467,6 +543,12 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     const changed = String(id) !== String(reviewId.value)
     if (changed) resetForReview()
     reviewId.value = id
+    // 恢复本会话已到达的环节（刷新/切环节回来不倒退）
+    const persisted = readPersistedPhase(id)
+    if (persisted) {
+      if (persisted.watchlistConfirmed) watchlistCheckConfirmed.value = true
+      if (persisted.maxReached > maxReachedPhase.value) maxReachedPhase.value = persisted.maxReached
+    }
     maxReachedPhase.value = Math.max(maxReachedPhase.value, initialActivePhase)
     await loadCommonData()
   }
@@ -560,6 +642,8 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     mergeHoldingsAiFields,
     // 环节导航
     realPhase, maxReachedPhase, maxClickablePhase, watchlistCheckConfirmed,
+    // 进度条状态小字 + 灰态拦截原因（点击无反应时给出说明）
+    phaseHints, phaseBlockReason,
     confirmWatchlistCheckStep, setPhase,
     // 环节 1 确认 + 自动链
     autoRunStarted, exitChannelConfirm, removeChannelStock, startPostPersonalAiAutoRun,
