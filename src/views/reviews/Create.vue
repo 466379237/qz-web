@@ -149,13 +149,14 @@
 <script setup lang="ts">
 defineOptions({ name: 'ReviewCreate' })
 
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { BaseCard } from '@/components/base'
 import { createReview } from '@/api/review'
+import { getLatestTradingDay } from '@/api/tradingCalendar'
 import { uploadSnapshot, checkSnapshotDate } from '@/api/holding'
 import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/operationRecord'
 import { formatPrice } from '@/utils/format'
@@ -189,17 +190,38 @@ const rules: FormRules = {
   positionPercent: [{ required: true, message: '请输入今日持仓百分比', trigger: 'blur' }],
 }
 
-// 设置默认值
+// 设置默认值（先按今天渲染，接口返回后校正为最近交易日）
 form.title = `${dayjs().format('YYYY-MM-DD')} 持仓复盘`
 form.reviewTime = dayjs().format('YYYY-MM-DD')
+
+/** 路由 query 带入的标题（上传记录跳转时优先使用） */
+const queryTitle = typeof route.query.title === 'string' ? route.query.title : ''
 
 // 从路由 query 中读取 batchId 和标题（覆盖默认值）
 if (route.query.batchId) {
   batchId.value = route.query.batchId as string
-  if (route.query.title) {
-    form.title = route.query.title as string
+  if (queryTitle) {
+    form.title = queryTitle
   }
 }
+
+/**
+ * 默认复盘日期取「最近交易日」：当天为交易日取当天，周末/节假日取上一交易日
+ * 接口异常时保留同步默认值（今天），不阻塞页面
+ */
+async function initDefaultReviewDate() {
+  try {
+    const res = await getLatestTradingDay()
+    const latest = res.data?.date
+    if (!latest) return
+    form.reviewTime = latest
+    form.title = queryTitle || `${latest} 持仓复盘`
+  } catch {
+    // 请求拦截器已统一提示，保留今日默认
+  }
+}
+
+onMounted(initDefaultReviewDate)
 
 const DEFAULT_OPS_ALERT =
   '与上一复盘持仓混合计算真实券商成本；当日无成交股票自动结转；导入日须为上一复盘后的下一交易日（会更新股池）'
