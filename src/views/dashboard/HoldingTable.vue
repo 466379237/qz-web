@@ -100,7 +100,7 @@
       :loading="loading"
       stripe
       show-actions
-      :action-width="100"
+      :action-width="140"
       show-selection="false"
       :total="total"
       :page="page"
@@ -180,8 +180,11 @@
           <span v-else style="color: var(--text-secondary);">---</span>
         </span>
       </template>
-      <!-- 操作列：详情按钮 -->
+      <!-- 操作列：做T / 详情 -->
       <template #action="{ row }">
+        <el-button size="small" type="warning" link @click="emit('doT', row)">
+          做T
+        </el-button>
         <el-button size="small" type="primary" link @click="emit('detail', row.stockCode)">
           详情
         </el-button>
@@ -311,6 +314,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   refresh: []
   detail: [stockCode: string]
+  doT: [row: HoldingItem]
 }>()
 
 const uploading = ref(false)

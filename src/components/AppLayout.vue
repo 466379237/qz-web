@@ -24,6 +24,7 @@
             <template #title><el-icon><Document /></el-icon><span>记录管理</span></template>
             <el-menu-item index="/trades"><span>上传记录</span></el-menu-item>
             <el-menu-item index="/records/operations"><span>操作记录</span></el-menu-item>
+            <el-menu-item index="/records/do-t"><span>日内做T</span></el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="/stock-pool">
             <template #title><el-icon><Collection /></el-icon><span>股池管理</span></template>

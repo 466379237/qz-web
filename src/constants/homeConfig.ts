@@ -29,11 +29,13 @@ const MonthSectorPlanCard = defineAsyncComponent(() => import('@/views/home/comp
 const DirectionStockCard = defineAsyncComponent(() => import('@/views/home/components/DirectionStockCard.vue'))
 const SectorMa38DirectionCard = defineAsyncComponent(() => import('@/views/home/components/SectorMa38DirectionCard.vue'))
 const GridMonitorCard = defineAsyncComponent(() => import('@/views/home/components/GridMonitorCard.vue'))
+const DoTCard = defineAsyncComponent(() => import('@/views/home/components/DoTCard.vue'))
 
 /** 首页卡片默认展示顺序（即原始固定顺序） */
 export const HOME_CARD_DEFAULT_ORDER: string[] = [
   'marketBreadth',
   'gridMonitor',
+  'doT',
   'pendingPlans',
   'memos',
   'stopLossRisk',
@@ -52,6 +54,7 @@ export const HOME_CARD_DEFAULT_ORDER: string[] = [
 export const HOME_CARD_NAME_MAP: Record<string, string> = {
   marketBreadth: '风向（大盘广度）',
   gridMonitor: '网格交易信号',
+  doT: '日内做T',
   pendingPlans: '待办事件',
   memos: '备忘录',
   stopLossRisk: '临近止损（紧急/预警/其他）',
@@ -70,6 +73,7 @@ export const HOME_CARD_NAME_MAP: Record<string, string> = {
 export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   marketBreadth: MarketBreadthCard,
   gridMonitor: GridMonitorCard,
+  doT: DoTCard,
   pendingPlans: PendingPlansCard,
   memos: MemoCard,
   stopLossRisk: StopLossRiskPanel,

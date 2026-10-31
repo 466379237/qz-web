@@ -41,6 +41,12 @@ const routes: RouteRecordRaw[] = [
             component: () => import('@/views/records/Operations.vue'),
             meta: { title: '操作记录' },
           },
+          {
+            path: 'do-t',
+            name: 'RecordDoT',
+            component: () => import('@/views/records/do-t/index.vue'),
+            meta: { title: '日内做T' },
+          },
         ],
       },
       { path: 'stock-pool', redirect: '/stock-pool/stocks' },

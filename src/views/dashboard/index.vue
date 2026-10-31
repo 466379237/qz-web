@@ -30,13 +30,26 @@
 
     <!-- 持仓明细：使用 BaseCard 卡片模版包裹，分页由 HoldingTable 内部管理 -->
     <BaseCard title="持仓明细">
-      <HoldingTable :holdings="holdings" @refresh="refreshHoldings" @detail="handleDetail" />
+      <HoldingTable
+        :holdings="holdings"
+        @refresh="refreshHoldings"
+        @detail="handleDetail"
+        @do-t="handleDoT"
+      />
     </BaseCard>
 
   </div>
   <div v-else style="padding: 40px; text-align: center;">
     <el-skeleton :rows="5" animated />
   </div>
+
+  <!-- 日内做T 抽屉（看板行操作入口） -->
+  <DoTPanelDrawer
+    v-model="dotVisible"
+    :stock-code="dotStock.code"
+    :stock-name="dotStock.name"
+    :default-direction="dotDirection"
+  />
 </template>
 
 <script setup lang="ts">
@@ -49,6 +62,8 @@ import { formatMoney, formatPercent } from '@/utils/format'
 import { BaseCard } from '@/components/base'
 import StatCard from './StatCard.vue'
 import HoldingTable from './HoldingTable.vue'
+import DoTPanelDrawer from '@/components/do-t/DoTPanelDrawer.vue'
+import type { HoldingItem, DoTDirection } from '@/types'
 
 const router = useRouter()
 
@@ -105,6 +120,18 @@ async function refreshHoldings() {
 /** 跳转到持仓详情页 */
 function handleDetail(stockCode: string) {
   router.push({ name: 'HoldingDetail', query: { stockCode } })
+}
+
+// ---------- 日内做T 抽屉 ----------
+const dotVisible = ref(false)
+const dotStock = ref({ code: '', name: '' })
+/** 看板入口默认反T（先卖后买）；正T 需资金与可卖底仓，由用户在抽屉内切换 */
+const dotDirection = ref<DoTDirection>('SELL_FIRST')
+
+function handleDoT(row: HoldingItem) {
+  dotStock.value = { code: row.stockCode, name: row.stockName }
+  dotDirection.value = 'SELL_FIRST'
+  dotVisible.value = true
 }
 </script>
 

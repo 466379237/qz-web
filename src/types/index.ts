@@ -1826,3 +1826,6 @@ export interface HomeOverview {
   /** 临近止损风险清单（亏损且设置了止损价，按距止损升序） */
   riskStocks: HomeRiskStock[]
 }
+
+// 日内做T 类型统一从 types/doT 导出，便于 `import type { DoTRecord } from '@/types'`
+export * from './doT'

@@ -9,6 +9,7 @@
     <div class="page-header">
       <el-button @click="goBack" :icon="ArrowLeft">返回</el-button>
       <h2 class="page-title">{{ stockName }} ({{ stockCode }})</h2>
+      <el-button type="primary" @click="openDoT">做T</el-button>
       <el-button type="warning" :icon="WarningFilled" @click="riskDialogVisible = true">
         预警设置
       </el-button>
@@ -282,6 +283,14 @@
       @saved="loadDetail"
     />
 
+    <!-- 日内做T 抽屉（详情页头入口；支持 ?openDoT=1 自动打开、openDoTDirection 预选方向） -->
+    <DoTPanelDrawer
+      v-model="dotVisible"
+      :stock-code="stockCode"
+      :stock-name="stockName"
+      :default-direction="dotDirection"
+    />
+
   </div>
 </template>
 
@@ -303,6 +312,8 @@ import RiskConfigDialog from './RiskConfigDialog.vue'
 import { StockAssessment, HoldingTrendCharts } from '@/components/stock'
 import { BaseCard, BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
+import DoTPanelDrawer from '@/components/do-t/DoTPanelDrawer.vue'
+import type { DoTDirection } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -316,6 +327,16 @@ const stockPoolData = ref<any>(null)
 
 /** 预警设置弹窗显隐 */
 const riskDialogVisible = ref(false)
+
+/** 日内做T 抽屉：方向可由 URL 预选（默认反T，先卖后买） */
+const dotVisible = ref(false)
+const dotDirection = ref<DoTDirection>(
+  route.query.openDoTDirection === 'BUY_FIRST' ? 'BUY_FIRST' : 'SELL_FIRST',
+)
+
+function openDoT() {
+  dotVisible.value = true
+}
 
 /** 图表显示天数（从常用配置加载，默认 30） */
 const chartDisplayDays = ref(30)
@@ -538,6 +559,8 @@ function handleAssessmentSaved() {
 
 onMounted(async () => {
   loadDetail()
+  // ?openDoT=1：从外部直达时自动打开做T 抽屉（方向由 openDoTDirection 预选）
+  if (route.query.openDoT === '1') dotVisible.value = true
   // 加载快照历史记录
   holdingStore.fetchSnapshotHistory(stockCode)
   // 加载股池数据（实时档位/警戒价格/撤离价格/趋势等）
