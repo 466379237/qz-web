@@ -208,3 +208,46 @@ export interface DoTMarkConditionOutcome {
   message: string
   missingIds: number[]
 }
+
+/* ==================== 做T 监听名单（「准备做T」股票，P1 候选集合） ==================== */
+
+/** 监听名单项（后端瘦投影） */
+export interface DoTWatchItem {
+  id: number
+  stockCode: string
+  stockName: string
+  note: string | null
+  /** 目标买入价（可选，P0 仅展示，不触发提醒） */
+  targetPrice: number | null
+  /** 今日是否已有做T 记录（自然日口径，非交易日恒为 false） */
+  hasTodayRecord: boolean
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface DoTWatchListResult {
+  list: DoTWatchItem[]
+  total: number
+  /** 名单上限（来自 do_t_watch_max，默认 50） */
+  max: number
+}
+
+/** 新增监听入参（名称缺失时由后端解析） */
+export interface DoTWatchCreatePayload {
+  stockCode: string
+  stockName?: string
+  note?: string
+  targetPrice?: number | null
+}
+
+/** 修改监听入参（只传需要改的字段；note/targetPrice 传 null 表示清空） */
+export interface DoTWatchUpdatePayload {
+  note?: string | null
+  targetPrice?: number | null
+}
+
+/** 新增返回（duplicated=true 表示已在名单中，未新增行） */
+export interface DoTWatchCreateResult {
+  duplicated: boolean
+  item: DoTWatchItem
+}

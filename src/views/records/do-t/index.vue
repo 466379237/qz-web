@@ -8,6 +8,7 @@
     <template #search>
       <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset">
         <template #extra>
+          <el-button @click="openWatchAdd">添加监听</el-button>
           <el-button type="primary" :disabled="!hasSelection" @click="openBatchMark">
             批量标记条件单
           </el-button>
@@ -22,6 +23,8 @@
 
     <template #extra>
       <DoTStatsBar :stats="statsRef" :loading="statsLoadingRef" />
+      <!-- 监听名单：维护「准备做T」但当日还没有做T 记录的股票（P0 只落名单，行情待 P1） -->
+      <DoTWatchList ref="watchRef" @changed="refresh" />
     </template>
 
     <template #table>
@@ -150,6 +153,7 @@ import DoTStockDetailDialog from '@/components/do-t/DoTStockDetailDialog.vue'
 import DoTPanelDrawer from '@/components/do-t/DoTPanelDrawer.vue'
 import DoTConditionMarkDialog from './components/DoTConditionMarkDialog.vue'
 import DoTStatsBar from './components/DoTStatsBar.vue'
+import DoTWatchList from './components/DoTWatchList.vue'
 import { useDoTListPage } from '@/composables/useDoTListPage'
 import {
   DOT_CONDITION_META,
@@ -280,6 +284,13 @@ function openBatchMark() {
 function handleMarkSuccess() {
   tableRef.value?.clearSelection()
   refresh()
+}
+
+/* ---------- 监听名单（区块内部自带添加/编辑弹窗与移除确认） ---------- */
+const watchRef = ref<InstanceType<typeof DoTWatchList> | null>(null)
+
+function openWatchAdd() {
+  watchRef.value?.openAdd()
 }
 </script>
 

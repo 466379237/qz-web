@@ -10,6 +10,11 @@ import type {
   DoTRecordDetail,
   DoTStats,
   DoTAddFillPayload,
+  DoTWatchCreatePayload,
+  DoTWatchCreateResult,
+  DoTWatchListResult,
+  DoTWatchUpdatePayload,
+  DoTWatchItem,
 } from '@/types/doT'
 
 /**
@@ -78,4 +83,26 @@ export function markDoTConditionOrder(
   data: DoTMarkConditionPayload,
 ): Promise<ApiResponse<DoTMarkConditionResult>> {
   return patch<DoTMarkConditionResult>(`${BASE}/records/condition-order`, data)
+}
+
+/* ==================== 做T 监听名单（「准备做T」股票，P0 只落数据） ==================== */
+
+/** 监听名单（含上限，前端展示 n/max） */
+export function getDoTWatchlist(): Promise<ApiResponse<DoTWatchListResult>> {
+  return get<DoTWatchListResult>(`${BASE}/watchlist`)
+}
+
+/** 添加监听（重复代码后端幂等返回 duplicated=true） */
+export function addDoTWatch(data: DoTWatchCreatePayload): Promise<ApiResponse<DoTWatchCreateResult>> {
+  return post<DoTWatchCreateResult>(`${BASE}/watchlist`, data)
+}
+
+/** 改备注 / 目标买入价 */
+export function updateDoTWatch(id: number, data: DoTWatchUpdatePayload): Promise<ApiResponse<{ item: DoTWatchItem }>> {
+  return patch<{ item: DoTWatchItem }>(`${BASE}/watchlist/${id}`, data)
+}
+
+/** 移除监听（软删，重新添加会恢复原行） */
+export function deleteDoTWatch(id: number): Promise<ApiResponse<{ id: number; deletedAt: string }>> {
+  return del<{ id: number; deletedAt: string }>(`${BASE}/watchlist/${id}`)
 }
