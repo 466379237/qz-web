@@ -55,6 +55,8 @@ export interface FieldConfig {
   visible?: boolean
   /** 失焦回调（目前 number/input 类型支持，如联动填充逻辑） */
   onBlur?: (e?: FocusEvent) => void
+  /** label 悬停提示（大白话说明该字段的作用与限制，不填则无提示） */
+  tooltip?: string
 }
 
 /** 表格列配置 */

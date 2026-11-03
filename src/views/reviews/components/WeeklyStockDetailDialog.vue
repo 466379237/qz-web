@@ -151,6 +151,8 @@ function trendText(row: WeeklyStockRow): string {
         <el-descriptions-item label="盈亏率">{{ formatPercent(current.weekPnlRatio) }}</el-descriptions-item>
         <el-descriptions-item label="持仓数量">{{ formatNumber(current.quantity) }}</el-descriptions-item>
         <el-descriptions-item label="趋势">{{ trendText(current) }}</el-descriptions-item>
+        <!-- 当前周兜底数据：标注该股实际快照日期 -->
+        <el-descriptions-item v-if="current.dataDate" label="数据日期">{{ current.dataDate }}</el-descriptions-item>
       </el-descriptions>
 
       <!-- K线图（含成本价参考线）：切股时按 stockCode 重建，保证数据刷新 -->

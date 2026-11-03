@@ -37,13 +37,23 @@
     </BaseCard>
 
     <!-- 持仓周盈亏与决策（data-toc-key：悬浮目录锚点） -->
-    <BaseCard data-toc-key="wreview-stocks" class="weekly-review__section" body-padding="0">
+    <BaseCard title="持仓周复盘" data-toc-key="wreview-stocks" class="weekly-review__section" body-padding="0">
       <template #header>
         <span class="weekly-review__summary">
-          共 {{ rows.length }} 只 · 周末合计浮盈
+          共 {{ rows.length }} 只 ·
+          {{ fallbackDataDate ? `截至 ${fallbackDataDate} 合计浮盈` : '周末合计浮盈' }}
           <span :class="totalWeekPnl >= 0 ? 'rise' : 'fall'">{{ formatMoney(totalWeekPnl) }}</span>
         </span>
       </template>
+      <!-- 当前周无快照：展示上一交易日快照，并标注数据日期 -->
+      <el-alert
+        v-if="fallbackDataDate"
+        class="weekly-review__fallback-tip"
+        type="info"
+        :closable="false"
+        show-icon
+        :title="`本周尚无持仓快照，以下为最近一条持仓快照（${fallbackDataDate}）的持仓与浮盈；周初价、周涨跌幅待本周有快照后计算`"
+      />
       <el-table :data="rows" v-loading="loading" size="small" style="width: 100%">
         <el-table-column prop="stockCode" label="代码" width="84" />
         <!-- 股票名可点击：弹出股票详情弹窗（K线 + 决策操作，逐只切换） -->
@@ -89,7 +99,11 @@
           </template>
         </el-table-column>
         <template #empty>
-          <span class="weekly-review__empty">该周暂无可复盘的持仓数据（以持仓快照为准，无快照则无数据）</span>
+          <span class="weekly-review__empty">
+            {{ isCurrentWeek
+              ? '本周暂无持仓快照，且未找到上一交易日快照；请先上传持仓快照'
+              : '该周暂无可复盘的持仓数据（以持仓快照为准，无快照则无数据）' }}
+          </span>
         </template>
       </el-table>
     </BaseCard>
@@ -241,6 +255,11 @@ const investmentDirection = ref('')
 const notes = ref('')
 const savedAt = ref<string | null>(null)
 
+/** 当前周兜底数据的快照日期（null = 未兜底，使用所选周内快照） */
+const fallbackDataDate = ref<string | null>(null)
+/** 所选周是否包含今天（用于区分空态文案） */
+const isCurrentWeek = ref(false)
+
 /** 股票详情弹窗状态（索引与表格行一一对应） */
 const dialogVisible = ref(false)
 const dialogIndex = ref(0)
@@ -350,10 +369,15 @@ async function loadWeekData() {
       getWeeklyReviewByWeek(start),
     ])
 
+    const weekData = weekRes.code === 0 ? weekRes.data : null
+    // 当前周无快照时后端回退上一交易日快照，记录数据日期供头部标注
+    isCurrentWeek.value = !!weekData?.isCurrentWeek
+    fallbackDataDate.value = weekData?.fallback ? (weekData.dataDate ?? null) : null
+
     const saved = savedRes.code === 0 ? savedRes.data?.review : null
     const savedMap = new Map((saved?.stocks || []).map((s) => [s.stockCode, s]))
 
-    const merged: WeeklyStockRow[] = (weekRes.code === 0 ? weekRes.data?.stocks || [] : []).map((s) => {
+    const merged: WeeklyStockRow[] = (weekData?.stocks || []).map((s) => {
       const sv = savedMap.get(s.stockCode)
       return {
         stockCode: s.stockCode,
@@ -367,6 +391,7 @@ async function loadWeekData() {
         quantity: s.quantity,
         trendType: s.trendType,
         trendDays: s.trendDays,
+        dataDate: s.dataDate ?? null,
         decision: sv?.decision || '',
         reason: sv?.reason || '',
       }
@@ -387,6 +412,7 @@ async function loadWeekData() {
           quantity: null,
           trendType: null,
           trendDays: null,
+          dataDate: null,
           decision: sv.decision,
           reason: sv.reason || '',
         })
@@ -652,6 +678,10 @@ onMounted(() => {
 
 .weekly-review__empty {
   color: var(--text-tertiary);
+}
+
+.weekly-review__fallback-tip {
+  margin: 8px 8px 0;
 }
 
 .weekly-review__notes {

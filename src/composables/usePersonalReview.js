@@ -87,12 +87,12 @@ export function usePersonalReview() {
   const submitting = ref(false)
 
   /** 各折叠卡片展开/收起状态
-   *  默认只展开「必须填写」的卡片（策略配置 / 条件交易 / 股票指标 / 复盘笔记），
-   *  AI 复盘、K线、股票评估、关联计划、关联事件默认收起：
+   *  默认展开「必须填写」的卡片（策略配置 / 条件交易 / 股票指标 / 复盘笔记）与 AI 复盘；
+   *  K线、股票评估、关联计划、关联事件默认收起：
    *  原先 10 张卡全展开，一屏塞不下，用户要滑 3-4 屏才能到「复盘笔记」——而那才是本环节的必做项。 */
   const sectionCollapseMap = reactive({
     aiReview: true,  // AI 复盘总览卡片（父壳渲染，保持展开）
-    stockAiReview: false,  // 单股 AI 复盘：读多写少，收起
+    stockAiReview: true,  // 单股 AI 复盘：初始化默认展开
     kline: false,  // K线图卡片：占高最大，收起
     assessment: false,  // 股票评估：收起
     strategyConfig: true,  // 股票来源为必填项，保持展开
@@ -1771,6 +1771,7 @@ export function usePersonalReview() {
     currentHighestProfit, adjustSubmittingRef,
     currentGridTradingLabel,
     costPriceText, brokerCostText, holdingCostText, stockLockText, amountLockText,
+    costBreakdown,
     // 图表配置
     chartDisplayDays,
     // 市场状态域（AI 推断 → 切股对比收集到汇总弹窗 → 确认保存 + 网格档位状态联动）

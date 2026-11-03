@@ -111,13 +111,19 @@ export interface DoTListResult {
   pageSize: number
 }
 
-/** 统计摘要 */
+/** 统计摘要（统一列表页统计条；记录侧计数与监听侧计数分开展示） */
 export interface DoTStats {
   pendingBuy: number
   pendingSell: number
   closed: number
+  abandoned: number
   noConditionOrder: number
   netProfit: number
+  monitoring: number
+  /** 统一「已过期」= 记录 EXPIRED + 监听过期 */
+  expired: number
+  recordTotal: number
+  watchTotal: number
 }
 
 /** 配置项回显 */
@@ -211,6 +217,12 @@ export interface DoTMarkConditionOutcome {
 
 /* ==================== 做T 监听名单（「准备做T」股票，P1 候选集合） ==================== */
 
+/** 监听档位：1天 / 1周 / 1个月（到期统一收敛到交易日收盘） */
+export type DoTMonitorDuration = 'DAY' | 'WEEK' | 'MONTH'
+
+/** 监听状态：只两态（主动不看=移除） */
+export type DoTWatchStatus = 'ACTIVE' | 'EXPIRED'
+
 /** 监听名单项（后端瘦投影） */
 export interface DoTWatchItem {
   id: number
@@ -219,25 +231,42 @@ export interface DoTWatchItem {
   note: string | null
   /** 目标买入价（可选，P0 仅展示，不触发提醒） */
   targetPrice: number | null
+  monitorDuration: DoTMonitorDuration
+  /** 监听起始时刻 YYYY-MM-DD HH:mm:ss */
+  monitorStartAt: string
+  /** 监听到期时刻 YYYY-MM-DD HH:mm:ss */
+  monitorEndAt: string
+  /** 剩余时间文案（已过期时为「已过期」，由后端统一算） */
+  remainingText: string
+  status: DoTWatchStatus
   /** 今日是否已有做T 记录（自然日口径，非交易日恒为 false） */
   hasTodayRecord: boolean
+  /** 是否在当前持仓（用于「非持仓」标签） */
+  inHolding: boolean
   createdAt: string | null
   updatedAt: string | null
 }
 
 export interface DoTWatchListResult {
   list: DoTWatchItem[]
+  /** 有效（ACTIVE）条数：用于 n/max，过期不占额度 */
   total: number
+  /** 已过期条数（另有 m 已过期） */
+  expiredCount: number
   /** 名单上限（来自 do_t_watch_max，默认 50） */
   max: number
 }
 
-/** 新增监听入参（名称缺失时由后端解析） */
+/** 状态筛选（默认 active） */
+export type DoTWatchStatusFilter = 'active' | 'expired' | 'all'
+
+/** 新增监听入参（名称缺失时由后端解析；时长必填） */
 export interface DoTWatchCreatePayload {
   stockCode: string
   stockName?: string
   note?: string
   targetPrice?: number | null
+  monitorDuration: DoTMonitorDuration
 }
 
 /** 修改监听入参（只传需要改的字段；note/targetPrice 传 null 表示清空） */
@@ -246,8 +275,94 @@ export interface DoTWatchUpdatePayload {
   targetPrice?: number | null
 }
 
+/** 续期入参：重置 start=now、按新档位重算 end */
+export interface DoTWatchRenewPayload {
+  monitorDuration: DoTMonitorDuration
+}
+
 /** 新增返回（duplicated=true 表示已在名单中，未新增行） */
 export interface DoTWatchCreateResult {
   duplicated: boolean
   item: DoTWatchItem
+}
+
+/* ==================== 统一列表（做T 记录 + 监听股票，/do-t/entries） ==================== */
+
+/** 行类型：做T 记录 / 监听股票 */
+export type DoTEntryType = 'RECORD' | 'WATCH'
+export type DoTEntryTypeFilter = 'ALL' | DoTEntryType
+
+/**
+ * 统一状态（跨两张表映射，后端 statusLabel 与前端常量同口径）：
+ *   RECORD：待回买 / 待回卖 / 已完成 / 已结束 / 已过期
+ *   WATCH ：监控中 / 已过期
+ */
+export type DoTEntryStatus =
+  | 'PENDING_BUY'
+  | 'PENDING_SELL'
+  | 'FILLED'
+  | 'ABANDONED'
+  | 'MONITORING'
+  | 'EXPIRED'
+
+/** 统一列表行（两类记录缺失的字段为 null，前端按 entryType 取用） */
+export interface DoTEntry {
+  entryType: DoTEntryType
+  id: number
+  /** RECORD 独有：记录 uuid */
+  recordUuid: string | null
+  /** WATCH 独有：监听行 id（与 id 相同，便于前端复用） */
+  watchId: number | null
+  stockCode: string
+  stockName: string
+  status: DoTEntryStatus
+  statusLabel: string
+  direction: DoTDirection | null
+  openPrice: number | null
+  breakevenClosePrice: number | null
+  targetClosePrice: number | null
+  conditionOrderStatus: DoTConditionOrderStatus | null
+  monitorStartAt: string | null
+  monitorEndAt: string | null
+  remainingText: string | null
+  monitorDuration: DoTMonitorDuration | null
+  targetPrice: number | null
+  note: string | null
+  updatedAt: string | null
+  inHolding: boolean
+  hasTodayRecord: boolean
+}
+
+export interface DoTEntryListResult {
+  list: DoTEntry[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+/** 统一列表查询（entryType/status 为统一口径；dateFrom/dateTo 对 RECORD=trade_date、WATCH=monitor_start_at） */
+export interface DoTEntryQuery {
+  entryType?: DoTEntryTypeFilter
+  status?: DoTEntryStatus | ''
+  dateFrom?: string
+  dateTo?: string
+  stockCode?: string
+  keyword?: string
+  conditionOrderStatus?: DoTConditionOrderStatus | ''
+  sortField?: 'updatedAt' | 'stockCode' | 'status' | 'openPrice'
+  sortOrder?: 'asc' | 'desc'
+  page?: number
+  pageSize?: number
+}
+
+/* ==================== 统一列表批量删除 ==================== */
+
+export interface DoTBatchDeleteItem {
+  entryType: DoTEntryType
+  id: number
+}
+
+export interface DoTBatchDeleteResult {
+  deleted: { records: number; watches: number }
+  total: number
 }

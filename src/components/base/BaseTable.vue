@@ -12,6 +12,7 @@
       ref="tableRef"
       :data="data"
       v-loading="loading"
+      :empty-text="emptyText"
       :stripe="stripe"
       :style="{ width: '100%', fontSize: '13px' }"
       @row-click="handleRowClick"
@@ -210,6 +211,8 @@ const props = withDefaults(defineProps<{
   showIndex?: boolean
   showColumnSettings?: boolean
   columnSettingsStorageKey?: string
+  /** 空数据文案（默认「暂无数据」；页面可按筛选条件自定义） */
+  emptyText?: string
 }>(), {
   loading: false,
   stripe: true,
@@ -224,6 +227,7 @@ const props = withDefaults(defineProps<{
   showIndex: false,
   showColumnSettings: false,
   columnSettingsStorageKey: 'base-table-columns-visibility',
+  emptyText: '暂无数据',
 })
 
 const emit = defineEmits<{

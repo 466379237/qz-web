@@ -33,8 +33,12 @@
           />
         </div>
 
-        <!-- 块2：筹码峰（独立组件 ChipDistributionCard，默认展开） -->
-        <ChipDistributionCard :stock-code="currentHolding?.stockCode" :default-expanded="true" />
+        <!-- 块2：筹码峰（独立组件 ChipDistributionCard，默认展开）；cost-price 传摊入持股+时间成本后的真实成本 -->
+        <ChipDistributionCard
+          :stock-code="currentHolding?.stockCode"
+          :cost-price="costBreakdown?.costPrice || currentHolding?.costPrice"
+          :default-expanded="true"
+        />
 
         <!-- 块3：盈亏趋势（公共组件 ProfitDrawdownChart） -->
         <div class="sub-block">
@@ -68,7 +72,7 @@ import { usePersonalReviewContext } from '../composables/usePersonalReviewContex
 /** 个人复盘共享上下文 */
 const {
   sectionCollapseMap, currentHolding, holdingStore, chartDisplayDays,
-  currentRiskStatus, currentWarningPrice, currentWithdrawalPrice, toggleSection,
+  currentRiskStatus, currentWarningPrice, currentWithdrawalPrice, costBreakdown, toggleSection,
 } = usePersonalReviewContext()
 
 /**

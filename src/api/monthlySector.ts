@@ -73,6 +73,28 @@ export function getSectorMa38Kline(conceptId: number, date?: string) {
   } | null>('/monthly-sectors/ma38-kline', { conceptId, date: date || undefined })
 }
 
+/** 板块成分股（代码 + 名称） */
+export interface SectorMemberItem {
+  stockCode: string
+  stockName: string
+}
+
+/** 板块成分股名单（K线弹窗点击「成分 N 只」时按需拉取）
+ *  妙想 query 优先（概念指数精确成分）、选股接口兜底（行业板块）；
+ *  total 可能大于 members.length（选股接口单次最多返回 200 条） */
+export function getSectorMa38Members(boardCode: string | null | undefined, name: string) {
+  return get<{
+    boardCode: string | null
+    name: string
+    total: number
+    source: 'mx-index' | 'mx-screen'
+    members: SectorMemberItem[]
+  }>('/monthly-sectors/ma38-members', {
+    boardCode: boardCode || undefined,
+    name,
+  }, { timeout: 60000 })
+}
+
 /** 保存全部概念板块38评分（个人复盘完成后落库，幂等） */
 export function saveSectorMa38Scores(data: {
   tradeDate: string

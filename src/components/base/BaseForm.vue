@@ -21,9 +21,20 @@
         :style="field.span ? { gridColumn: `span ${field.span}` } : {}"
       >
           <el-form-item
-            :label="field.label"
             :prop="field.propKey || field.prop"
           >
+            <!-- label 插槽：字段配置了 tooltip 时悬停字段名弹提示（作用/限制说明），否则原样渲染 -->
+            <template #label>
+              <el-tooltip
+                v-if="field.tooltip"
+                :content="field.tooltip"
+                placement="top"
+                effect="dark"
+              >
+                <span class="base-form-label-tip">{{ field.label }}</span>
+              </el-tooltip>
+              <span v-else>{{ field.label }}</span>
+            </template>
             <!-- 字段插槽覆盖 -->
             <slot :name="`field-${field.prop}`" :field="field" :model="model">
               <!-- input -->
@@ -220,6 +231,11 @@ defineExpose({ validate, resetFields, clearValidate, formRef })
 
 .base-form-col {
   min-width: 0;
+}
+
+/* 带 tooltip 的字段名：悬停可查看说明，help 光标暗示可悬停 */
+.base-form-label-tip {
+  cursor: help;
 }
 
 .base-form-display-text {

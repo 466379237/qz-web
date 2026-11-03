@@ -1,7 +1,8 @@
 <!--
- * 日内做T 统计条（列表页顶部）
- * 展示待回买 / 待回卖 / 今日已平 / 未挂条件单 / 区间净收益，
- * 口径与列表筛选一致（由后端 /do-t/stats 按同一组筛选条件计算）。
+ * 统一列表统计条（做T 记录 + 监听股票）
+ * 记录侧：待回买 / 待回卖 / 已完成 / 已结束 / 未挂条件单 / 区间净收益
+ * 监听侧：监控中 / 已过期（统一「已过期」含记录 EXPIRED 与监听过期）
+ * 口径：由后端 /do-t/stats 按同一组筛选计算；统计条忽略类型/状态筛选（始终展示两类合计）。
 -->
 <template>
   <div v-loading="loading" class="dot-stats">
@@ -38,7 +39,10 @@ const items = computed<StatItem[]>(() => {
   return [
     { key: 'pendingBuy', label: '待回买（反T）', value: String(stats?.pendingBuy ?? '-'), valueClass: '' },
     { key: 'pendingSell', label: '待回卖（正T）', value: String(stats?.pendingSell ?? '-'), valueClass: '' },
+    { key: 'monitoring', label: '监控中', value: String(stats?.monitoring ?? '-'), valueClass: '' },
     { key: 'closed', label: '已完成', value: String(stats?.closed ?? '-'), valueClass: '' },
+    { key: 'abandoned', label: '已结束', value: String(stats?.abandoned ?? '-'), valueClass: '' },
+    { key: 'expired', label: '已过期', value: String(stats?.expired ?? '-'), valueClass: '' },
     { key: 'noConditionOrder', label: '未挂条件单', value: String(stats?.noConditionOrder ?? '-'), valueClass: '' },
     {
       key: 'netProfit',

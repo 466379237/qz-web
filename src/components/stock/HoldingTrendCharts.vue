@@ -37,9 +37,10 @@
     </el-collapse-transition>
   </div>
 
-  <!-- 筹码峰（后端估算分布 + 阶段判断标签），默认展开 -->
+  <!-- 筹码峰（后端估算分布 + 阶段判断标签），默认展开；cost-price 传真实成本用于成本参考线 -->
   <ChipDistributionCard
     :stock-code="stockCode"
+    :cost-price="costPrice"
     :default-expanded="true"
   />
 

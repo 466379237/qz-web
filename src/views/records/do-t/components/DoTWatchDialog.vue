@@ -1,39 +1,97 @@
 <!--
- * 做T 监听名单 - 添加/编辑弹窗
- * 代码联想复用项目已有 /stocks/lookup（lookupStock），选中后回填权威名称；
- * 名称缺失时后端仍会用 stockLookupService.resolveNameByCode 兜底解析。
+ * 做T 监听名单 - 添加 / 编辑 / 续期弹窗
+ *
+ * 添加时股票默认「从当前持仓选择」（可搜索、显示持仓数量/成本），
+ * 需要补录非持仓股票时打开开关，改走 /stocks/lookup 联想并打「非持仓」标签；
+ * 监听时长三档必选，底部即时显示「预计监听到 YYYY-MM-DD 15:00」（口径见 utils/doTWatchWindow.ts）。
+ * 表单状态与提交分支在 composables/useDoTWatchForm.ts，本组件只负责模板与事件接线。
 -->
 <template>
   <el-dialog
     v-model="visible"
-    :title="isEdit ? '编辑监听股票' : '添加监听股票'"
-    width="480px"
+    :title="dialogTitle"
+    width="520px"
     destroy-on-close
     @close="handleClose"
   >
-    <el-form label-width="92px" @submit.prevent="handleSubmit">
-      <el-form-item label="股票代码">
-        <el-autocomplete
-          v-model="keywordRef"
-          class="dot-watch-dialog__input"
-          :fetch-suggestions="fetchSuggestions"
-          :disabled="isEdit || submittingRef"
-          placeholder="输入代码或名称，如 600519 / 贵州茅台"
-          value-key="value"
-          clearable
-          @select="handleSelect"
-          @keyup.enter="handleSubmit"
-        >
-          <template #default="{ item }">
-            <span class="dot-watch-dialog__suggest-code">{{ item.code }}</span>
-            <span>{{ item.name }}</span>
-          </template>
-        </el-autocomplete>
+    <el-form label-width="96px" @submit.prevent="handleSubmit">
+      <el-form-item label="股票" required>
+        <template v-if="stockLocked">
+          <span class="dot-watch-dialog__stock">{{ stockDisplay }}</span>
+          <el-tag v-if="item && !item.inHolding" size="small" type="info">非持仓</el-tag>
+        </template>
+
+        <template v-else-if="!manualModeRef">
+          <el-select
+            v-model="selectedHoldingCodeRef"
+            class="dot-watch-dialog__control"
+            filterable
+            clearable
+            :loading="holdingsLoadingRef"
+            placeholder="从当前持仓选择（可搜索名称或代码）"
+            no-data-text="暂无可选持仓"
+            :disabled="submittingRef"
+          >
+            <el-option
+              v-for="h in holdingsRef"
+              :key="h.stockCode"
+              :label="`${h.stockName} ${h.stockCode}`"
+              :value="h.stockCode"
+            >
+              <div class="dot-watch-dialog__option">
+                <span>{{ h.stockName }} <span class="dot-watch-dialog__code">{{ h.stockCode }}</span></span>
+                <span class="dot-watch-dialog__meta">
+                  持仓 {{ h.holdingQuantity }} 股 / 成本 {{ formatPrice(h.avgCostPrice, h.stockCode) }}
+                </span>
+              </div>
+            </el-option>
+          </el-select>
+        </template>
+
+        <template v-else>
+          <el-autocomplete
+            v-model="keywordRef"
+            class="dot-watch-dialog__control"
+            :fetch-suggestions="fetchSuggestions"
+            :disabled="submittingRef"
+            placeholder="输入代码或名称，如 600519 / 贵州茅台"
+            value-key="value"
+            clearable
+            @select="handleSelect"
+          >
+            <template #default="{ item: suggestion }">
+              <span class="dot-watch-dialog__code">{{ suggestion.code }}</span>
+              <span>{{ suggestion.name }}</span>
+            </template>
+          </el-autocomplete>
+          <el-tag size="small" type="info" class="dot-watch-dialog__tag">非持仓</el-tag>
+        </template>
       </el-form-item>
 
-      <el-form-item label="股票名称">
-        <span v-if="selectedNameRef" class="dot-watch-dialog__name">{{ selectedNameRef }}</span>
-        <span v-else class="dot-watch-dialog__hint">未选择联想项时，提交后由后端自动解析名称</span>
+      <el-form-item v-if="!stockLocked" label=" ">
+        <el-switch
+          v-model="manualModeRef"
+          active-text="手动添加非持仓代码"
+          :disabled="submittingRef"
+        />
+        <span v-if="!manualModeRef && holdingsRef.length === 0 && !holdingsLoadingRef" class="dot-watch-dialog__hint">
+          暂无持仓，请先上传快照，或打开开关手动添加
+        </span>
+      </el-form-item>
+
+      <el-form-item label="监听时长" required>
+        <el-radio-group v-model="durationRef" :disabled="submittingRef || isEdit">
+          <el-radio-button v-for="opt in DOT_MONITOR_DURATION_OPTIONS" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
+          </el-radio-button>
+        </el-radio-group>
+        <span v-if="isEdit" class="dot-watch-dialog__hint">修改时长请用列表的「续期」</span>
+      </el-form-item>
+
+      <el-form-item label="预计到期">
+        <span :class="['dot-watch-dialog__preview', previewWarnRef && 'dot-watch-dialog__preview--warn']">
+          {{ previewTextRef }}
+        </span>
       </el-form-item>
 
       <el-form-item label="备注">
@@ -68,7 +126,7 @@
     <template #footer>
       <el-button :disabled="submittingRef" @click="handleClose">取消</el-button>
       <el-button type="primary" :loading="submittingRef" @click="handleSubmit">
-        {{ isEdit ? '保存' : '确定' }}
+        {{ isRenew ? '续期' : isEdit ? '保存' : '确定' }}
       </el-button>
     </template>
   </el-dialog>
@@ -77,18 +135,21 @@
 <script setup lang="ts">
 defineOptions({ name: 'DoTWatchDialog' })
 
-import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { addDoTWatch, updateDoTWatch } from '@/api/doT'
-import { lookupStock } from '@/api/stockPool'
+import { computed, watch } from 'vue'
+import { useDoTWatchForm } from '@/composables/useDoTWatchForm'
+import { formatPrice } from '@/utils/format'
+import { DOT_MONITOR_DURATION_OPTIONS } from '@/utils/doTWatchWindow'
 import type { DoTWatchItem } from '@/types/doT'
 
 const props = withDefaults(defineProps<{
   modelValue: boolean
-  /** 传入表示编辑模式（代码不可改，只改备注/目标价） */
+  /** 传入表示编辑或续期模式（代码不可改） */
   item?: DoTWatchItem | null
+  /** 续期模式：只改时长并重置窗口 */
+  renew?: boolean
 }>(), {
   item: null,
+  renew: false,
 })
 
 const emit = defineEmits<{
@@ -96,125 +157,46 @@ const emit = defineEmits<{
   success: [item: DoTWatchItem | null]
 }>()
 
-interface WatchSuggestion {
-  value: string
-  code: string
-  name: string
-}
-
 const visible = computed({
   get: () => props.modelValue,
   set: (v: boolean) => emit('update:modelValue', v),
 })
 
-const isEdit = computed(() => Boolean(props.item?.id))
+const isEdit = computed(() => Boolean(props.item?.id) && !props.renew)
+const isRenew = computed(() => Boolean(props.item?.id) && props.renew)
+const stockLocked = computed(() => isEdit.value || isRenew.value)
+const dialogTitle = computed(() => (isRenew.value ? '续期监听' : isEdit.value ? '编辑监听股票' : '添加监听股票'))
+const stockDisplay = computed(() => (props.item ? `${props.item.stockName} ${props.item.stockCode}` : ''))
 
-const keywordRef = ref('')
-const selectedCodeRef = ref('')
-const selectedNameRef = ref('')
-const noteRef = ref('')
-const targetPriceRef = ref<number | undefined>(undefined)
-const submittingRef = ref(false)
-const errorRef = ref('')
+const {
+  holdingsRef,
+  holdingsLoadingRef,
+  manualModeRef,
+  selectedHoldingCodeRef,
+  keywordRef,
+  durationRef,
+  noteRef,
+  targetPriceRef,
+  submittingRef,
+  errorRef,
+  previewTextRef,
+  previewWarnRef,
+  reset,
+  fetchSuggestions,
+  handleSelect,
+  submit,
+} = useDoTWatchForm()
 
-/** 打开时按「新增 / 编辑」初始化表单 */
+/** 每次打开按当前模式初始化表单（添加时顺带拉取持仓） */
 watch(() => props.modelValue, (open) => {
-  if (!open) return
-  errorRef.value = ''
-  submittingRef.value = false
-  const item = props.item
-  keywordRef.value = item ? `${item.stockCode} ${item.stockName}` : ''
-  selectedCodeRef.value = item?.stockCode ?? ''
-  selectedNameRef.value = item?.stockName ?? ''
-  noteRef.value = item?.note ?? ''
-  targetPriceRef.value = item?.targetPrice ?? undefined
+  if (open) reset(props.item)
 })
 
-/** 代码/名称联想（复用 /stocks/lookup，不依赖外部输入框自造逻辑） */
-async function fetchSuggestions(query: string, cb: (items: WatchSuggestion[]) => void) {
-  const kw = String(query || '').trim()
-  if (!kw) {
-    cb([])
-    return
-  }
-  try {
-    const res = await lookupStock(kw)
-    const matches = res.data?.matches ?? []
-    cb(matches.slice(0, 10).map((m) => ({ value: `${m.code} ${m.name}`, code: m.code, name: m.name })))
-  } catch {
-    cb([])
-  }
-}
-
-/** 选中联想项：回填代码与名称 */
-function handleSelect(suggestion: WatchSuggestion) {
-  selectedCodeRef.value = suggestion.code
-  selectedNameRef.value = suggestion.name
-}
-
-/** 从输入文本中提取 6 位代码（支持手填代码） */
-function resolveCode(): string {
-  if (selectedCodeRef.value) return selectedCodeRef.value
-  const match = keywordRef.value.trim().match(/^\d{6}/)
-  return match?.[0] ?? ''
-}
-
 async function handleSubmit() {
-  errorRef.value = ''
-  const note = noteRef.value.trim()
-
-  if (isEdit.value && props.item) {
-    submittingRef.value = true
-    try {
-      const res = await updateDoTWatch(props.item.id, {
-        note: note || null,
-        targetPrice: targetPriceRef.value ?? null,
-      })
-      if (res.code !== 0) {
-        errorRef.value = res.message || '保存失败，请稍后重试'
-        return
-      }
-      ElMessage.success('已更新监听信息')
-      emit('success', res.data?.item ?? props.item)
-      visible.value = false
-    } catch {
-      errorRef.value = '网络异常，请稍后重试'
-    } finally {
-      submittingRef.value = false
-    }
-    return
-  }
-
-  const code = resolveCode()
-  if (!code) {
-    errorRef.value = '请输入 6 位股票代码，或从联想列表中选择'
-    return
-  }
-
-  submittingRef.value = true
-  try {
-    const res = await addDoTWatch({
-      stockCode: code,
-      stockName: selectedNameRef.value || undefined,
-      note: note || undefined,
-      targetPrice: targetPriceRef.value ?? undefined,
-    })
-    if (res.code !== 0) {
-      errorRef.value = res.message || '添加失败，请稍后重试'
-      return
-    }
-    if (res.data?.duplicated) {
-      ElMessage.warning('该股票已在监听名单中，无需重复添加')
-    } else {
-      ElMessage.success('已加入监听名单')
-    }
-    emit('success', res.data?.item ?? null)
-    visible.value = false
-  } catch {
-    errorRef.value = '网络异常，请稍后重试'
-  } finally {
-    submittingRef.value = false
-  }
+  const result = await submit({ item: props.item, renew: props.renew })
+  if (!result.ok) return
+  emit('success', result.item)
+  visible.value = false
 }
 
 function handleClose() {
@@ -223,20 +205,48 @@ function handleClose() {
 </script>
 
 <style scoped>
-.dot-watch-dialog__input {
+.dot-watch-dialog__control {
   width: 100%;
 }
 
-.dot-watch-dialog__suggest-code {
+.dot-watch-dialog__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dot-watch-dialog__code {
+  margin-right: 4px;
+  font-weight: 600;
+  font-family: var(--font-mono, monospace);
+}
+
+.dot-watch-dialog__meta {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.dot-watch-dialog__stock {
   margin-right: 8px;
   font-weight: 600;
 }
 
-.dot-watch-dialog__name {
-  font-weight: 600;
+.dot-watch-dialog__tag {
+  margin-left: 8px;
+}
+
+.dot-watch-dialog__preview {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.dot-watch-dialog__preview--warn {
+  color: var(--el-color-warning);
 }
 
 .dot-watch-dialog__hint {
+  margin-left: 8px;
   font-size: 11px;
   color: var(--text-tertiary);
 }

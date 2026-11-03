@@ -56,7 +56,8 @@
           <VChart :option="displayOption" autoresize style="height: 320px;" />
           <div v-if="displayedDistribution" class="chip-metrics">
             <span>获利比例：<b :class="displayedDistribution.profitRatio >= 50 ? 'chip-metrics--profit' : 'chip-metrics--loss'">{{ displayedDistribution.profitRatio }}%</b></span>
-            <span>平均成本：<b>¥{{ formatPrice(displayedDistribution.avgCost, stockCode) }}</b></span>
+            <span>筹码平均成本：<b>¥{{ formatPrice(displayedDistribution.avgCost, stockCode) }}</b></span>
+            <span v-if="costPrice != null">我的成本：<b class="chip-metrics--cost">¥{{ formatPrice(costPrice, stockCode) }}</b></span>
             <span>主峰价位：<b>¥{{ formatPrice(displayedDistribution.peakPrice, stockCode) }}</b></span>
             <span>90%集中度：<b>{{ displayedDistribution.concentration90 }}%</b></span>
             <span v-if="displayHolderInfo">股东户数：<b>{{ formatWan(displayHolderInfo.holderNum) }}</b><span class="chip-metrics__sub" v-if="displayHolderInfo.holderDataDate">（{{ displayHolderInfo.holderDataDate }}）</span></span>
@@ -101,6 +102,11 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  /** 真实成本（摊入持股成本+时间成本后的每股成本），有值时图表成本线与「我的成本」指标用它 */
+  costPrice: {
+    type: [Number, null],
+    default: null,
+  },
 })
 
 const expanded = ref(props.defaultExpanded)
@@ -121,7 +127,7 @@ const {
   isViewingHistory,
   metricDeltas,
   selectDate,
-} = useChipDistribution({ stockCode: toRef(props, 'stockCode') })
+} = useChipDistribution({ stockCode: toRef(props, 'stockCode'), userCost: toRef(props, 'costPrice') })
 
 // ===== 播放功能：从最早期快照逐日推进到最新(今日) =====
 /** 是否正在播放 */
@@ -329,6 +335,11 @@ function diffClass(diff) {
 
 .chip-metrics--loss {
   color: #409eff;
+}
+
+/* 我的成本：真实成本（含持股+时间成本），弱化蓝色以区别于筹码口径 */
+.chip-metrics--cost {
+  color: #e6a23c;
 }
 
 /* 历史对比行 */

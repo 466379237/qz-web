@@ -262,7 +262,7 @@
                 :ma38-default="true"
               />
             </div>
-            <ChipDistributionCard :stock-code="stockCode" :default-expanded="true" />
+            <ChipDistributionCard :stock-code="stockCode" :cost-price="item?.costPrice" :default-expanded="true" />
             <div class="chart-block">
               <ProfitDrawdownChart
                 :snapshots="snapshotHistory"

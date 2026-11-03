@@ -12,8 +12,8 @@ defineOptions({ name: 'SectorMa38KlineDialog' })
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import VChart from 'vue-echarts'
 import 'echarts'
-import { getSectorMa38Kline } from '@/api/monthlySector'
-import type { SectorMa38KlineBar } from '@/api/monthlySector'
+import { getSectorMa38Kline, getSectorMa38Members } from '@/api/monthlySector'
+import type { SectorMa38KlineBar, SectorMemberItem } from '@/api/monthlySector'
 import type { SectorMa38IndicatorItem } from '@/types'
 import { calcMa3Ma8 } from '@/utils/techIndicators'
 
@@ -51,6 +51,16 @@ const loading = ref(false)
 const klines = ref<SectorMa38KlineBar[] | null>(null)
 const tradeDate = ref<string | null>(null)
 
+/** 成分股名单弹窗状态（点击「成分 N 只」打开） */
+const membersVisible = ref(false)
+const membersLoading = ref(false)
+const membersError = ref('')
+const memberKeyword = ref('')
+const members = ref<SectorMemberItem[]>([])
+const membersTotal = ref(0)
+/** 当前板块名单缓存（index 切回同一板块不重复请求） */
+const membersCache = new Map<string, SectorMemberItem[]>()
+
 /** 打开或索引切换时，拉取当前板块已落库的K线序列 */
 async function load() {
   const cid = current.value?.conceptId
@@ -81,13 +91,89 @@ watch(
   },
 )
 
+/** 当前板块名单缓存键（板块码 + 名称） */
+const membersKey = computed(() =>
+  current.value ? `${current.value.boardCode || ''}|${current.value.name || ''}` : '',
+)
+
+/** 名单搜索过滤：代码或名称包含关键词 */
+const filteredMembers = computed(() => {
+  const kw = memberKeyword.value.trim().toLowerCase()
+  if (!kw) return members.value
+  return members.value.filter(
+    (m) => m.stockCode.toLowerCase().includes(kw) || m.stockName.toLowerCase().includes(kw),
+  )
+})
+
+/** 名单弹窗标题：优先展示接口实际总数 */
+const membersTitle = computed(() => {
+  const name = current.value?.name || '板块'
+  const total = membersTotal.value || stockCount.value
+  return `${name} · 成分股（${total}）`
+})
+
+/** 拉取当前板块成分股名单（妙想 query 优先 / 选股接口兜底） */
+async function fetchMembers() {
+  const cur = current.value
+  if (!cur) return
+  // 固定本次请求对应的板块键，避免请求期间切板块把结果写到错误的缓存项
+  const requestKey = `${cur.boardCode || ''}|${cur.name || ''}`
+  membersLoading.value = true
+  membersError.value = ''
+  try {
+    const res = await getSectorMa38Members(cur.boardCode, cur.name)
+    const data = res.data
+    if (res.code === 0 && data?.members?.length) {
+      members.value = data.members
+      membersTotal.value = data.total || data.members.length
+      membersCache.set(requestKey, data.members)
+    } else {
+      members.value = []
+      membersTotal.value = 0
+      membersError.value = res.message || '成分股获取失败，请稍后重试'
+    }
+  } catch {
+    // HTTP 错误已由 request 拦截器提示，这里保留弹窗内可重试入口
+    members.value = []
+    membersTotal.value = 0
+    membersError.value = '成分股获取失败，请稍后重试'
+  } finally {
+    membersLoading.value = false
+  }
+}
+
+/** 点击「成分 N 只」：命中缓存直接展示，否则打开弹窗并拉取 */
+function openMembers() {
+  const cur = current.value
+  if (!cur || (!cur.boardCode && !cur.name)) return
+  memberKeyword.value = ''
+  membersError.value = ''
+  const cached = membersCache.get(membersKey.value)
+  if (cached?.length) {
+    members.value = cached
+    membersTotal.value = cached.length
+    membersVisible.value = true
+    return
+  }
+  members.value = []
+  membersTotal.value = 0
+  membersVisible.value = true
+  fetchMembers()
+}
+
+/** 切换板块时关闭名单弹窗，避免名单与当前板块错位 */
+watch(() => props.index, () => {
+  membersVisible.value = false
+})
+
 /**
  * 键盘左右箭头切换板块
  * 仅弹窗打开时生效，循环切换；切换后触发 update:index 交由父组件更新索引，
  * 继而触发上方 watch 重载对应板块的K线
  */
 function onKeydown(e: KeyboardEvent) {
-  if (!props.modelValue) return
+  // 成分名单弹窗打开时屏蔽切换，避免背景板块与名单错位
+  if (!props.modelValue || membersVisible.value) return
   const total = props.sectors?.length || 0
   if (total < 2) return
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -223,7 +309,15 @@ const dialogTitle = computed(() => {
     <div class="ma38-kline-body">
       <div class="ma38-kline-meta">
         <span v-if="tradeDate" class="meta-date">交易日：{{ tradeDate }}</span>
-        <span class="meta-count">成分 {{ stockCount }} 只</span>
+        <el-button
+          v-if="current && (current.boardCode || current.name)"
+          link
+          type="primary"
+          size="small"
+          class="meta-count meta-count--clickable"
+          @click="openMembers"
+        >成分 {{ stockCount }} 只</el-button>
+        <span v-else class="meta-count">成分 {{ stockCount }} 只</span>
         <span v-if="(sectors?.length ?? 0) > 1" class="meta-hint">键盘 ← → 切换板块</span>
       </div>
 
@@ -245,6 +339,45 @@ const dialogTitle = computed(() => {
       </div>
     </div>
   </el-dialog>
+
+  <!-- 成分股名单弹窗：点击「成分 N 只」打开，支持搜索（二级弹窗叠加在K线弹窗之上） -->
+  <el-dialog
+    v-model="membersVisible"
+    :title="membersTitle"
+    width="560px"
+    append-to-body
+    destroy-on-close
+    class="ma38-members-dialog"
+  >
+    <div class="ma38-members">
+      <el-input
+        v-model="memberKeyword"
+        size="small"
+        clearable
+        placeholder="搜索代码或名称"
+        class="ma38-members__search"
+      />
+      <div v-loading="membersLoading" class="ma38-members__body">
+        <el-table v-if="filteredMembers.length" :data="filteredMembers" size="small" border height="420">
+          <el-table-column type="index" label="#" width="56" />
+          <el-table-column prop="stockCode" label="代码" width="110" />
+          <el-table-column prop="stockName" label="名称" min-width="140" show-overflow-tooltip />
+        </el-table>
+        <el-empty
+          v-else-if="!membersLoading"
+          :description="membersError || '暂无成分股数据'"
+          :image-size="60"
+        />
+      </div>
+      <div v-if="membersTotal > members.length" class="ma38-members__tip">
+        共 {{ membersTotal }} 只，当前展示前 {{ members.length }} 只
+      </div>
+    </div>
+    <template #footer>
+      <el-button v-if="membersError" size="small" @click="fetchMembers">重新获取</el-button>
+      <el-button size="small" @click="membersVisible = false">关闭</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -261,6 +394,25 @@ const dialogTitle = computed(() => {
 }
 .meta-hint,
 .meta-count {
+  color: var(--text-tertiary, #86909c);
+}
+.meta-count--clickable {
+  padding: 0;
+  height: auto;
+  font-size: 12px;
+  color: var(--el-color-primary);
+}
+
+/* 成分股名单弹窗 */
+.ma38-members__search {
+  margin-bottom: 8px;
+}
+.ma38-members__body {
+  min-height: 200px;
+}
+.ma38-members__tip {
+  margin-top: 6px;
+  font-size: 12px;
   color: var(--text-tertiary, #86909c);
 }
 

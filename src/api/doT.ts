@@ -1,8 +1,12 @@
 import { get, post, put, patch, del } from './request'
 import type { ApiResponse } from '@/types'
 import type {
+  DoTBatchDeleteItem,
+  DoTBatchDeleteResult,
   DoTConfigResult,
   DoTCreatePayload,
+  DoTEntryListResult,
+  DoTEntryQuery,
   DoTListQuery,
   DoTListResult,
   DoTMarkConditionPayload,
@@ -13,6 +17,8 @@ import type {
   DoTWatchCreatePayload,
   DoTWatchCreateResult,
   DoTWatchListResult,
+  DoTWatchRenewPayload,
+  DoTWatchStatusFilter,
   DoTWatchUpdatePayload,
   DoTWatchItem,
 } from '@/types/doT'
@@ -35,9 +41,21 @@ export function getDoTRecords(query?: DoTListQuery): Promise<ApiResponse<DoTList
   return get<DoTListResult>(`${BASE}/records`, query as Record<string, any> | undefined)
 }
 
-/** 统计摘要 */
-export function getDoTStats(query?: DoTListQuery): Promise<ApiResponse<DoTStats>> {
-  return get<DoTStats>(`${BASE}/stats`, query as Record<string, any> | undefined)
+/** 统一列表（做T 记录 + 监听股票，服务端分页；抽屉/详情仍走 /records 与 /watchlist） */
+export function getDoTEntries(query?: DoTEntryQuery): Promise<ApiResponse<DoTEntryListResult>> {
+  return get<DoTEntryListResult>(`${BASE}/entries`, query as Record<string, any> | undefined)
+}
+
+/** 统一列表批量删除（两类混合，整批事务；≤100） */
+export function batchDeleteDoTEntries(
+  items: DoTBatchDeleteItem[],
+): Promise<ApiResponse<DoTBatchDeleteResult>> {
+  return post<DoTBatchDeleteResult>(`${BASE}/entries/batch-delete`, { items })
+}
+
+/** 统计摘要（兼容旧的记录列表筛选与新的统一列表筛选） */
+export function getDoTStats(query?: Record<string, any>): Promise<ApiResponse<DoTStats>> {
+  return get<DoTStats>(`${BASE}/stats`, query)
 }
 
 /** 详情（首腿 + 成交明细 + 条件单流水） */
@@ -87,19 +105,29 @@ export function markDoTConditionOrder(
 
 /* ==================== 做T 监听名单（「准备做T」股票，P0 只落数据） ==================== */
 
-/** 监听名单（含上限，前端展示 n/max） */
-export function getDoTWatchlist(): Promise<ApiResponse<DoTWatchListResult>> {
-  return get<DoTWatchListResult>(`${BASE}/watchlist`)
+/** 监听名单（含上限与过期统计；status 默认 active） */
+export function getDoTWatchlist(
+  status: DoTWatchStatusFilter = 'active',
+): Promise<ApiResponse<DoTWatchListResult>> {
+  return get<DoTWatchListResult>(`${BASE}/watchlist`, { status })
 }
 
-/** 添加监听（重复代码后端幂等返回 duplicated=true） */
+/** 添加监听（时长必填；重复代码后端幂等返回 duplicated=true） */
 export function addDoTWatch(data: DoTWatchCreatePayload): Promise<ApiResponse<DoTWatchCreateResult>> {
   return post<DoTWatchCreateResult>(`${BASE}/watchlist`, data)
 }
 
-/** 改备注 / 目标买入价 */
+/** 改备注 / 目标买入价（时长不走这里） */
 export function updateDoTWatch(id: number, data: DoTWatchUpdatePayload): Promise<ApiResponse<{ item: DoTWatchItem }>> {
   return patch<{ item: DoTWatchItem }>(`${BASE}/watchlist/${id}`, data)
+}
+
+/** 续期：重置监听起始并回 ACTIVE */
+export function renewDoTWatch(
+  id: number,
+  data: DoTWatchRenewPayload,
+): Promise<ApiResponse<{ item: DoTWatchItem }>> {
+  return post<{ item: DoTWatchItem }>(`${BASE}/watchlist/${id}/renew`, data)
 }
 
 /** 移除监听（软删，重新添加会恢复原行） */

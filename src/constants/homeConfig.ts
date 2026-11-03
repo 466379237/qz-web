@@ -30,6 +30,7 @@ const DirectionStockCard = defineAsyncComponent(() => import('@/views/home/compo
 const SectorMa38DirectionCard = defineAsyncComponent(() => import('@/views/home/components/SectorMa38DirectionCard.vue'))
 const GridMonitorCard = defineAsyncComponent(() => import('@/views/home/components/GridMonitorCard.vue'))
 const DoTCard = defineAsyncComponent(() => import('@/views/home/components/DoTCard.vue'))
+const HoldingsChangeCard = defineAsyncComponent(() => import('@/views/home/components/HoldingsChangeCard.vue'))
 
 /** 首页卡片默认展示顺序（即原始固定顺序） */
 export const HOME_CARD_DEFAULT_ORDER: string[] = [
@@ -67,6 +68,7 @@ export const HOME_CARD_NAME_MAP: Record<string, string> = {
   directionDown: '战法方向 · 看跌',
   sectorBull: '板块评分 · 看涨',
   sectorBear: '板块评分 · 看跌',
+  holdingsChange: '持仓盈亏榜（交易日模式）',
 }
 
 /** 首页卡片目录：按 id 建立组件引用映射，供首页 v-for 动态渲染 */
@@ -86,6 +88,57 @@ export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   directionDown: DirectionStockCard,
   sectorBull: SectorMa38DirectionCard,
   sectorBear: SectorMa38DirectionCard,
+  holdingsChange: HoldingsChangeCard,
+}
+
+/*
+ * 三模式改版（方案A · 分区聚焦）：
+ * - 交易日模式按 HOME_MODE_TRADING_ORDER 静态布局（信号区→止损行→主区→周月速览），
+ *   不依赖 home_card_order 拖拽顺序；
+ * - 周复盘/月复盘模式沿用现有 home_card_order + home_card_enabled 配置全量渲染。
+ */
+
+/** 首页模式定义（id 与切换器副标题） */
+export const HOME_MODES = [
+  { id: 'trading', label: '交易日', sub: '盘中 / 复盘日' },
+  { id: 'weekly', label: '周复盘', sub: '周末固定动作' },
+  { id: 'monthly', label: '月复盘', sub: '月初固定动作' },
+] as const
+
+export type HomeModeId = (typeof HOME_MODES)[number]['id']
+
+/** 交易日模式卡片布局顺序：信号区 3 张 → 止损行组 → 主区（持仓盈亏榜+战法看涨）→ 次区（板块热度+战法看跌） */
+export const HOME_MODE_TRADING_ORDER: string[] = [
+  'marketBreadth',
+  'gridMonitor',
+  'doT',
+  'stopLossRisk',
+  'holdingsChange',
+  'directionUp',
+  'hotspotToday',
+  'directionDown',
+]
+
+/** 交易日模式隐藏的卡片（周复盘/月复盘模式仍按现有配置渲染） */
+export const HOME_MODE_TRADING_HIDDEN_IDS: string[] = [
+  'pendingPlans',
+  'memos',
+  'sourceRatio',
+  'watchStocks',
+  'monthSectorPlan',
+  'sectorBull',
+  'sectorBear',
+]
+
+/** 周·月速览折叠条内嵌卡片（交易日模式底部） */
+export const HOME_DIGEST_CARD_IDS: string[] = ['weekAnalysis', 'monthSectorPlan', 'memos']
+
+/**
+ * 校验首页模式 id，非法值回退 trading。
+ */
+export function normalizeHomeMode(mode: string | null | undefined): HomeModeId {
+  const known = new Set(HOME_MODES.map((m) => m.id))
+  return known.has(mode as HomeModeId) ? (mode as HomeModeId) : 'trading'
 }
 
 /**

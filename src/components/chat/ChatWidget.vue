@@ -1,6 +1,13 @@
 <template>
-  <!-- 悬浮气泡 -->
-  <div v-show="!store.visible" class="chat-fab" @click="store.toggle()">
+  <!-- 悬浮气泡（按住可拖动，原地点击才打开面板） -->
+  <div
+    ref="fabRef"
+    v-show="!store.visible"
+    class="chat-fab"
+    :class="{ 'is-dragging': fabDragging }"
+    :style="fabStyle"
+    @pointerdown="onFabPointerDown"
+  >
     <el-icon :size="22"><ChatDotRound /></el-icon>
     <span class="chat-fab__label">问 AI</span>
   </div>
@@ -137,7 +144,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, reactive, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatDotRound, Files, Plus, Close, Delete } from '@element-plus/icons-vue'
 import { useChatStore } from '@/stores/chat'
@@ -145,6 +152,75 @@ import { previewStock } from '@/api/chat'
 import ChatMessageItem from './ChatMessageItem.vue'
 
 const store = useChatStore()
+
+/* ---------- 悬浮球拖动 ---------- */
+/** 位移超过该像素才判定为拖动，否则视为点击打开面板 */
+const FAB_DRAG_THRESHOLD = 3
+
+const fabRef = ref<HTMLElement | null>(null)
+const fabDragging = ref(false)
+/** 拖动后的位置（left/top），null 表示使用默认 right/bottom 定位 */
+const fabPos = reactive<{ x: number | null; y: number | null }>({ x: null, y: null })
+/** 拖动起始快照：指针起点 + 气泡原始位置 */
+let fabDragStart = { px: 0, py: 0, ox: 0, oy: 0 }
+/** 本次按压是否发生了真实拖动（区分点击） */
+let fabMoved = false
+
+const fabStyle = computed(() =>
+  fabPos.x == null || fabPos.y == null
+    ? undefined
+    : { left: `${fabPos.x}px`, top: `${fabPos.y}px`, right: 'auto', bottom: 'auto' },
+)
+
+/** 限制气泡不被拖出视口 */
+function clampFabPos(x: number, y: number) {
+  const w = fabRef.value?.offsetWidth ?? 54
+  const h = fabRef.value?.offsetHeight ?? 54
+  return {
+    x: Math.min(Math.max(x, 0), window.innerWidth - w),
+    y: Math.min(Math.max(y, 0), window.innerHeight - h),
+  }
+}
+
+function onFabPointerDown(e: PointerEvent) {
+  // 仅响应鼠标左键 / 触摸 / 笔，排除右键
+  if (e.button !== 0) return
+  const el = fabRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  fabDragStart = { px: e.clientX, py: e.clientY, ox: rect.left, oy: rect.top }
+  fabMoved = false
+  // 按下即切到 left/top 定位，保证拖动过程中坐标系一致
+  fabPos.x = rect.left
+  fabPos.y = rect.top
+  window.addEventListener('pointermove', onFabPointerMove)
+  window.addEventListener('pointerup', onFabPointerUp)
+}
+
+function onFabPointerMove(e: PointerEvent) {
+  const dx = e.clientX - fabDragStart.px
+  const dy = e.clientY - fabDragStart.py
+  // 位移过小不处理，避免轻微抖动误判为拖动
+  if (!fabMoved && Math.hypot(dx, dy) < FAB_DRAG_THRESHOLD) return
+  fabMoved = true
+  fabDragging.value = true
+  const p = clampFabPos(fabDragStart.ox + dx, fabDragStart.oy + dy)
+  fabPos.x = p.x
+  fabPos.y = p.y
+}
+
+function onFabPointerUp() {
+  window.removeEventListener('pointermove', onFabPointerMove)
+  window.removeEventListener('pointerup', onFabPointerUp)
+  fabDragging.value = false
+  // 未拖动 = 原地点击，保持原有开合行为
+  if (!fabMoved) store.toggle()
+}
+
+onUnmounted(() => {
+  window.removeEventListener('pointermove', onFabPointerMove)
+  window.removeEventListener('pointerup', onFabPointerUp)
+})
 
 const draft = ref('')
 const stockInput = ref('')
@@ -335,6 +411,17 @@ onMounted(() => {
 .chat-fab:hover {
   transform: translateY(-2px);
   box-shadow: 0 12px 26px rgba(47, 107, 255, 0.44);
+}
+/* 拖动中：禁用 hover 位移与文字选中，抓取手势更明确 */
+.chat-fab {
+  touch-action: none;
+  user-select: none;
+}
+.chat-fab.is-dragging {
+  transition: none;
+  transform: none;
+  cursor: grabbing;
+  opacity: 0.92;
 }
 .chat-fab__label {
   font-size: 10px;

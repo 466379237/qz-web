@@ -29,6 +29,8 @@ export interface WeeklyStockData {
   quantity: number
   trendType: string | null
   trendDays: number | null
+  /** 数据实际所属快照日期（仅当前周兜底时有值） */
+  dataDate?: string | null
   days: WeeklyStockDay[]
 }
 
@@ -36,6 +38,12 @@ export interface WeeklyStockData {
 export interface WeekDataResult {
   weekStartDate: string
   weekEndDate: string
+  /** 所选周是否包含今天 */
+  isCurrentWeek?: boolean
+  /** 当前周无快照时是否使用上一交易日快照兜底 */
+  fallback?: boolean
+  /** 兜底数据实际快照日期 YYYY-MM-DD */
+  dataDate?: string | null
   stocks: WeeklyStockData[]
 }
 
@@ -58,6 +66,8 @@ export interface WeeklyStockRow {
   quantity: number | null
   trendType: string | null
   trendDays: number | null
+  /** 数据实际所属快照日期（仅当前周兜底时有值） */
+  dataDate: string | null
   /** 决策（空串 = 未决策） */
   decision: string
   /** 决策理由 */

@@ -21,9 +21,10 @@ export const STAGE_TAG_TYPE = {
 /**
  * 筹码峰横向条形图 option 生成（纯函数，今日/历史快照共用）
  * yAxis=价格档（category，下低上高），获利盘（价≤现价）红、套牢盘蓝
- * markLine 标现价与平均成本；tooltip 显示档位筹码占比
+ * markLine 标现价与成本；tooltip 显示档位筹码占比
+ * 成本线优先用 userCost（摊入持股成本+时间成本后的真实成本），无则回退筹码加权平均成本
  */
-export function buildChipOption(dist, code) {
+export function buildChipOption(dist, code, userCost = null) {
   if (!dist || !dist.bins?.length) return null
 
   const total = dist.bins.reduce((s, b) => s + (b.shares || 0), 0) || 1
@@ -46,7 +47,10 @@ export function buildChipOption(dist, code) {
     return priceLabels[best]
   }
   const currentLabel = snapLabel(dist.currentPrice)
-  const costLabel = snapLabel(dist.avgCost)
+  // 成本参考价：真实成本（持股成本+时间成本摊入）优先，否则用筹码分布加权平均成本
+  const validUserCost = Number.isFinite(Number(userCost)) && Number(userCost) > 0 ? Number(userCost) : null
+  const costPrice = validUserCost ?? dist.avgCost
+  const costLabel = snapLabel(costPrice)
 
   return {
     tooltip: {
@@ -100,7 +104,7 @@ export function buildChipOption(dist, code) {
           itemStyle: { color: b.isProfit ? '#f56c6c' : '#409eff' },
         })),
         barWidth: '72%',
-        // 现价与平均成本参考线（横向图用 yAxis 值定位）
+        // 现价与成本参考线（横向图用 yAxis 值定位）
         markLine: {
           silent: true,
           symbol: 'none',
@@ -115,9 +119,9 @@ export function buildChipOption(dist, code) {
             },
             {
               yAxis: costLabel,
-              name: '平均成本',
+              name: '成本',
               lineStyle: { color: '#909399' },
-              label: { formatter: `成本 ${dist.avgCost.toFixed(digits)}`, color: '#909399' },
+              label: { formatter: `成本 ${costPrice.toFixed(digits)}`, color: '#909399' },
             },
           ],
         },
@@ -138,6 +142,7 @@ const METRIC_DEFS = [
 /**
  * @param {Object} params
  * @param {import('vue').Ref<string>|string} params.stockCode - 股票代码
+ * @param {import('vue').Ref<number|null>|number|null} [params.userCost] - 真实成本（摊入持股成本+时间成本），有值时成本线用它替代筹码平均成本
  * @returns {{
  *   chipData, chipLoading, distribution, stage, stageLabel, stageTagType, stageReason, stageReasons, chipOption,
  *   history: import('vue').Ref, historyDates: import('vue').ComputedRef, selectedDate: import('vue').Ref,
@@ -146,12 +151,14 @@ const METRIC_DEFS = [
  * }}
  */
 export function useChipDistribution(params) {
-  const { stockCode } = params
+  const { stockCode, userCost } = params
 
   /** 统一解包 ref/原始值（与 useHoldingTrendCharts 惯例一致） */
   const unwrap = (v) => (v && typeof v === 'object' && 'value' in v ? unref(v) : v)
 
   const stockCodeValue = computed(() => (unwrap(stockCode) || '').toString())
+  /** 真实成本（可能为 ref/原始值），构造 option 时透传给成本参考线 */
+  const userCostValue = computed(() => unwrap(userCost) ?? null)
 
   /** 筹码概览数据（null 表示无数据/请求失败，前端展示空态） */
   const chipData = ref(null)
@@ -228,7 +235,7 @@ export function useChipDistribution(params) {
   const stageReasons = computed(() => stage.value?.reasons || [])
 
   /** 今日实时筹码峰 option */
-  const chipOption = computed(() => buildChipOption(distribution.value, stockCodeValue.value))
+  const chipOption = computed(() => buildChipOption(distribution.value, stockCodeValue.value, userCostValue.value))
 
   // ===== 历史回溯 =====
   /** 最近一条已存快照（= 今日/最新基准） */
@@ -250,7 +257,7 @@ export function useChipDistribution(params) {
     selectedSnapshot.value ? selectedSnapshot.value.distribution : distribution.value,
   )
   /** 展示用 option（历史/实时共用同一构造器） */
-  const displayOption = computed(() => buildChipOption(displayedDistribution.value, stockCodeValue.value))
+  const displayOption = computed(() => buildChipOption(displayedDistribution.value, stockCodeValue.value, userCostValue.value))
 
   /** 展示用阶段信息 */
   const displayStage = computed(() => (selectedSnapshot.value ? selectedSnapshot.value.stage : stage.value))

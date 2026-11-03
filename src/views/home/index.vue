@@ -1,8 +1,8 @@
 <!--
- * 系统首页（可配置顺序 · 前3列3栏 + 其余2列瀑布流）
- * 顶部 KPI 统计条固定置顶；其余卡片按 settings/common「首页配置」中的顺序动态渲染。
- * 布局：前 3 张卡片 3 列并排一行（home-featured），第 4 张起进入 2 列瀑布流（home-waterfall）。
- * 顺序来源：sys_configs.house_card_order（getSysConfigByKey），缺省/异常回退默认顺序。
+ * 系统首页（三模式 · 方案A 分区聚焦）
+ * 顶部模式切换器（交易日/周复盘/月复盘，localStorage 记忆 + 交易日自动默认）：
+ * - 交易日模式：静态布局（信号区3列 → 止损行组 → 持仓盈亏榜+战法看涨 → 板块热度+战法看跌 → 周·月速览折叠条）；
+ * - 周复盘/月复盘模式：沿用 KPI 条 + sys_configs 配置顺序动态渲染（前3张3列，其余2列瀑布流）。
  * 数据来源：GET /api/v1/home/overview（聚合，含 riskStocks）
  *          + GET /api/v1/investment/hotspots/snapshot（热点快照）
  *          + GET /api/v1/investment/market/breadth（大盘广度，风向卡自取）
@@ -24,19 +24,19 @@
       />
 
       <div class="home-toolbar">
-        <span class="home-toolbar__hint">前 3 张 3 列展示，其余 2 列瀑布流（顺序可在「设置 → 首页配置」调整）</span>
+        <HomeModeTabs />
         <el-button size="small" :loading="loading" @click="refresh">刷新</el-button>
       </div>
 
       <!-- 顶部 KPI 统计条（固定置顶） -->
       <KpiOverview :holdings="overview.holdings" />
 
-      <!-- 按配置顺序线性分段：featured（首批普通卡 3 列）/ rowGroup（行组独占整行）/ waterfall（普通卡 2 列瀑布流） -->
-      <template v-for="(seg, segIndex) in renderSegments" :key="`${seg.type}-${segIndex}`">
-        <!-- 首批普通卡：3 列并排一行 -->
-        <div v-if="seg.type === 'featured'" class="home-featured">
+      <!-- 交易日模式：静态分区布局（不依赖 home_card_order 配置） -->
+      <template v-if="isTradingMode">
+        <!-- 信号区：风向 / 网格 / 做T 3 列并排 -->
+        <div class="home-featured">
           <component
-            v-for="card in seg.cards"
+            v-for="card in tradingSignalCards"
             :key="card.id"
             :is="card.component"
             v-bind="card.props"
@@ -44,25 +44,74 @@
           />
         </div>
 
-        <!-- 行组：整行独占（如临近止损三卡同排），不进入双列瀑布流 -->
-        <div v-else-if="seg.type === 'rowGroup'" class="home-row-group">
+        <!-- 止损行组：独占整行 -->
+        <div class="home-row-group">
           <component
-            :is="seg.card.component"
-            v-bind="seg.card.props"
-            :ref="(el: any) => handleCardRef(seg.card.id, el)"
+            :is="tradingRiskCard.component"
+            v-bind="tradingRiskCard.props"
           />
         </div>
 
-        <!-- 其余普通卡：2 列瀑布流（类似小红书，按 DOM 顺序自上而下填充） -->
-        <div v-else-if="seg.cards.length" class="home-waterfall">
-          <div v-for="card in seg.cards" :key="card.id" class="home-waterfall__item">
+        <!-- 主区：持仓盈亏榜（2/3） + 战法方向看涨（1/3） -->
+        <div class="home-trading-main">
+          <component :is="tradingMainCards[0].component" v-bind="tradingMainCards[0].props" />
+          <div class="home-trading-main__side">
+            <component :is="tradingMainCards[1].component" v-bind="tradingMainCards[1].props" />
+          </div>
+        </div>
+
+        <!-- 次区：热点风向 · 今天 + 战法方向看跌 -->
+        <div class="home-trading-second">
+          <component :is="tradingSecondCards[0].component" v-bind="tradingSecondCards[0].props" />
+          <component :is="tradingSecondCards[1].component" v-bind="tradingSecondCards[1].props" />
+        </div>
+
+        <!-- 周·月速览：默认收起，展开显示周分析 / 本月板块计划 / 备忘录 -->
+        <HomeDigestBar>
+          <component
+            v-for="card in digestCards"
+            :key="card.id"
+            :is="card.component"
+            v-bind="card.props"
+            :ref="(el: any) => handleCardRef(card.id, el)"
+          />
+        </HomeDigestBar>
+      </template>
+
+      <!-- 周复盘/月复盘模式：按配置顺序线性分段（featured / rowGroup / waterfall） -->
+      <template v-else>
+        <template v-for="(seg, segIndex) in renderSegments" :key="`${seg.type}-${segIndex}`">
+          <!-- 首批普通卡：3 列并排一行 -->
+          <div v-if="seg.type === 'featured'" class="home-featured">
             <component
+              v-for="card in seg.cards"
+              :key="card.id"
               :is="card.component"
               v-bind="card.props"
               :ref="(el: any) => handleCardRef(card.id, el)"
             />
           </div>
-        </div>
+
+          <!-- 行组：整行独占（如临近止损三卡同排），不进入双列瀑布流 -->
+          <div v-else-if="seg.type === 'rowGroup'" class="home-row-group">
+            <component
+              :is="seg.card.component"
+              v-bind="seg.card.props"
+              :ref="(el: any) => handleCardRef(seg.card.id, el)"
+            />
+          </div>
+
+          <!-- 其余普通卡：2 列瀑布流（类似小红书，按 DOM 顺序自上而下填充） -->
+          <div v-else-if="seg.cards.length" class="home-waterfall">
+            <div v-for="card in seg.cards" :key="card.id" class="home-waterfall__item">
+              <component
+                :is="card.component"
+                v-bind="card.props"
+                :ref="(el: any) => handleCardRef(card.id, el)"
+              />
+            </div>
+          </div>
+        </template>
       </template>
     </div>
   </div>
@@ -83,12 +132,22 @@ import {
   HOME_CARD_ENABLED_CONFIG_KEY,
   HOME_CARD_COMPONENT_MAP,
   HOME_CARD_DEFAULT_ORDER,
+  HOME_MODE_TRADING_ORDER,
+  HOME_DIGEST_CARD_IDS,
   isHomeRowGroup,
   normalizeHomeOrder,
   normalizeHomeEnabled,
 } from '@/constants/homeConfig'
+import { useHomeMode } from '@/composables/useHomeMode'
 import KpiOverview from './components/KpiOverview.vue'
+import HomeModeTabs from './components/HomeModeTabs.vue'
+import HomeDigestBar from './components/HomeDigestBar.vue'
 import type MarketBreadthCard from './components/MarketBreadthCard.vue'
+
+/** 首页模式（交易日/周复盘/月复盘） */
+const { currentMode } = useHomeMode()
+/** 是否交易日模式：使用静态分区布局，其余模式沿用配置驱动渲染 */
+const isTradingMode = computed(() => currentMode.value === 'trading')
 
 /** 加载状态 */
 const loading = ref(true)
@@ -141,6 +200,8 @@ function propsFor(id: string): Record<string, unknown> {
       return { direction: '看涨' }
     case 'sectorBear':
       return { direction: '看跌' }
+    case 'holdingsChange':
+      return { holdings: overview.value.holdings.list }
     default:
       // marketBreadth / monthSectorPlan 等自取数据的卡片无需外部 props
       return {}
@@ -153,6 +214,25 @@ interface HomeCardItem {
   component: Component
   props: Record<string, unknown>
 }
+
+/** 按卡片 id 构建 HomeCardItem（id 必须存在于组件目录） */
+function buildCardItem(id: string): HomeCardItem {
+  return { id, component: HOME_CARD_COMPONENT_MAP[id], props: propsFor(id) }
+}
+
+/* ===== 交易日模式静态布局（信号区 → 止损行 → 主区 → 次区 → 周·月速览） ===== */
+const tradingSignalCards = computed<HomeCardItem[]>(() =>
+  HOME_MODE_TRADING_ORDER.slice(0, 3).map(buildCardItem),
+)
+const tradingRiskCard = computed<HomeCardItem>(() => buildCardItem('stopLossRisk'))
+const tradingMainCards = computed<HomeCardItem[]>(() =>
+  ['holdingsChange', 'directionUp'].map(buildCardItem),
+)
+const tradingSecondCards = computed<HomeCardItem[]>(() =>
+  ['hotspotToday', 'directionDown'].map(buildCardItem),
+)
+/** 周·月速览折叠条内嵌卡片（周分析/本月板块计划/备忘录） */
+const digestCards = computed<HomeCardItem[]>(() => HOME_DIGEST_CARD_IDS.map(buildCardItem))
 
 /** 渲染段：featured=首批普通卡 3 列；rowGroup=行组独占整行；waterfall=普通卡 2 列瀑布流 */
 type HomeRenderSegment =
@@ -282,11 +362,6 @@ onMounted(loadData)
   margin-bottom: 8px;
 }
 
-.home-toolbar__hint {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
 /* 前 3 张：3 列等宽并排一行 */
 .home-featured {
   display: grid;
@@ -303,6 +378,24 @@ onMounted(loadData)
 
 .home-row-group:last-child {
   margin-bottom: 0;
+}
+
+/* 交易日模式主区：持仓盈亏榜（2/3）+ 战法方向看涨（1/3） */
+.home-trading-main {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 8px;
+}
+
+/* 交易日模式次区：热点风向 · 今天 + 战法方向看跌 各占一半 */
+.home-trading-second {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 8px;
 }
 
 /* 其余：2 列瀑布流（CSS 多列，卡片高度自适应，自上而下填充） */
@@ -323,6 +416,10 @@ onMounted(loadData)
   }
   .home-waterfall {
     column-count: 1;
+  }
+  .home-trading-main,
+  .home-trading-second {
+    grid-template-columns: 1fr;
   }
 }
 </style>
