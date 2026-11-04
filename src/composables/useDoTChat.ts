@@ -208,7 +208,12 @@ export function useDoTChat() {
     const withDraft = draftRef.value && cardStateRef.value !== 'done' && cardStateRef.value !== 'cancelled'
     busyRef.value = true
     try {
-      const res = await parseDoTChat(text, withDraft ? draftRef.value : null)
+      // 多笔形态下把每一笔都带上：追问只补方向/日期时后端逐笔保留，不会塌缩成单笔
+      const res = await parseDoTChat(
+        text,
+        withDraft ? draftRef.value : null,
+        withDraft ? recordsRef.value : undefined,
+      )
       if (res.code !== 0 || !res.data) return false // 解析异常不拦聊天
       if (!res.data.matched) return false
       sourceTextRef.value = text
@@ -229,7 +234,7 @@ export function useDoTChat() {
     if (!draftRef.value || busyRef.value) return
     busyRef.value = true
     try {
-      const res = await resolveDoTChatCandidate(candidate, draftRef.value)
+      const res = await resolveDoTChatCandidate(candidate, draftRef.value, recordsRef.value)
       if (res.code === 0 && res.data) {
         await absorbParse(res.data)
       } else {
@@ -247,7 +252,7 @@ export function useDoTChat() {
     if (!draftRef.value || busyRef.value) return
     busyRef.value = true
     try {
-      const res = await parseDoTChat(text, draftRef.value)
+      const res = await parseDoTChat(text, draftRef.value, recordsRef.value)
       if (res.code === 0 && res.data) {
         await absorbParse(res.data)
       } else {

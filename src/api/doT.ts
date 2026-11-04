@@ -81,8 +81,10 @@ export function createDoTRecord(data: DoTCreatePayload): Promise<ApiResponse<DoT
 export function parseDoTChat(
   text: string,
   draft?: DoTChatDraft | null,
+  records?: DoTChatDraft[],
 ): Promise<ApiResponse<DoTChatParseResult>> {
-  return post<DoTChatParseResult>(`${BASE}/chat/parse`, { text, draft })
+  // 追问场景带上全部多笔草稿：只回答方向/日期时后端逐笔保留，避免塌缩成单笔
+  return post<DoTChatParseResult>(`${BASE}/chat/parse`, { text, draft, records })
 }
 
 /** 做T 方案预览（与落库同一算价内核，不落库；feasible=false 时给 reason） */
@@ -109,10 +111,13 @@ export function createDoTRecordsBatch(
 export function resolveDoTChatCandidate(
   candidate: DoTChatCandidate,
   draft: DoTChatDraft,
+  records?: DoTChatDraft[],
 ): Promise<ApiResponse<DoTChatParseResult>> {
   return post<DoTChatParseResult>(`${BASE}/chat/parse`, {
     text: '',
     draft: { ...draft, stockCode: candidate.code, stockName: candidate.name },
+    // 多笔形态下点选候选同样要保留每一笔
+    records: records?.map((r) => ({ ...r, stockCode: candidate.code, stockName: candidate.name })),
   })
 }
 
