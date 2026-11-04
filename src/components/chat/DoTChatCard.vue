@@ -10,8 +10,23 @@
       <button class="dot-chat-card__close" title="收起" @click="emit('dismiss')">×</button>
     </header>
 
-    <!-- 已记录态 -->
-    <div v-if="cardState === 'done' && recorded" class="dot-chat-card__done">
+    <!-- 已记录态（批量） -->
+    <div v-if="cardState === 'done' && isBatch && batchResult" class="dot-chat-card__done">
+      <div class="dot-chat-card__done-line">
+        已登记 {{ batchResult.total }} 笔：{{ records[0]?.stockName }}（{{ records[0]?.stockCode }}）
+        {{ directionLabel }}
+      </div>
+      <div class="dot-chat-card__done-line dot-chat-card__done-line--dim">
+        本次新建 {{ batchResult.created }} 笔<template v-if="batchResult.duplicated">（均已存在，未重复登记）</template>
+      </div>
+      <div class="dot-chat-card__actions">
+        <el-button size="small" type="primary" @click="goRecords">前往做T记录</el-button>
+        <el-button size="small" @click="emit('dismiss')">完成</el-button>
+      </div>
+    </div>
+
+    <!-- 已记录态（单笔） -->
+    <div v-else-if="cardState === 'done' && recorded" class="dot-chat-card__done">
       <div class="dot-chat-card__done-line">
         已登记：{{ recorded.record?.stockName }}（{{ recorded.record?.stockCode }}）
         {{ directionLabel }} {{ recorded.record?.openQty }} 股 @ {{ recorded.record?.openPrice }}
@@ -48,7 +63,39 @@
       <div class="dot-chat-card__hint">也可以直接在输入框里回答（如「600股」「12.26」）</div>
     </div>
 
-    <!-- 预览态 / 确认态 -->
+    <!-- 预览态 / 确认态（批量：一句话多笔） -->
+    <div
+      v-else-if="(cardState === 'ready' || cardState === 'confirming' || cardState === 'previewing') && isBatch"
+      class="dot-chat-card__form"
+    >
+      <DoTChatBatchTable
+        :records="records"
+        :preview="batchPreview"
+        :busy="busy"
+        :over-limit="overLimit"
+        :limit="limit"
+        @update-record="(index: number, patch: Partial<DoTChatDraft>) => emit('update-record', index, patch)"
+        @remove-record="(index: number) => emit('remove-record', index)"
+      />
+      <div class="dot-chat-card__actions">
+        <el-button size="small" :loading="cardState === 'previewing'" :disabled="busy" @click="emit('retry')">
+          重新算价
+        </el-button>
+        <el-button
+          size="small"
+          type="primary"
+          :loading="cardState === 'confirming'"
+          :disabled="busy || !canConfirmBatch"
+          @click="emit('confirm')"
+        >
+          确认记录
+        </el-button>
+        <el-button size="small" :disabled="busy" @click="emit('cancel')">取消</el-button>
+      </div>
+      <div class="dot-chat-card__hint">确认后一次性写入这批记录（任一笔失败整批回滚）；取消不落库</div>
+    </div>
+
+    <!-- 预览态 / 确认态（单笔，保持原交互） -->
     <div v-else-if="(cardState === 'ready' || cardState === 'confirming' || cardState === 'previewing') && draft" class="dot-chat-card__form">
       <el-alert
         v-if="preview && !preview.feasible"
@@ -155,7 +202,16 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Tickets } from '@element-plus/icons-vue'
-import type { DoTChatCandidate, DoTChatDraft, DoTChatMissing, DoTChatPreviewResult, DoTRecordDetail } from '@/types/doT'
+import DoTChatBatchTable from '@/components/chat/DoTChatBatchTable.vue'
+import type {
+  DoTChatBatchCreateResult,
+  DoTChatBatchPreviewResult,
+  DoTChatCandidate,
+  DoTChatDraft,
+  DoTChatMissing,
+  DoTChatPreviewResult,
+  DoTRecordDetail,
+} from '@/types/doT'
 
 /**
  * 做T 聊天确认卡片（P1）
@@ -172,6 +228,17 @@ const props = defineProps<{
   missing: DoTChatMissing | null
   candidates: DoTChatCandidate[]
   recorded: DoTRecordDetail | null
+  /** 一句话多笔：全部草稿（单笔时长度为 1） */
+  records: DoTChatDraft[]
+  /** 批量预览（含逐行可行性与合计） */
+  batchPreview: DoTChatBatchPreviewResult | null
+  /** 批量确认结果（已登记 N 笔） */
+  batchResult: DoTChatBatchCreateResult | null
+  /** 是否多笔形态 */
+  isBatch: boolean
+  /** 行数超上限 */
+  overLimit: boolean
+  limit: number
   sourceText: string
   busy: boolean
 }>()
@@ -183,6 +250,8 @@ const emit = defineEmits<{
   (e: 'retry'): void
   (e: 'pick-candidate', candidate: DoTChatCandidate): void
   (e: 'update-draft', patch: Partial<DoTChatDraft>): void
+  (e: 'update-record', index: number, patch: Partial<DoTChatDraft>): void
+  (e: 'remove-record', index: number): void
 }>()
 
 const router = useRouter()
@@ -197,6 +266,9 @@ const canConfirm = computed(() => {
   const d = props.draft
   return Boolean(props.preview?.feasible && d?.stockCode && d.direction && d.openPrice && d.openQty)
 })
+
+/** 批量：全部行可行且不超上限才能确认（任一行不可行即禁止） */
+const canConfirmBatch = computed(() => Boolean(props.batchPreview?.feasible && !props.overLimit))
 
 function fmt(v: number | null | undefined): string {
   return v == null ? '—' : Number(v).toFixed(2)

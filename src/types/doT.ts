@@ -222,7 +222,14 @@ export interface DoTChatMissing {
 /** /do-t/chat/parse 返回 */
 export interface DoTChatParseResult {
   matched: boolean
+  /** 单笔草稿（多笔时为首笔；保留兼容） */
   draft: DoTChatDraft | null
+  /** 一句话多笔：每笔一份草稿（单笔时长度 1） */
+  records?: DoTChatDraft[]
+  /** 文本声明的笔数（「做了3笔」），未声明为 null */
+  declaredCount?: number | null
+  /** 单次批量上限（默认 10） */
+  limit?: number
   missing: DoTChatMissing | null
   candidates: DoTChatCandidate[]
 }
@@ -249,6 +256,37 @@ export interface DoTChatPreviewResult {
   targetClosePrice?: number
   holdingQty?: number
   sellableQty?: number
+}
+
+/** 批量预览的单行结果（index 从 1 开始，与卡片行号一致） */
+export interface DoTChatBatchPreviewItem extends DoTChatPreviewResult {
+  index: number
+}
+
+/** /do-t/chat/preview（批量形态，records 数组）返回 */
+export interface DoTChatBatchPreviewResult {
+  /** 全部行可行且笔数不超上限才为 true（任一行不可行即禁止确认） */
+  feasible: boolean
+  code?: number
+  reason?: string
+  items: DoTChatBatchPreviewItem[]
+  summary?: {
+    count: number
+    feasibleCount: number
+    totalQty: number
+    totalAmount: number
+    totalFee: number
+  }
+}
+
+/** /do-t/records/batch 返回（整批一个事务，逐笔独立幂等键） */
+export interface DoTChatBatchCreateResult {
+  /** 整批全部已存在（未新增任何记录） */
+  duplicated: boolean
+  /** 本次新建笔数 */
+  created: number
+  total: number
+  items: Array<{ index: number; duplicated: boolean; detail: DoTRecordDetail }>
 }
 
 /** 第二腿登记入参 */

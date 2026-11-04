@@ -8,6 +8,12 @@
     <template #search>
       <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset">
         <template #extra>
+          <!-- tooltip 需包一层 span：disabled 按钮不响应鼠标事件 -->
+          <el-tooltip :disabled="!entryDisabledTip" :content="entryDisabledTip" placement="top">
+            <span>
+              <el-button type="primary" :disabled="entryDisabled" @click="openStockPicker">做T</el-button>
+            </span>
+          </el-tooltip>
           <el-button @click="openWatchAdd">添加监听</el-button>
           <el-button type="primary" :disabled="!hasRecordSelection" @click="openBatchMark">
             批量标记条件单
@@ -82,6 +88,8 @@
         :renew="watchRenew"
         @success="handleWatchSuccess"
       />
+
+      <DoTStockPickerDialog v-model="stockPickerVisible" @confirm="openCreateDoT" />
     </template>
   </ListPage>
 </template>
@@ -90,15 +98,18 @@
 defineOptions({ name: 'RecordDoT' })
 
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ListPage, SearchBar } from '@/components/base'
 import { deleteDoTWatch } from '@/api/doT'
+import { getHoldings } from '@/api/holding'
 import DoTStockDetailDialog from '@/components/do-t/DoTStockDetailDialog.vue'
 import DoTPanelDrawer from '@/components/do-t/DoTPanelDrawer.vue'
 import DoTConditionMarkDialog from './components/DoTConditionMarkDialog.vue'
 import DoTEntryTable from './components/DoTEntryTable.vue'
 import DoTStatsBar from './components/DoTStatsBar.vue'
 import DoTWatchDialog from './components/DoTWatchDialog.vue'
+import DoTStockPickerDialog from './components/DoTStockPickerDialog.vue'
 import { useDoTEntryFilters } from '@/composables/useDoTEntryFilters'
 import { useDoTEntryList, ENTRY_PAGE_SIZES } from '@/composables/useDoTEntryList'
 import { doTErrorMessage } from '@/utils/doT'
@@ -141,9 +152,69 @@ const emptyText = computed(() => {
   return '还没有做T记录或监听股票，可从「添加监听」开始'
 })
 
+/* ---------- 「做T」入口：持仓三态（加载中 / 确认为空 / 失败可重试） ---------- */
+const holdingLoadedRef = ref(false)
+const holdingLoadErrorRef = ref(false)
+const holdingCountRef = ref(0)
+
+/** 入口按钮是否置灰：加载中、或加载成功但确认为 0；加载失败时放行（弹窗内可重试） */
+const entryDisabled = computed(() => {
+  if (!holdingLoadedRef.value) return true
+  return !holdingLoadErrorRef.value && holdingCountRef.value === 0
+})
+/** 置灰原因文案（为空时不展示 tooltip，按钮可用） */
+const entryDisabledTip = computed(() => {
+  if (!holdingLoadedRef.value) return '持仓加载中…'
+  if (!holdingLoadErrorRef.value && holdingCountRef.value === 0) return '当前无持仓，请先上传持仓快照'
+  return ''
+})
+
+/** 仅用于入口置灰判断；选股弹窗每次打开会自行拉取最新持仓 */
+async function loadHoldingsForEntry() {
+  holdingLoadedRef.value = false
+  holdingLoadErrorRef.value = false
+  try {
+    const res = await getHoldings()
+    if (res.code === 0) {
+      holdingCountRef.value = (res.data ?? []).length
+    } else {
+      holdingLoadErrorRef.value = true
+    }
+  } catch {
+    holdingLoadErrorRef.value = true
+  } finally {
+    holdingLoadedRef.value = true
+  }
+}
+
+const route = useRoute()
+const router = useRouter()
+
+/**
+ * 全局提醒「前往处理」：带 recordId 时直接打开第二腿抽屉并聚焦该记录；
+ * 监听类不带 recordId，只靠 entryType=WATCH + stockCode 在筛选栏定位（见 useDoTEntryFilters）。
+ * 打开后清空提醒标识 query，避免刷新/前进后退时重复弹抽屉。
+ */
+function applyAlertRouteQuery(): void {
+  const recordId = Number(route.query.recordId)
+  const stockCode = typeof route.query.stockCode === 'string' ? route.query.stockCode : ''
+  if (Number.isFinite(recordId) && recordId > 0 && stockCode) {
+    const stockName = typeof route.query.stockName === 'string' ? route.query.stockName : stockCode
+    const direction = route.query.direction === 'BUY_FIRST' ? 'BUY_FIRST' : 'SELL_FIRST'
+    openDrawer({ id: recordId, stockCode, stockName, direction })
+  }
+  const alertKeys = ['recordId', 'stockName', 'direction', 'entryType']
+  if (!alertKeys.some((key) => key in route.query)) return
+  const query: Record<string, string | null | (string | null)[]> = { ...route.query }
+  alertKeys.forEach((key) => { delete query[key] })
+  void router.replace({ path: route.path, query })
+}
+
 onMounted(() => {
   applyRouteQuery()
+  applyAlertRouteQuery()
   void loadData(true)
+  void loadHoldingsForEntry()
 })
 
 /* ---------- 记录行：详情 / 第二腿 / 条件单 / 结束 ---------- */
@@ -168,6 +239,22 @@ function openDrawer(row: { id: number; stockCode: string; stockName: string; dir
   drawerStock.name = row.stockName
   drawerDirection.value = row.direction ?? 'SELL_FIRST'
   drawerRecordId.value = row.id
+  drawerVisible.value = true
+}
+
+/* ---------- 工具栏「做T」：持仓选股 → 抽屉新建首腿 ---------- */
+const stockPickerVisible = ref(false)
+
+function openStockPicker() {
+  stockPickerVisible.value = true
+}
+
+/** 选定持仓股后以新建首腿模式打开抽屉（focusRecordId 必须置空，避免聚焦到上一条记录） */
+function openCreateDoT(stock: { stockCode: string; stockName: string }) {
+  drawerStock.code = stock.stockCode
+  drawerStock.name = stock.stockName
+  drawerDirection.value = 'SELL_FIRST'
+  drawerRecordId.value = null
   drawerVisible.value = true
 }
 

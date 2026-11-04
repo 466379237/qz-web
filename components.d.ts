@@ -25,6 +25,8 @@ declare module 'vue' {
     DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
     DictPickerInput: typeof import('./src/components/base/DictPickerInput.vue')['default']
     DictSelect: typeof import('./src/components/base/DictSelect.vue')['default']
+    DoTChatBatchTable: typeof import('./src/components/chat/DoTChatBatchTable.vue')['default']
+    DoTChatCard: typeof import('./src/components/chat/DoTChatCard.vue')['default']
     DoTCloseLegForm: typeof import('./src/components/do-t/DoTCloseLegForm.vue')['default']
     DoTDirectionSwitch: typeof import('./src/components/do-t/DoTDirectionSwitch.vue')['default']
     DoTOpenLegForm: typeof import('./src/components/do-t/DoTOpenLegForm.vue')['default']
@@ -118,6 +120,7 @@ declare module 'vue' {
     StockScorePanel: typeof import('./src/components/stock/StockScorePanel.vue')['default']
     StockTabBar: typeof import('./src/components/reviews/StockTabBar.vue')['default']
     TagsView: typeof import('./src/components/TagsView.vue')['default']
+    TradingAlertHost: typeof import('./src/components/TradingAlert/TradingAlertHost.vue')['default']
     WatchlistPurchaseCheck: typeof import('./src/components/reviews/WatchlistPurchaseCheck.vue')['default']
     WatchlistQueryDialog: typeof import('./src/components/WatchlistQueryDialog.vue')['default']
   }

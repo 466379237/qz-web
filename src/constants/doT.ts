@@ -1,4 +1,11 @@
-import type { DoTConditionOrderStatus, DoTDirection, DoTStatus } from '@/types/doT'
+import type {
+  DoTAlertCondition,
+  DoTAlertLevel,
+  DoTConditionOrderStatus,
+  DoTDirection,
+  DoTQuoteReason,
+  DoTStatus,
+} from '@/types/doT'
 
 /**
  * 日内做T 常量（方向/状态/条件单文案与颜色的唯一来源）
@@ -89,3 +96,59 @@ export const DOT_TARGET_PRESETS = [
   { label: '标准 0.5%', value: 0.005 },
   { label: '进取 0.8%', value: 0.008 },
 ] as const
+
+/* ==================== P1 盘中提醒 ==================== */
+
+/** 提醒条件文案（通知标题/铃铛 tooltip 的唯一来源） */
+export const DOT_ALERT_CONDITION_META: Record<DoTAlertCondition, { label: string }> = {
+  ENTER_ZONE: { label: '进入建议区' },
+  BELOW_SUGGEST: { label: '跌破建议区' },
+  ABOVE_SUGGEST: { label: '涨破建议区' },
+  LATE_DECISION: { label: '尾盘临近未决策' },
+  SUITABILITY_FLIP: { label: '适配性反转' },
+  KEY_PRICE_BREAK: { label: '到价提醒' },
+  DIVERGENCE_TOP: { label: '顶背离提醒' },
+  DIVERGENCE_BOTTOM: { label: '底背离提醒' },
+}
+
+export function dotAlertConditionLabel(condition: DoTAlertCondition): string {
+  return DOT_ALERT_CONDITION_META[condition]?.label || condition
+}
+
+/**
+ * 级别 → Element Plus 通知类型（danger 在 ElNotification 中对应 error）
+ */
+export const DOT_ALERT_LEVEL_META: Record<
+  DoTAlertLevel,
+  { label: string; notifyType: 'error' | 'warning' | 'info' }
+> = {
+  danger: { label: '紧急', notifyType: 'error' },
+  warning: { label: '提醒', notifyType: 'warning' },
+  info: { label: '提示', notifyType: 'info' },
+}
+
+/** 默认静音时长（分钟），与后端 do_t_alert_mute_min 默认值一致 */
+export const DOT_ALERT_DEFAULT_MUTE_MIN = 30
+
+/** 前端未读提醒轮询间隔（ms）：后端 tick 15s，前端 30s 足够，兼顾时效与请求量 */
+export const DOT_ALERT_POLL_INTERVAL_MS = 30_000
+
+/** 单轮拉取上限（只看未读，正常一个交易日远小于该值） */
+export const DOT_ALERT_FETCH_LIMIT = 100
+
+/** sessionStorage 键：当天已弹过通知的提醒 uuid（刷新不重弹，跨天自动失效） */
+export const DOT_ALERT_NOTIFIED_KEY = 'do_t_alert_notified'
+
+/**
+ * 列表行情缺失原因 → 悬浮提示文案
+ * 为什么要有：显示「-」时必须让用户知道是「没到交易时段」还是「取数失败」，
+ * 否则无法判断要不要刷新或稍后再看。
+ */
+export const DOT_QUOTE_REASON_TEXT: Record<DoTQuoteReason, string> = {
+  ok: '',
+  stale: '行情超过 90 秒未更新，暂不参与判定',
+  non_session: '非交易时段（09:30-11:30 / 13:00-15:00）',
+  failed: '取数失败，请稍后刷新',
+  not_applicable: '已完成/已结束，不再取实时价',
+}
+

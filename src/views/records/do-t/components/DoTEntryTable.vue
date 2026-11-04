@@ -62,6 +62,32 @@
       <span v-else class="num">{{ row.targetPrice == null ? '-' : formatPrice(row.targetPrice, row.stockCode) }}</span>
     </template>
 
+    <template #col-realtime="{ row }">
+      <template v-if="row.currentPrice != null">
+        <div class="dot-entry__quote">
+          <span class="num">{{ formatPrice(row.currentPrice, row.stockCode) }}</span>
+          <span :class="['num', priceDirectionClass(row.priceDirection)]">
+            {{ formatChangePct(row.changePct) }}
+          </span>
+        </div>
+        <div class="dot-entry__quote-meta">
+          <span
+            v-if="row.entryType === 'RECORD' && row.floatProfit != null"
+            :class="['num', profitClass(row.floatProfit)]"
+          >
+            浮盈 {{ formatMoney(row.floatProfit) }}
+          </span>
+          <span v-if="row.fetchIntervalSec != null">{{ row.fetchIntervalSec }}s/次</span>
+          <el-tag v-if="row.divergence" size="small" :type="row.divergence === 'top' ? 'warning' : 'info'">
+            {{ row.divergence === 'top' ? '顶背离' : '底背离' }}
+          </el-tag>
+          <span v-if="row.quoteTime" class="dot-entry__sub">{{ row.quoteTime.slice(11, 16) }} 更新</span>
+        </div>
+      </template>
+      <!-- 行情缺失/过期时显示「-」，title 说明原因（stale / 非交易时段 / 取数失败） -->
+      <span v-else class="num" :title="quoteReasonText(row)">-</span>
+    </template>
+
     <template #col-monitor="{ row }">
       <template v-if="row.entryType === 'WATCH'">
         <span :class="['dot-entry__remaining', remainingClass(row)]">{{ row.remainingText }}</span>
@@ -113,6 +139,7 @@ import { BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 import {
   DOT_DIRECTION_META,
+  DOT_QUOTE_REASON_TEXT,
   dotConditionLabel,
   dotConditionTagType,
 } from '@/constants/doT'
@@ -121,7 +148,8 @@ import {
   entryStatusLabel,
   entryStatusTagType,
 } from '@/constants/doTEntry'
-import { formatPrice } from '@/utils/format'
+import { formatMoney, formatPrice } from '@/utils/format'
+import { profitClass } from '@/utils/doT'
 import { monitorDurationLabel, remainingHours } from '@/utils/doTWatchWindow'
 import type { DoTConditionOrderStatus, DoTDirection, DoTEntry, DoTEntryStatus, DoTEntryType } from '@/types/doT'
 
@@ -191,6 +219,25 @@ function durationLabel(duration: DoTEntry['monitorDuration']): string {
   return duration ? monitorDurationLabel(duration) : '-'
 }
 
+/** 涨红跌绿；平盘沿用默认文本色 */
+function priceDirectionClass(direction: DoTEntry['priceDirection']): string {
+  if (direction === 'up') return 'dot-entry__quote--up'
+  if (direction === 'down') return 'dot-entry__quote--down'
+  return ''
+}
+
+function formatChangePct(changePct: number | null): string {
+  if (changePct == null) return '-'
+  return `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`
+}
+
+/** 行情缺失时的悬浮说明：明确区分 stale / 非交易时段 / 取数失败 */
+function quoteReasonText(row: DoTEntry): string {
+  const reason = row.quoteReason ?? 'not_applicable'
+  if (reason === 'ok') return ''
+  return DOT_QUOTE_REASON_TEXT[reason] || DOT_QUOTE_REASON_TEXT.failed
+}
+
 /** 剩余 ≤24h 标 warning、≤1h 标 danger（过期行由状态 tag 表达，不再单独变色） */
 function remainingClass(row: DoTEntry): string {
   if (row.status === 'EXPIRED' || !row.monitorEndAt) return ''
@@ -233,9 +280,25 @@ defineExpose({
   color: var(--text-tertiary);
 }
 
-.dot-entry__remaining {
-  font-size: 12px;
+.dot-entry__quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
+
+.dot-entry__quote-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.dot-entry__quote--up { color: var(--rise); }
+.dot-entry__quote--down { color: var(--fall); }
+
+.dot-entry__remaining { font-size: 12px; }
 
 .dot-entry__remaining--warning {
   color: var(--el-color-warning);

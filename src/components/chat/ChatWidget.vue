@@ -74,6 +74,12 @@
         :missing="dotChat.missingRef.value"
         :candidates="dotChat.candidatesRef.value"
         :recorded="dotChat.recordedRef.value"
+        :records="dotChat.recordsRef.value"
+        :batch-preview="dotChat.batchPreviewRef.value"
+        :batch-result="dotChat.batchResultRef.value"
+        :is-batch="dotChat.isBatchRef.value"
+        :over-limit="dotChat.overLimitRef.value"
+        :limit="dotChat.limitRef.value"
         :source-text="dotChat.sourceTextRef.value"
         :busy="dotChat.busyRef.value"
         @confirm="dotChat.confirmRecord"
@@ -82,6 +88,8 @@
         @retry="dotChat.runPreview"
         @pick-candidate="dotChat.pickCandidate"
         @update-draft="onDotDraftChange"
+        @update-record="onDotRecordChange"
+        @remove-record="onDotRecordRemove"
       />
 
       <!-- 输入区 -->
@@ -155,6 +163,18 @@ const dotChat = useDoTChat()
 function onDotDraftChange(patch: Partial<DoTChatDraft>) {
   dotChat.updateDraft(patch)
   // 改完立即重算一次，让不亏价/目标价实时跟上
+  if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
+}
+
+/** 批量卡片：改某一行价格/数量后整批重算（合计与校验都以整批为准） */
+function onDotRecordChange(index: number, patch: Partial<DoTChatDraft>) {
+  dotChat.updateRecordAt(index, patch)
+  if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
+}
+
+/** 批量卡片：删除某一行后整批重算 */
+function onDotRecordRemove(index: number) {
+  dotChat.removeRecordAt(index)
   if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
 }
 

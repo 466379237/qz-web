@@ -100,11 +100,21 @@ export function useDoTEntryFilters() {
     Object.assign(filters, emptyFilters())
   }
 
-  /** 首页卡片/「最近交易日」跳转：读 dateFrom/dateTo 作为日期范围 */
+  /**
+   * 路由带入的初始筛选：
+   *   - 首页卡片/「最近交易日」传 dateFrom/dateTo；
+   *   - 全局提醒「前往处理」到监听股票时传 entryType=WATCH + stockCode（定位到该股票）；
+   *     记录类提醒只传 recordId（由页面直接开抽屉），不做列表筛选以免藏起其他记录。
+   */
   function applyRouteQuery(): void {
     const dateFrom = typeof route.query.dateFrom === 'string' ? route.query.dateFrom : ''
     const dateTo = typeof route.query.dateTo === 'string' ? route.query.dateTo : ''
     if (dateFrom) filters.dateRange = [dateFrom, dateTo || dateFrom]
+    if (route.query.entryType === 'WATCH') {
+      filters.entryType = 'WATCH'
+      const stockCode = typeof route.query.stockCode === 'string' ? route.query.stockCode.trim() : ''
+      if (stockCode) filters.stockCode = stockCode
+    }
   }
 
   return {

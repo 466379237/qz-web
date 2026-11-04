@@ -3,6 +3,12 @@ import type { ApiResponse } from '@/types'
 import type {
   DoTBatchDeleteItem,
   DoTBatchDeleteResult,
+  DoTChatBatchCreateResult,
+  DoTChatBatchPreviewResult,
+  DoTChatCandidate,
+  DoTChatDraft,
+  DoTChatParseResult,
+  DoTChatPreviewResult,
   DoTConfigResult,
   DoTCreatePayload,
   DoTEntryListResult,
@@ -21,6 +27,9 @@ import type {
   DoTWatchStatusFilter,
   DoTWatchUpdatePayload,
   DoTWatchItem,
+  DoTAlertItem,
+  DoTAlertMutePayload,
+  DoTAlertQuery,
 } from '@/types/doT'
 
 /**
@@ -63,9 +72,48 @@ export function getDoTRecordDetail(id: number): Promise<ApiResponse<DoTRecordDet
   return get<DoTRecordDetail>(`${BASE}/records/${id}`)
 }
 
-/** 创建首腿记录（幂等：重复提交后端返回 duplicated=true） */
+/** 创建首腿记录（幂等：重复提交后端返回 duplicated=true；source=CHAT 表示来自聊天确认卡片） */
 export function createDoTRecord(data: DoTCreatePayload): Promise<ApiResponse<DoTRecordDetail>> {
   return post<DoTRecordDetail>(`${BASE}/records`, data)
+}
+
+/** 做T 一句话解析（意图 + 抽参 + 标的识别，含歧义候选；未命中走闲聊） */
+export function parseDoTChat(
+  text: string,
+  draft?: DoTChatDraft | null,
+): Promise<ApiResponse<DoTChatParseResult>> {
+  return post<DoTChatParseResult>(`${BASE}/chat/parse`, { text, draft })
+}
+
+/** 做T 方案预览（与落库同一算价内核，不落库；feasible=false 时给 reason） */
+export function previewDoTChat(draft: DoTChatDraft): Promise<ApiResponse<DoTChatPreviewResult>> {
+  return post<DoTChatPreviewResult>(`${BASE}/chat/preview`, draft)
+}
+
+/** 批量预览（一句话多笔：逐笔同一算价内核，返回每行可行性与合计；不落库） */
+export function previewDoTChatBatch(
+  records: DoTChatDraft[],
+): Promise<ApiResponse<DoTChatBatchPreviewResult>> {
+  return post<DoTChatBatchPreviewResult>(`${BASE}/chat/preview`, { records })
+}
+
+/** 批量登记（N 笔同一事务，任一笔失败整批回滚；每笔独立幂等键） */
+export function createDoTRecordsBatch(
+  records: DoTChatDraft[],
+  source: 'FORM' | 'CHAT' = 'CHAT',
+): Promise<ApiResponse<DoTChatBatchCreateResult>> {
+  return post<DoTChatBatchCreateResult>(`${BASE}/records/batch`, { records, source })
+}
+
+/** 在卡片上点选歧义候选后重新追问（空文本 + 草稿 = 继续追问链） */
+export function resolveDoTChatCandidate(
+  candidate: DoTChatCandidate,
+  draft: DoTChatDraft,
+): Promise<ApiResponse<DoTChatParseResult>> {
+  return post<DoTChatParseResult>(`${BASE}/chat/parse`, {
+    text: '',
+    draft: { ...draft, stockCode: candidate.code, stockName: candidate.name },
+  })
 }
 
 /** 编辑首腿 */
@@ -133,4 +181,26 @@ export function renewDoTWatch(
 /** 移除监听（软删，重新添加会恢复原行） */
 export function deleteDoTWatch(id: number): Promise<ApiResponse<{ id: number; deletedAt: string }>> {
   return del<{ id: number; deletedAt: string }>(`${BASE}/watchlist/${id}`)
+}
+
+/* ==================== P1 盘中提醒（/do-t/alerts） ==================== */
+
+/** 提醒列表（默认今日；unread=1 只看未读；limit 默认 50、上限 200） */
+export function getDoTAlerts(
+  query?: DoTAlertQuery,
+): Promise<ApiResponse<DoTAlertItem[]>> {
+  return get<DoTAlertItem[]>(`${BASE}/alerts`, query as Record<string, any> | undefined)
+}
+
+/** 标记已读（幂等；越权/不存在返回 1005） */
+export function readDoTAlert(id: string): Promise<ApiResponse<DoTAlertItem>> {
+  return post<DoTAlertItem>(`${BASE}/alerts/${id}/read`)
+}
+
+/** 静音同归属同条件的当日提醒（不传 minutes 走后端默认 30 分钟） */
+export function muteDoTAlert(
+  id: string,
+  data?: DoTAlertMutePayload,
+): Promise<ApiResponse<DoTAlertItem>> {
+  return post<DoTAlertItem>(`${BASE}/alerts/${id}/mute`, data ?? {})
 }

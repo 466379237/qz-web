@@ -76,6 +76,7 @@ export const DOT_ENTRY_COLUMNS: ColumnConfig[] = [
   { prop: 'status', label: '状态', width: 100 },
   { prop: 'direction', label: '方向/时长', width: 100 },
   { prop: 'price', label: '关键价格', minWidth: 150 },
+  { prop: 'realtime', label: '实时行情', minWidth: 160 },
   { prop: 'monitor', label: '监听时段', width: 170 },
   { prop: 'conditionOrder', label: '条件单', width: 90 },
   { prop: 'note', label: '备注', minWidth: 120 },

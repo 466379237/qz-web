@@ -2,7 +2,8 @@
  * 首页-日内做T 卡片（P0）
  * 展示当日全部做T 记录（不分页、不折叠）：420px 内部滚动，组标题吸顶；
  * 分组顺序：待回买（反T）→ 待回卖（正T）→ 已完成 → 已结束，组内按紧急度排序。
- * 点击股票名弹出只读明细弹窗；P0 无行情，现价/浮盈固定显示「-」。
+ * 点击股票名弹出只读明细弹窗；行情来自后端列表接口（交易时段内批量取价，
+ * 非交易时段/取数失败/超过 90s 未更新时显示「-」，title 说明原因）。
 -->
 <template>
   <BaseCard title="日内做T" body-padding="0">
@@ -51,8 +52,17 @@
           </div>
           <div class="dot-card__row-foot">
             <span>条件单：{{ dotConditionLabel(record.conditionOrderStatus) }}</span>
-            <span class="dot-card__pending" title="待接入行情（P0 暂不展示实时价格）">
-              现价 - / 浮盈 -
+            <span class="dot-card__quote" :title="quoteReasonText(record)">
+              <template v-if="record.currentPrice != null">
+                <span>现价 {{ formatPrice(record.currentPrice, record.stockCode) }}</span>
+                <span :class="profitClass(record.changePct)">
+                  {{ formatChangePct(record.changePct) }}
+                </span>
+                <span v-if="record.floatProfit != null" :class="profitClass(record.floatProfit)">
+                  浮盈 {{ formatMoney(record.floatProfit) }}
+                </span>
+              </template>
+              <template v-else>现价 - / 浮盈 -</template>
             </span>
           </div>
         </div>
@@ -70,7 +80,7 @@
       </el-empty>
     </div>
 
-    <div class="dot-card__hint">P0 暂未接入实时行情：现价 / 浮盈显示「-」。</div>
+    <div class="dot-card__hint">行情超过 90 秒未更新即视为过期，不参与判定；非交易时段不取价。</div>
 
     <DoTStockDetailDialog
       v-model="detailVisible"
@@ -91,7 +101,7 @@ import DoTStockDetailDialog from '@/components/do-t/DoTStockDetailDialog.vue'
 import { useDoTRecords } from '@/composables/useDoTRecords'
 import { getDoTRecords } from '@/api/doT'
 import { getLatestTradingDay } from '@/api/tradingCalendar'
-import { DOT_DIRECTION_META, dotConditionLabel, dotStatusLabel, dotStatusTagType } from '@/constants/doT'
+import { DOT_DIRECTION_META, DOT_QUOTE_REASON_TEXT, dotConditionLabel, dotStatusLabel, dotStatusTagType } from '@/constants/doT'
 import { formatMoney, formatPrice } from '@/utils/format'
 import { groupDoTRecords, profitClass } from '@/utils/doT'
 import type { DoTRecord } from '@/types/doT'
@@ -151,6 +161,18 @@ function goDayRecords(day: string) {
 
 function directionMeta(record: DoTRecord) {
   return DOT_DIRECTION_META[record.direction] ?? DOT_DIRECTION_META.SELL_FIRST
+}
+
+/** 涨幅文案：正数带 + 号，缺失时「-」 */
+function formatChangePct(changePct: number | null | undefined): string {
+  if (changePct == null) return '-'
+  return `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`
+}
+
+/** 行情缺失原因（悬浮说明），避免用户误以为是数据错误 */
+function quoteReasonText(record: DoTRecord): string {
+  const reason = record.quoteReason ?? 'not_applicable'
+  return DOT_QUOTE_REASON_TEXT[reason] || DOT_QUOTE_REASON_TEXT.failed
 }
 
 function openDetail(record: DoTRecord) {
@@ -243,7 +265,9 @@ onMounted(loadData)
   color: var(--text-tertiary);
 }
 
-.dot-card__pending {
+.dot-card__quote {
+  display: flex;
+  gap: 8px;
   color: var(--text-tertiary);
 }
 
