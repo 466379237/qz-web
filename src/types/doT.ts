@@ -22,6 +22,9 @@ export interface DoTFee {
   total: number
 }
 
+/** 列表行情不可用原因（前端据此在 title 里解释为什么显示「-」） */
+export type DoTQuoteReason = 'ok' | 'stale' | 'non_session' | 'failed' | 'not_applicable'
+
 /** 做T 主记录（首腿一条） */
 export interface DoTRecord {
   id: number
@@ -68,6 +71,17 @@ export interface DoTRecord {
   note: string | null
   createdAt: string | null
   updatedAt: string | null
+  /** 实时行情（仅列表接口回填：当日未完成记录才有；缺失/过期时 currentPrice=null） */
+  currentPrice?: number | null
+  priceDirection?: 'up' | 'down' | 'flat' | null
+  /** 相对昨收的涨跌幅（百分数，如 0.35 表示 0.35%） */
+  changePct?: number | null
+  quoteReason?: DoTQuoteReason
+  quoteTime?: string | null
+  /** 浮盈（元）：按现价完成剩余第二腿后的本轮预计净收益 */
+  floatProfit?: number | null
+  diffTarget?: number | null
+  diffBreakeven?: number | null
 }
 
 /** 成交明细（首腿/第二腿分笔） */
@@ -176,6 +190,65 @@ export interface DoTCreatePayload {
   }
   note?: string
   force?: boolean
+  /** 来源渠道：表单（默认）或聊天确认卡片（后端据此写入 source_channel） */
+  source?: 'FORM' | 'CHAT'
+}
+
+/** 做T 聊天草稿（与后端 doTChat.service 对齐；缺失项为 null，待追问补全） */
+export interface DoTChatDraft {
+  direction: DoTDirection | null
+  stockCode: string
+  stockName: string
+  openPrice: number | null
+  openQty: number | null
+  openTime: string | null
+  targetMode: DoTTargetMode
+  targetRate: number | null
+  availableCash: number | null
+}
+
+/** 标的歧义候选（解析到多只时反问用） */
+export interface DoTChatCandidate {
+  code: string
+  name: string
+}
+
+/** 缺失项（一次只问一个：stock > direction > qty > price） */
+export interface DoTChatMissing {
+  field: 'stock' | 'direction' | 'qty' | 'price'
+  question: string
+}
+
+/** /do-t/chat/parse 返回 */
+export interface DoTChatParseResult {
+  matched: boolean
+  draft: DoTChatDraft | null
+  missing: DoTChatMissing | null
+  candidates: DoTChatCandidate[]
+}
+
+/** /do-t/chat/preview 返回（与后端 previewRecord 对齐；feasible=false 时给 reason） */
+export interface DoTChatPreviewResult {
+  feasible: boolean
+  code?: number
+  reason?: string
+  errors?: string[]
+  stockCode?: string
+  stockName?: string
+  securityType?: DoTSecurityType
+  direction?: DoTDirection
+  openPrice?: number
+  openQty?: number
+  openTime?: string
+  targetMode?: DoTTargetMode
+  targetRate?: number | null
+  targetAmount?: number
+  openAmount?: number
+  openFee?: { commission: number; stamp: number; transfer: number; other: number; total: number }
+  breakevenClosePrice?: number
+  targetClosePrice?: number
+  holdingQty?: number
+  sellableQty?: number
 }
 
 /** 第二腿登记入参 */
@@ -331,6 +404,23 @@ export interface DoTEntry {
   updatedAt: string | null
   inHolding: boolean
   hasTodayRecord: boolean
+  /** 实时行情快照：监听行与当日未完成做T记录共用，未取到行情时为 null */
+  currentPrice: number | null
+  priceDirection: 'up' | 'down' | 'flat' | null
+  /** 相对昨收的涨跌幅（百分数，如 0.35 表示 0.35%） */
+  changePct: number | null
+  fetchIntervalSec: number | null
+  divergence: 'top' | 'bottom' | null
+  /** 浮盈（元）：按现价完成剩余第二腿的预计净收益；监听行/已结束为 null */
+  floatProfit: number | null
+  /** 距离目标收益额还差多少（元，负数=已超过） */
+  diffTarget: number | null
+  /** 现价与不亏价的价差（元/股，正数=还差，负数=已越过） */
+  diffBreakeven: number | null
+  /** 行情不可用原因，前端 title 说明为什么是「-」 */
+  quoteReason: DoTQuoteReason
+  /** 行情时间 YYYY-MM-DD HH:mm:ss */
+  quoteTime: string | null
 }
 
 export interface DoTEntryListResult {
@@ -365,4 +455,62 @@ export interface DoTBatchDeleteItem {
 export interface DoTBatchDeleteResult {
   deleted: { records: number; watches: number }
   total: number
+}
+
+/* ==================== P1 盘中提醒（intraday_t_alerts） ==================== */
+
+/**
+ * 触发条件（与后端 DOT_ALERT_CONDITION 同口径）：
+ *   ENTER_ZONE 进入建议区 / BELOW_SUGGEST 跌破建议区（反T）/ ABOVE_SUGGEST 涨破建议区（正T）
+ *   LATE_DECISION 尾盘未决策 / SUITABILITY_FLIP 适配性反转（后续版本）/ KEY_PRICE_BREAK 监听价到价
+ *   DIVERGENCE_TOP 顶背离 / DIVERGENCE_BOTTOM 底背离
+ */
+export type DoTAlertCondition =
+  | 'ENTER_ZONE'
+  | 'BELOW_SUGGEST'
+  | 'ABOVE_SUGGEST'
+  | 'LATE_DECISION'
+  | 'SUITABILITY_FLIP'
+  | 'KEY_PRICE_BREAK'
+  | 'DIVERGENCE_TOP'
+  | 'DIVERGENCE_BOTTOM'
+
+/** 提醒级别：danger 红 / warning 橙 / info 蓝（与后端 DOT_ALERT_LEVEL 同口径） */
+export type DoTAlertLevel = 'danger' | 'warning' | 'info'
+
+/** 提醒列表项（瘦投影；主键对外暴露 uuid，防止越权枚举） */
+export interface DoTAlertItem {
+  /** 提醒 uuid（接口 :id 使用） */
+  id: string
+  recordId: number | null
+  watchId: number | null
+  stockCode: string
+  stockName: string
+  direction: DoTDirection | null
+  condition: DoTAlertCondition
+  level: DoTAlertLevel
+  /** 触发时实时价（时间驱动的尾盘提醒为 null） */
+  price: number | null
+  /** 触发参照价（建议区边界 / 监听目标价） */
+  targetPrice: number | null
+  message: string
+  /** 同键累计触发次数（唯一键冲突时累加） */
+  alertCount: number
+  /** 是否已投递弹窗（后端每 tick 仅最高级一条为 false 待弹） */
+  delivered: boolean
+  read: boolean
+  mutedUntil: string | null
+  triggeredAt: string
+}
+
+/** 提醒列表查询（since 默认今日 00:00；limit 默认 50、上限 200） */
+export interface DoTAlertQuery {
+  since?: string
+  unread?: 0 | 1
+  limit?: number
+}
+
+/** 静音入参（minutes 不传走配置默认 30 分钟，范围 1~1440） */
+export interface DoTAlertMutePayload {
+  minutes?: number
 }

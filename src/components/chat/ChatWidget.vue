@@ -40,31 +40,6 @@
         </div>
       </header>
 
-      <!-- 标的绑定栏 -->
-      <div class="chat-stock">
-        <template v-if="store.boundStock">
-          <span class="chat-stock__chip">
-            {{ store.boundStock.name }}
-            <em v-if="stockQuote">{{ stockQuote.price }}（{{ stockQuote.changePct > 0 ? '+' : '' }}{{ stockQuote.changePct }}%）</em>
-            <button class="chat-stock__x" title="取消绑定" @click="unbindStock">×</button>
-          </span>
-        </template>
-        <template v-else>
-          <el-input
-            v-model="stockInput"
-            size="small"
-            placeholder="绑定一只股票（代码或名称），也可以直接问"
-            clearable
-            :disabled="store.streaming"
-            @keyup.enter="onBindStock"
-          >
-            <template #append>
-              <el-button size="small" :loading="binding" @click="onBindStock">绑定</el-button>
-            </template>
-          </el-input>
-        </template>
-      </div>
-
       <!-- 消息区 -->
       <div ref="scrollRef" class="chat-body">
         <div v-if="store.loading" class="chat-body__tip">加载中…</div>
@@ -73,7 +48,7 @@
           <div v-if="!store.messages.length" class="chat-empty">
             <div class="chat-empty__title">想聊点什么？</div>
             <div class="chat-empty__desc">
-              绑定股票后，我会带上实时行情、量能、板块热度和你的持仓成本一起看。
+              直接问就行：大盘、板块、行情、做T 登记都可以；需要看哪只股票，在句子里点名（如「闻泰科技怎么样」）。
             </div>
             <div class="chat-empty__chips">
               <el-button
@@ -91,6 +66,24 @@
         </template>
       </div>
 
+      <!-- 做T 登记卡片区（确认前不落库） -->
+      <DoTChatCard
+        :card-state="dotChat.cardStateRef.value"
+        :draft="dotChat.draftRef.value"
+        :preview="dotChat.previewRef.value"
+        :missing="dotChat.missingRef.value"
+        :candidates="dotChat.candidatesRef.value"
+        :recorded="dotChat.recordedRef.value"
+        :source-text="dotChat.sourceTextRef.value"
+        :busy="dotChat.busyRef.value"
+        @confirm="dotChat.confirmRecord"
+        @cancel="dotChat.cancelCard"
+        @dismiss="dotChat.dismissCard"
+        @retry="dotChat.runPreview"
+        @pick-candidate="dotChat.pickCandidate"
+        @update-draft="onDotDraftChange"
+      />
+
       <!-- 输入区 -->
       <footer class="chat-foot">
         <textarea
@@ -98,7 +91,7 @@
           v-model="draft"
           class="chat-foot__input"
           rows="1"
-          placeholder="问问这只股票能不能买…（Enter 发送）"
+          placeholder="说说你要问的股票或直接描述操作，如：闻泰做T卖了300股 12.26元（Enter 发送）"
           @keydown.enter.exact.prevent="onSend"
           @input="autoGrow()"
         />
@@ -125,7 +118,7 @@
           >
             <div class="chat-sessions__title">{{ c.title || '新对话' }}</div>
             <div class="chat-sessions__sub">
-              {{ c.stockName || '未绑定' }} · {{ c.messageCount }} 条
+              {{ c.messageCount }} 条消息
             </div>
             <el-button
               link
@@ -148,10 +141,22 @@ import { ref, computed, reactive, watch, nextTick, onMounted, onUnmounted } from
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatDotRound, Files, Plus, Close, Delete } from '@element-plus/icons-vue'
 import { useChatStore } from '@/stores/chat'
-import { previewStock } from '@/api/chat'
+import { useDoTChat } from '@/composables/useDoTChat'
+import type { DoTChatDraft } from '@/types/doT'
 import ChatMessageItem from './ChatMessageItem.vue'
+import DoTChatCard from './DoTChatCard.vue'
 
 const store = useChatStore()
+
+/* ---------- 做T 聊天登记（P1：意图分流 + 确认卡片，确认前不落库） ---------- */
+const dotChat = useDoTChat()
+
+/** 卡片上改价格/数量/时间后重算预览 */
+function onDotDraftChange(patch: Partial<DoTChatDraft>) {
+  dotChat.updateDraft(patch)
+  // 改完立即重算一次，让不亏价/目标价实时跟上
+  if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
+}
 
 /* ---------- 悬浮球拖动 ---------- */
 /** 位移超过该像素才判定为拖动，否则视为点击打开面板 */
@@ -223,14 +228,10 @@ onUnmounted(() => {
 })
 
 const draft = ref('')
-const stockInput = ref('')
 const inputRef = ref<HTMLTextAreaElement | null>(null)
-const binding = ref(false)
 const sending = ref(false)
 const sessionVisible = ref(false)
 const scrollRef = ref<HTMLElement | null>(null)
-/** 绑定标的后拿到的实时行情（仅用于顶部展示，判断逻辑在后端） */
-const stockQuote = ref<{ price: number; changePct: number } | null>(null)
 
 const quickQuestions = [
   '现在能买吗？',
@@ -269,6 +270,13 @@ async function onSend() {
   sending.value = true
   scrollToBottom()
   try {
+    // 做T 意图分流：命中则由确认卡片接管（不走闲聊 SSE）
+    const dotHandled = await dotChat.handleMessage(text)
+    if (dotHandled) {
+      // 指令在会话里留一条气泡；卡片承载追问与确认
+      store.appendLocalMessage(text)
+      return
+    }
     await store.send(text)
   } finally {
     sending.value = false
@@ -282,37 +290,6 @@ function sendText(text: string) {
   void onSend()
 }
 
-/** 绑定标的：先预览解析，确认存在再绑到会话上 */
-async function onBindStock() {
-  const kw = stockInput.value.trim()
-  if (!kw) return
-  binding.value = true
-  try {
-    const res = await previewStock(kw)
-    if (res.code !== 0 || !res.data?.found) {
-      ElMessage.warning(`没找到「${kw}」，换个代码或名称试试`)
-      return
-    }
-    const d = res.data
-    await store.bindStock({ code: d.code!, name: d.name! })
-    stockQuote.value =
-      d.price != null ? { price: d.price, changePct: d.changePct ?? 0 } : null
-    stockInput.value = ''
-    ElMessage.success(
-      d.holding ? `已绑定 ${d.name}（当前持有 ${d.quantity} 股）` : `已绑定 ${d.name}`,
-    )
-  } catch (e: any) {
-    ElMessage.error(e?.message || '绑定失败')
-  } finally {
-    binding.value = false
-  }
-}
-
-async function unbindStock() {
-  await store.bindStock(null)
-  stockQuote.value = null
-}
-
 async function onNewSession() {
   sessionVisible.value = false
   try {
@@ -324,7 +301,6 @@ async function onNewSession() {
 
 async function onSelectSession(uuid: string) {
   sessionVisible.value = false
-  stockQuote.value = null
   await store.selectConversation(uuid)
 }
 
@@ -340,28 +316,6 @@ async function onDeleteSession(uuid: string) {
     /* 用户取消 */
   }
 }
-
-/** 切会话时同步顶部行情展示 */
-watch(
-  () => store.boundStock,
-  async (stock) => {
-    if (!stock) {
-      stockQuote.value = null
-      return
-    }
-    if (stockQuote.value) return
-    try {
-      const res = await previewStock(stock.code)
-      const d = res.data
-      if (d?.found && d.price != null) {
-        stockQuote.value = { price: d.price, changePct: d.changePct ?? 0 }
-      }
-    } catch {
-      /* 行情取不到不影响聊天 */
-    }
-  },
-  { immediate: true },
-)
 
 /** 消息变化（含流式增量）自动滚到底 */
 watch(
@@ -467,42 +421,6 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 2px;
-}
-
-/* ---------- 标的栏 ---------- */
-.chat-stock {
-  padding: 8px 12px;
-  border-bottom: 1px solid #f5f7fb;
-  flex-shrink: 0;
-}
-.chat-stock__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px 3px 10px;
-  background: #eef3ff;
-  border: 1px solid #d9e5ff;
-  border-radius: 14px;
-  font-size: 12px;
-  color: #2f6bff;
-  max-width: 100%;
-}
-.chat-stock__chip em {
-  font-style: normal;
-  color: #5a7fd6;
-  font-size: 11px;
-}
-.chat-stock__x {
-  border: none;
-  background: transparent;
-  color: #8aa6e6;
-  cursor: pointer;
-  font-size: 13px;
-  line-height: 1;
-  padding: 0 2px;
-}
-.chat-stock__x:hover {
-  color: #d9534f;
 }
 
 /* ---------- 消息区 ---------- */

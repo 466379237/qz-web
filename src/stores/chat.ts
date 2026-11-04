@@ -34,13 +34,6 @@ export const useChatStore = defineStore('chat', () => {
     () => conversations.value.find((c) => c.uuid === currentUuid.value) || null,
   )
 
-  /** 当前绑定的标的 */
-  const boundStock = computed(() => {
-    const c = currentConversation.value
-    if (c?.stockCode) return { code: c.stockCode, name: c.stockName || c.stockCode }
-    return null
-  })
-
   function toggle() {
     visible.value = !visible.value
     if (visible.value) {
@@ -119,21 +112,6 @@ export const useChatStore = defineStore('chat', () => {
     await updateConversation(uuid, { title: t })
     const item = conversations.value.find((c) => c.uuid === uuid)
     if (item) item.title = t
-  }
-
-  /** 绑定标的到当前会话（无会话时先建） */
-  async function bindStock(stock: { code: string; name: string } | null) {
-    if (!currentUuid.value) await createNew()
-    if (!currentUuid.value) return
-    await updateConversation(currentUuid.value, {
-      stockCode: stock?.code ?? null,
-      stockName: stock?.name ?? null,
-    })
-    const item = conversations.value.find((c) => c.uuid === currentUuid.value)
-    if (item) {
-      item.stockCode = stock?.code ?? null
-      item.stockName = stock?.name ?? null
-    }
   }
 
   /** 发送提问（流式） */
@@ -248,12 +226,33 @@ export const useChatStore = defineStore('chat', () => {
     streaming.value = false
   }
 
+  /**
+   * 追加一条本地用户消息（不做任何请求）
+   * 为什么：做T 卡片流程不走 SSE，但用户的指令仍要在会话里留一条气泡。
+   */
+  function appendLocalMessage(text: string) {
+    const content = text.trim()
+    if (!content) return
+    messages.value.push({
+      id: -1,
+      uuid: `local-user-${Date.now()}`,
+      role: 'user',
+      content,
+      status: 'success',
+      contextSummary: null,
+      agentName: null,
+      modelName: null,
+      durationMs: null,
+      feedback: 0,
+      createdAt: new Date().toISOString(),
+    })
+  }
+
   return {
     visible,
     conversations,
     currentUuid,
     currentConversation,
-    boundStock,
     messages,
     loading,
     streaming,
@@ -266,8 +265,8 @@ export const useChatStore = defineStore('chat', () => {
     selectConversation,
     removeConversation,
     renameConversation,
-    bindStock,
     send,
     stop,
+    appendLocalMessage,
   }
 })

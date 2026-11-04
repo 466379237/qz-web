@@ -1,6 +1,6 @@
 import { get, post, patch, del } from './request'
 
-/** 聊天会话 */
+/** 聊天会话（stockCode/stockName 为历史遗留只读字段：旧会话可能存过绑定标的，仅追溯展示，不再写入也不参与推理） */
 export interface ChatConversation {
   id: number
   uuid: string
@@ -39,29 +39,13 @@ export interface ChatMessage {
   pending?: boolean
 }
 
-/** 标的预览 */
-export interface ChatStockPreview {
-  found: boolean
-  keyword?: string
-  code?: string
-  name?: string
-  price?: number | null
-  changePct?: number | null
-  dataDate?: string | null
-  dataTime?: string | null
-  holding?: boolean
-  quantity?: number
-  costPrice?: number | null
-  pnlRatio?: number | null
-}
-
 /** 会话列表 */
 export function listConversations(page = 1, pageSize = 20) {
   return get<{ list: ChatConversation[]; page: number; pageSize: number }>('/chat/conversations', { page, pageSize })
 }
 
 /** 新建会话 */
-export function createConversation(data: { title?: string; stockCode?: string; stockName?: string } = {}) {
+export function createConversation(data: { title?: string } = {}) {
   return post<ChatConversation>('/chat/conversations', data)
 }
 
@@ -70,19 +54,14 @@ export function getConversation(uuid: string, limit = 50) {
   return get<{ conversation: ChatConversation; messages: ChatMessage[] }>(`/chat/conversations/${uuid}`, { limit })
 }
 
-/** 修改会话（标题 / 绑定标的） */
-export function updateConversation(uuid: string, data: { title?: string; stockCode?: string | null; stockName?: string | null }) {
+/** 修改会话（标题） */
+export function updateConversation(uuid: string, data: { title?: string }) {
   return patch<ChatConversation>(`/chat/conversations/${uuid}`, data)
 }
 
 /** 删除会话 */
 export function deleteConversation(uuid: string) {
   return del<{ uuid: string }>(`/chat/conversations/${uuid}`)
-}
-
-/** 标的预览 */
-export function previewStock(keyword: string) {
-  return get<ChatStockPreview>(`/chat/stocks/${encodeURIComponent(keyword)}/preview`)
 }
 
 /** 消息反馈（赞/踩） */
