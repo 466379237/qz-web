@@ -38,6 +38,7 @@ export interface DoTRecord {
   openPrice: number
   openQty: number
   openAmount: number
+  /** 首腿登记日期：后端统一返回 YYYY-MM-DD 00:00:00（只登记日期，不含时刻） */
   openTime: string
   openSource?: string
   openFee: DoTFee
@@ -246,6 +247,7 @@ export interface DoTChatPreviewResult {
   direction?: DoTDirection
   openPrice?: number
   openQty?: number
+  /** 登记日期：接受 YYYY-MM-DD（后端归一到当天 00:00:00） */
   openTime?: string
   targetMode?: DoTTargetMode
   targetRate?: number | null
@@ -465,7 +467,7 @@ export interface DoTEntry {
   quoteReason: DoTQuoteReason
   /** 行情时间 YYYY-MM-DD HH:mm:ss */
   quoteTime: string | null
-  /** 首腿成交时间（父行「无现价时退化为最后登记笔」的依据） */
+  /** 首腿登记日期（时间恒为 00:00:00；父行「无现价时退化为最后登记笔」的依据） */
   openTime?: string | null
   /** 首腿数量（父行合计与「最近一笔」标注） */
   openQty?: number | null

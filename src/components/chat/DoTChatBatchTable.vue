@@ -21,6 +21,7 @@
       <span>{{ records[0]?.stockName || '未命名' }}（{{ records[0]?.stockCode || '待补充' }}）</span>
       <el-tag size="small" :type="isSellFirst ? 'warning' : 'success'">{{ directionLabel }}</el-tag>
       <span class="dot-batch__summary-count">{{ records.length }} 笔</span>
+      <span class="dot-batch__summary-date">登记日期 {{ dateText }}</span>
     </div>
 
     <table class="dot-batch__table">
@@ -105,7 +106,7 @@
         </tr>
       </tfoot>
     </table>
-    <div class="dot-batch__hint">可逐行改价格/数量或删除某行，改动后自动重新算价；不可行行会标红并禁止确认</div>
+    <div class="dot-batch__hint">首腿只登记日期（当天零时），可逐行改价格/数量或删除某行；改动后自动重新算价，不可行行会标红并禁止确认</div>
   </div>
 </template>
 
@@ -145,6 +146,9 @@ const invalidIndexes = computed(() =>
   props.records.map((_, index) => index).filter((index) => itemAt(index).feasible === false),
 )
 
+/** 首腿只登记日期：取第一笔的日期部分（各行同批同日） */
+const dateText = computed(() => props.records[0]?.openTime?.slice(0, 10) || '当天')
+
 const totalQty = computed(() => props.preview?.summary?.totalQty ?? 0)
 const totalAmount = computed(() => props.preview?.summary?.totalAmount ?? 0)
 const totalFee = computed(() => props.preview?.summary?.totalFee ?? 0)
@@ -176,6 +180,9 @@ function money(v: number | null | undefined): string {
   margin-bottom: 6px;
 }
 .dot-batch__summary-count {
+  color: #8a93a6;
+}
+.dot-batch__summary-date {
   color: #8a93a6;
 }
 .dot-batch__table {

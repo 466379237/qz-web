@@ -17,13 +17,13 @@
       </el-col>
     </el-row>
 
-    <el-form-item :label="`${dirMeta.openSideLabel}时间`">
+    <el-form-item label="登记日期">
       <el-date-picker
         v-model="form.openTime"
-        type="datetime"
-        value-format="YYYY-MM-DD HH:mm:ss"
-        format="YYYY-MM-DD HH:mm:ss"
-        placeholder="成交时间（09:30-11:30 / 13:00-15:00）"
+        type="date"
+        value-format="YYYY-MM-DD"
+        format="YYYY-MM-DD"
+        placeholder="默认当天（仅登记日期）"
         style="width: 100%;"
       />
     </el-form-item>
@@ -129,7 +129,7 @@ const formRef = ref()
 const form = reactive({
   openPrice: 10 as number | null,
   openQty: 1000 as number | null,
-  openTime: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+  openTime: dayjs().format('YYYY-MM-DD'),
   targetMode: 'RATE' as DoTTargetMode,
   targetAmount: 50 as number | null,
   availableCash: 50000 as number | null,
@@ -157,7 +157,8 @@ function applyDefaults() {
   if (record) {
     form.openPrice = record.openPrice
     form.openQty = record.openQty
-    form.openTime = record.openTime || dayjs().format('YYYY-MM-DD HH:mm:ss')
+    // 首腿只保留日期：老记录带时刻时截取日期部分，避免日期控件解析失败
+    form.openTime = record.openTime?.slice(0, 10) || dayjs().format('YYYY-MM-DD')
     form.targetMode = record.targetMode
     form.targetAmount = record.targetAmount ?? 50
     form.availableCash = record.availableCashAtOpen ?? 50000
@@ -174,7 +175,7 @@ function applyDefaults() {
   }
   form.openPrice = 10
   form.openQty = qtyStep.value
-  form.openTime = dayjs().format('YYYY-MM-DD HH:mm:ss')
+  form.openTime = dayjs().format('YYYY-MM-DD')
   form.targetMode = 'RATE'
   form.targetAmount = 50
   form.availableCash = 50000
@@ -192,7 +193,7 @@ function handleSubmit() {
   if (props.stockCode && priceDigits.value === 2 && qty % 100 !== 0) {
     return ElMessage.warning('股票数量必须为 100 的整数倍')
   }
-  if (!form.openTime) return ElMessage.warning('请选择成交时间')
+  if (!form.openTime) return ElMessage.warning('请选择登记日期')
   if (props.direction === 'BUY_FIRST') {
     const cash = Number(form.availableCash)
     if (!Number.isFinite(cash) || cash <= 0) return ElMessage.warning('正T 需填写可用资金')

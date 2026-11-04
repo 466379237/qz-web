@@ -8,7 +8,7 @@
       <el-tag size="small" :type="directionMeta.tagType">{{ directionMeta.shortLabel }}</el-tag>
       <span class="dot-profit__stock">{{ record.stockName }} {{ record.stockCode }}</span>
       <el-tag size="small" :type="dotStatusTagType(record.status)">{{ dotStatusLabel(record.status, record.direction) }}</el-tag>
-      <span class="dot-profit__time">{{ record.openTime || '-' }}</span>
+      <span class="dot-profit__time">{{ record.openTime?.slice(0, 10) || '-' }}</span>
     </div>
 
     <div class="dot-profit__grid">

@@ -150,15 +150,8 @@
           />
         </div>
         <div class="dot-chat-card__field">
-          <span class="dot-chat-card__label">成交时间</span>
-          <el-input
-            :model-value="timeText"
-            size="small"
-            placeholder="HH:mm"
-            :disabled="busy"
-            class="dot-chat-card__num"
-            @change="onTimeChange"
-          />
+          <span class="dot-chat-card__label">登记日期</span>
+          <span class="dot-chat-card__value">{{ dateText || '当天' }}</span>
         </div>
         <div class="dot-chat-card__field">
           <span class="dot-chat-card__label">首腿费用</span>
@@ -215,7 +208,7 @@ import type {
 
 /**
  * 做T 聊天确认卡片（P1）
- * 展示解析/预览结果；价格、数量、成交时间可改并重新算价；
+ * 展示解析/预览结果；价格、数量可改并重新算价，首腿只登记日期（不可改时刻）；
  * 「确认记录」才落库（与表单同一接口同一算价），「取消」不落库。
  */
 defineOptions({ name: 'DoTChatCard' })
@@ -274,28 +267,14 @@ function fmt(v: number | null | undefined): string {
   return v == null ? '—' : Number(v).toFixed(2)
 }
 
-/** 成交时间展示成 HH:mm，编辑时拼回完整时间（日期取当天，与解析口径一致） */
-const timeText = computed(() => {
-  const t = props.draft?.openTime
-  return t ? t.slice(11, 16) : ''
-})
+/** 首腿只登记日期，展示 YYYY-MM-DD（不再支持编辑时刻） */
+const dateText = computed(() => props.draft?.openTime?.slice(0, 10) || '')
 
 function onPriceChange(v: number | undefined) {
   emit('update-draft', { openPrice: v ?? null })
 }
 function onQtyChange(v: number | undefined) {
   emit('update-draft', { openQty: v ?? null })
-}
-function onTimeChange(v: string) {
-  const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
-  if (!m) return
-  const h = Number(m[1])
-  const min = Number(m[2])
-  if (h < 0 || h > 23 || min < 0 || min > 59) return
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const day = new Date()
-  const dateKey = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`
-  emit('update-draft', { openTime: `${dateKey} ${pad(h)}:${pad(min)}:${m[3] || '00'}` })
 }
 
 function goRecords() {
