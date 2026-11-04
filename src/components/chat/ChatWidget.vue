@@ -12,11 +12,17 @@
     <span class="chat-fab__label">问 AI</span>
   </div>
 
-  <!-- 聊天面板 -->
+  <!-- 聊天面板（>=1024 可拖标题栏移动并记忆位置；窄屏贴边/全屏） -->
   <transition name="chat-pop">
-    <section v-show="store.visible" class="chat-panel">
-      <!-- 标题栏 -->
-      <header class="chat-panel__head">
+    <section
+      v-show="store.visible"
+      ref="panelRef"
+      class="chat-panel"
+      :class="{ 'is-dragging': panelDragging }"
+      :style="panelStyle"
+    >
+      <!-- 标题栏：拖动手柄 -->
+      <header class="chat-panel__head" @pointerdown="startPanelDrag">
         <div class="chat-panel__title">
           <el-icon :size="16"><ChatDotRound /></el-icon>
           <span>问 AI</span>
@@ -32,7 +38,12 @@
               <el-icon><Plus /></el-icon>
             </el-button>
           </el-tooltip>
-          <el-tooltip content="关闭" placement="bottom">
+          <el-tooltip v-if="hasCustomPos" content="复位位置" placement="bottom">
+            <el-button link size="small" @click="resetPanelPos">
+              <el-icon><RefreshLeft /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="收起（保留对话）" placement="bottom">
             <el-button link size="small" @click="store.close()">
               <el-icon><Close /></el-icon>
             </el-button>
@@ -147,14 +158,32 @@
 <script setup lang="ts">
 import { ref, computed, reactive, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatDotRound, Files, Plus, Close, Delete } from '@element-plus/icons-vue'
+import { ChatDotRound, Files, Plus, Close, Delete, RefreshLeft } from '@element-plus/icons-vue'
 import { useChatStore } from '@/stores/chat'
 import { useDoTChat } from '@/composables/useDoTChat'
+import { useChatPanelDrag } from '@/composables/useChatPanelDrag'
 import type { DoTChatDraft } from '@/types/doT'
 import ChatMessageItem from './ChatMessageItem.vue'
 import DoTChatCard from './DoTChatCard.vue'
 
 const store = useChatStore()
+
+/** 面板拖动：位置记忆/复位/窄屏禁用，见 useChatPanelDrag */
+const panelRef = ref<HTMLElement | null>(null)
+const {
+  panelStyle,
+  dragging: panelDragging,
+  hasCustomPos,
+  startDrag: startPanelDrag,
+  resetPosition: resetPanelPos,
+  reclampPosition,
+} = useChatPanelDrag(panelRef)
+
+/** 面板隐藏时量不到真实尺寸，展开后按视口再夹取一次，避免记忆位置越界 */
+watch(() => store.visible, (visible) => {
+  if (!visible) return
+  nextTick(() => reclampPosition())
+})
 
 /* ---------- 做T 聊天登记（P1：意图分流 + 确认卡片，确认前不落库） ---------- */
 const dotChat = useDoTChat()
@@ -428,6 +457,16 @@ onMounted(() => {
   padding: 10px 12px;
   border-bottom: 1px solid #f0f3f8;
   flex-shrink: 0;
+  /* 标题栏是拖动手柄：抓取手势 + 禁止选中文字 */
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.chat-panel.is-dragging {
+  transition: none;
+}
+.chat-panel.is-dragging .chat-panel__head {
+  cursor: grabbing;
 }
 .chat-panel__title {
   display: flex;
@@ -610,7 +649,22 @@ onMounted(() => {
   transform: translateY(8px) scale(0.98);
 }
 
-/* ---------- 窄屏铺满 ---------- */
+/* ---------- 窄屏（<1024）：贴边，不允许拖动 ---------- */
+@media (max-width: 1023px) {
+  .chat-panel {
+    right: 0;
+    bottom: 0;
+    width: min(392px, 100vw);
+    height: min(580px, 100vh);
+    max-height: 100vh;
+    border-radius: 14px 0 0 0;
+  }
+  .chat-panel__head {
+    cursor: default;
+  }
+}
+
+/* ---------- 手机铺满 ---------- */
 @media (max-width: 768px) {
   .chat-panel {
     right: 0;
