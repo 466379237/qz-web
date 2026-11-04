@@ -148,8 +148,23 @@ export function useDoTEntryList(
     void loadData(false)
   }
 
+  /**
+   * 树形勾选联动：父行勾选 = 其下全部子行。
+   * 批量删除/条件单只认真实子行 id（父行 id 只是代表笔，直接用会与子行重复计数）。
+   */
   function handleSelectionChange(rows: DoTEntry[]): void {
-    selectedRows.value = rows
+    const flat: DoTEntry[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      const targets = row.isGroup ? (row.children ?? []) : [row]
+      for (const item of targets) {
+        const key = `${item.entryType}:${item.id}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        flat.push(item)
+      }
+    }
+    selectedRows.value = flat
   }
 
   /** 结束未平仓记录（后端仅允许 OPEN/PARTIAL）；入参只需 id/名称/代码（详情弹窗也可复用） */

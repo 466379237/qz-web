@@ -36,6 +36,7 @@
 
     <template #table>
       <DoTEntryTable
+        ref="entryTableRef"
         :data="entriesRef"
         :columns="columns"
         :loading="loadingRef"
@@ -55,6 +56,7 @@
         @edit-watch="openWatchEdit"
         @renew-watch="openWatchRenew"
         @remove-watch="handleRemoveWatch"
+        @batch-mark-group="openGroupMark"
       />
     </template>
 
@@ -97,7 +99,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'RecordDoT' })
 
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ListPage, SearchBar } from '@/components/base'
@@ -125,6 +127,7 @@ const {
   page,
   pageSize,
   selectedRows,
+  tableRef,
   loadData,
   clearSelection,
   handleSearch,
@@ -136,6 +139,15 @@ const {
   closeRow,
   removeRows,
 } = useDoTEntryList(buildFilterQuery, resetFilters)
+
+/**
+ * 批量操作后要清空表格勾选：表格实例挂在 DoTEntryTable 上，
+ * 把它的 clearSelection 接回 composable 的 tableRef（否则勾选态不会随数据刷新清空）。
+ */
+const entryTableRef = ref<InstanceType<typeof DoTEntryTable> | null>(null)
+watch(entryTableRef, (instance) => {
+  tableRef.value = instance
+})
 
 /** 是否可批量删除（两类行都可勾选） */
 const hasSelection = computed(() => selectedRows.value.length > 0)
@@ -269,6 +281,15 @@ function openBatchMark() {
   markIds.value = rows.map((row) => row.id)
   markNames.value = rows.slice(0, 5).map((row) => row.stockName).join('、')
   if (rows.length > 5) markNames.value += ' 等'
+  markVisible.value = true
+}
+
+/** 父行「批量条件单」：作用于该股全部子行（与勾选父行后再批量条件单等价） */
+function openGroupMark(row: DoTEntry) {
+  const children = (row.children ?? []).slice(0, 100)
+  if (!children.length) return
+  markIds.value = children.map((child) => child.id)
+  markNames.value = `${row.stockName}（${children.length} 笔）`
   markVisible.value = true
 }
 

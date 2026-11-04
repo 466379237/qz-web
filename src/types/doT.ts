@@ -455,9 +455,49 @@ export interface DoTEntry {
   diffTarget: number | null
   /** 现价与不亏价的价差（元/股，正数=还差，负数=已越过） */
   diffBreakeven: number | null
+  /** 距不亏价百分比（后端已保留 2 位；无现价为 null） */
+  distBreakevenPct?: number | null
+  /** 距目标价百分比（后端已保留 2 位；无现价/无目标为 null） */
+  distTargetPct?: number | null
+  /** 距首腿价百分比（后端已保留 2 位；无现价/无首腿为 null） */
+  distOpenPct?: number | null
   /** 行情不可用原因，前端 title 说明为什么是「-」 */
   quoteReason: DoTQuoteReason
   /** 行情时间 YYYY-MM-DD HH:mm:ss */
+  quoteTime: string | null
+  /** 首腿成交时间（父行「无现价时退化为最后登记笔」的依据） */
+  openTime?: string | null
+  /** 首腿数量（父行合计与「最近一笔」标注） */
+  openQty?: number | null
+  /** 是否按股票聚合的父行（仅多笔 RECORD 为 true；单笔/监听不聚合） */
+  isGroup?: boolean
+  /** 子行笔数（单笔为 1） */
+  childCount?: number
+  /** 子行明细（openTime 正序；仅多笔父行返回） */
+  children?: DoTEntry[]
+  /** 数量合计（各子行首腿数量之和） */
+  totalQty?: number
+  /** 父行关键价格代表的子行 id */
+  selectedChildId?: number | null
+  /** 多状态摘要（如「待回买 2 · 已完成 1」） */
+  statusSummary?: string | null
+  /** 多方向摘要（如「反T 2 · 正T 1」） */
+  directionSummary?: string | null
+  /** 条件单聚合文案：已挂 / 2/3 已挂 / 未挂 */
+  conditionOrderSummary?: string | null
+  /** 已进入目标区的未完成子行数（父行汇总用） */
+  targetReachedCount?: number
+  /** 父行行情快照（与子行同股同源） */
+  quote?: DoTEntryQuoteSnapshot | null
+}
+
+/** 父行行情快照（后端聚合时统一给出） */
+export interface DoTEntryQuoteSnapshot {
+  currentPrice: number | null
+  changePct: number | null
+  priceDirection: 'up' | 'down' | 'flat' | null
+  stale: boolean
+  reason: DoTQuoteReason
   quoteTime: string | null
 }
 

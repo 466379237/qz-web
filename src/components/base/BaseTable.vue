@@ -15,9 +15,13 @@
       :empty-text="emptyText"
       :stripe="stripe"
       :style="{ width: '100%', fontSize: '13px' }"
+      :row-key="rowKey"
+      :tree-props="treeProps"
+      :expand-row-keys="expandRowKeys"
       @row-click="handleRowClick"
       @selection-change="handleSelectionChange"
       @sort-change="handleSortChange"
+      @expand-change="handleExpandChange"
     >
       <!-- 多选列 -->
       <el-table-column
@@ -213,6 +217,12 @@ const props = withDefaults(defineProps<{
   columnSettingsStorageKey?: string
   /** 空数据文案（默认「暂无数据」；页面可按筛选条件自定义） */
   emptyText?: string
+  /** 树形行主键（字段名或取键函数，父子聚合列表用；不传则保持普通表格） */
+  rowKey?: string | ((row: any) => string | number)
+  /** 树形子节点字段映射（默认 { children: 'children' }） */
+  treeProps?: { children?: string; hasChildren?: string }
+  /** 受控展开行 key 列表（树形行用，便于翻页/刷新后记住展开状态） */
+  expandRowKeys?: string[]
 }>(), {
   loading: false,
   stripe: true,
@@ -235,6 +245,7 @@ const emit = defineEmits<{
   'size-change': [size: number]
   'selection-change': [rows: any[]]
   'sort-change': [sort: { prop: string; order: string | null }]
+  'expand-change': [row: any, expanded: boolean | any[]]
 }>()
 
 /**
@@ -277,6 +288,11 @@ function handleSelectionChange(rows: any[]) {
 /** 排序变化 */
 function handleSortChange(sort: { prop: string; order: string | null }) {
   emit('sort-change', sort)
+}
+
+/** 树形行展开/收起（子行聚合不可用的页面不会触发） */
+function handleExpandChange(row: any, expanded: boolean | any[]) {
+  emit('expand-change', row, expanded)
 }
 
 /* ────────── 列配置功能 ────────── */

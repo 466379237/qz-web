@@ -33,17 +33,22 @@ interface StatItem {
   valueClass: string
 }
 
-/** 统计项：净收益按红涨绿跌着色，其余为计数 */
+/** 记录侧计数统一按「笔」展示，与列表聚合后的笔数口径一致 */
+function recordCount(value: number | undefined): string {
+  return value == null ? '-' : `${value} 笔`
+}
+
+/** 统计项：净收益按红涨绿跌着色，记录侧计数按笔、监听取只 */
 const items = computed<StatItem[]>(() => {
   const stats = props.stats
   return [
-    { key: 'pendingBuy', label: '待回买（反T）', value: String(stats?.pendingBuy ?? '-'), valueClass: '' },
-    { key: 'pendingSell', label: '待回卖（正T）', value: String(stats?.pendingSell ?? '-'), valueClass: '' },
-    { key: 'monitoring', label: '监控中', value: String(stats?.monitoring ?? '-'), valueClass: '' },
-    { key: 'closed', label: '已完成', value: String(stats?.closed ?? '-'), valueClass: '' },
-    { key: 'abandoned', label: '已结束', value: String(stats?.abandoned ?? '-'), valueClass: '' },
+    { key: 'pendingBuy', label: '待回买（反T）', value: recordCount(stats?.pendingBuy), valueClass: '' },
+    { key: 'pendingSell', label: '待回卖（正T）', value: recordCount(stats?.pendingSell), valueClass: '' },
+    { key: 'monitoring', label: '监控中', value: stats?.monitoring == null ? '-' : `${stats.monitoring} 只`, valueClass: '' },
+    { key: 'closed', label: '已完成', value: recordCount(stats?.closed), valueClass: '' },
+    { key: 'abandoned', label: '已结束', value: recordCount(stats?.abandoned), valueClass: '' },
     { key: 'expired', label: '已过期', value: String(stats?.expired ?? '-'), valueClass: '' },
-    { key: 'noConditionOrder', label: '未挂条件单', value: String(stats?.noConditionOrder ?? '-'), valueClass: '' },
+    { key: 'noConditionOrder', label: '未挂条件单', value: recordCount(stats?.noConditionOrder), valueClass: '' },
     {
       key: 'netProfit',
       label: '区间净收益',
