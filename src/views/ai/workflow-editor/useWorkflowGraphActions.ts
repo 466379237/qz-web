@@ -21,6 +21,14 @@ export interface NodeConfigPayload {
   maxRetry: number | null
 }
 
+/** 边配置弹窗保存载荷（priority 由保存时按分支分组重编号，不在弹窗里编辑） */
+export interface EdgeConfigPayload {
+  edgeId: string
+  label: string
+  conditionKey: string | null
+  isDefault: boolean
+}
+
 export function useWorkflowGraphActions(options: {
   nodes: ShallowRef<FlowNode[]>
   edges: ShallowRef<FlowEdge[]>
@@ -91,7 +99,50 @@ export function useWorkflowGraphActions(options: {
       target: payload.target,
       type: 'smoothstep',
       markerEnd: MarkerType.ArrowClosed,
+      data: {
+        edgeKey: `${payload.source}->${payload.target}`,
+        label: '',
+        conditionKey: null,
+        isDefault: false,
+      },
     }]
+    markDirty()
+  }
+
+  /**
+   * 边配置写回：同步 data（落库用）与 Vue Flow 的 label（画布立即可见）
+   * - 只有 branch 出边允许改 conditionKey / isDefault，其它节点保持顺序执行语义
+   * - 打开某条边的「默认」时自动关掉同源其它边的 isDefault，保证恰 1 条默认边
+   */
+  function updateEdgeConfig(payload: EdgeConfigPayload) {
+    const target = edges.value.find((edge) => edge.id === payload.edgeId)
+    if (!target) return
+    const sourceType = nodes.value.find((node) => node.id === target.source)?.data?.nodeType
+    const isBranchSource = sourceType === 'branch'
+    const nextIsDefault = isBranchSource ? payload.isDefault : false
+    const nextConditionKey = isBranchSource && !nextIsDefault ? payload.conditionKey : null
+    const labelText = payload.label.trim()
+
+    edges.value = edges.value.map((edge) => {
+      if (edge.id === payload.edgeId) {
+        return {
+          ...edge,
+          label: labelText || undefined,
+          data: {
+            ...(edge.data ?? {}),
+            edgeKey: edge.data?.edgeKey ?? edge.id,
+            label: labelText,
+            conditionKey: nextConditionKey,
+            isDefault: nextIsDefault,
+          },
+        }
+      }
+      // 默认边互斥：同一 branch 节点只能有一条默认边
+      if (nextIsDefault && edge.source === target.source && edge.data?.isDefault === true) {
+        return { ...edge, data: { ...(edge.data ?? {}), isDefault: false } }
+      }
+      return edge
+    })
     markDirty()
   }
 
@@ -141,6 +192,7 @@ export function useWorkflowGraphActions(options: {
     updateNodeConfig,
     removeNode,
     connectEdge,
+    updateEdgeConfig,
     applyNodesChange,
     applyEdgesChange,
     updateNodePositions,

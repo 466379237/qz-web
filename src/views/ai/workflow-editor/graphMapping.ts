@@ -1,6 +1,6 @@
 import { MarkerType } from '@vue-flow/core'
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
-import type { AiWorkflowDefinition, AiWorkflowDefinitionNode, AiWorkflowNodeType } from '@/types'
+import type { AiWorkflowDefinition, AiWorkflowDefinitionEdge, AiWorkflowDefinitionNode, AiWorkflowNodeType } from '@/types'
 
 /**
  * 定义 ⇄ 画布转换
@@ -18,6 +18,7 @@ export const NODE_TYPE_LABELS: Record<AiWorkflowNodeType, string> = {
   rule: '规则',
   tool: '工具',
   validate: '校验',
+  branch: '分支',
   end: '结束',
 }
 
@@ -28,8 +29,23 @@ export const NODE_PALETTE: Array<{ type: AiWorkflowNodeType; label: string; hint
   { type: 'rule', label: '规则', hint: '选 handler' },
   { type: 'tool', label: '工具', hint: 'tool_key + 参数' },
   { type: 'validate', label: '校验', hint: '输出契约' },
+  { type: 'branch', label: '分支', hint: '多路条件（≥2 出边）' },
   { type: 'end', label: '结束', hint: '唯一出口' },
 ]
+
+/**
+ * branch 出边条件 handler 白名单（与后端 handlers/branch.handlers.ts 一一对应）
+ * 前端只能从这里选，不允许手填自由字符串，避免「存得进、跑不动」
+ */
+export const BRANCH_CONDITION_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
+  { value: 'output.hasContent', label: '有内容', hint: '上游输出非空数组 / 非空对象 / 非空字符串' },
+  { value: 'output.noContent', label: '无内容', hint: '上游输出为空数组 / 空对象 / null' },
+  { value: 'output.arrayNotEmpty', label: '非空数组', hint: '上游输出本身是非空数组' },
+  { value: 'output.arrayEmpty', label: '空数组', hint: '上游输出是空数组或不是数组' },
+]
+
+/** 条件 handler key 清单（校验用） */
+export const BRANCH_CONDITION_KEYS: string[] = BRANCH_CONDITION_OPTIONS.map((option) => option.value)
 
 const COLUMN_X = 320
 const ROW_GAP = 110
@@ -120,6 +136,8 @@ export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edg
       animated: false,
       // 箭头标明流向：P0 是单出边顺序执行，方向必须一眼可见
       markerEnd: MarkerType.ArrowClosed,
+      // branch 边的 label 直接交给 Vue Flow 渲染（边条件文案画布上要可见）
+      label: e.label ? String(e.label) : undefined,
       data: pickV2Fields(e as Record<string, any>, EDGE_V2_FIELDS),
     }))
   return { nodes, edges }
@@ -128,9 +146,18 @@ export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edg
 /** 画布 → definition（seq 按链路顺序重排，excluded 用于剔除悬空边） */
 export function toDefinition(nodes: FlowNode[], edges: FlowEdge[]): AiWorkflowDefinition {
   const keys = new Set(nodes.map((n) => n.id))
-  const keptEdges = edges
+  const keptEdges: AiWorkflowDefinitionEdge[] = edges
     .filter((e) => keys.has(e.source) && keys.has(e.target))
     .map((e) => ({ from: e.source, to: e.target, ...pickV2Fields(e.data ?? {}, EDGE_V2_FIELDS) }))
+
+  // edgeKey 缺省时与后端 normalizeEdge 对齐，统一补 `${from}->${to}`
+  for (const edge of keptEdges) {
+    if (!edge.edgeKey) edge.edgeKey = `${edge.from}->${edge.to}`
+  }
+
+  // branch 出边 priority 重新编号：用户增删边后旧 priority 可能重复，后端会直接拒绝保存；
+  // 非默认边按原 priority 升序（缺省排后、再按声明顺序）保持求值相对次序，默认边固定排最后
+  renumberBranchPriorities(nodes, keptEdges)
 
   const draft: AiWorkflowDefinition = {
     nodes: nodes.map((n) => ({
@@ -161,13 +188,49 @@ export function toDefinition(nodes: FlowNode[], edges: FlowEdge[]): AiWorkflowDe
   return draft
 }
 
-/** 节点卡片图标（轻量字符图标，避免为 6 个类型引图标库） */
+/** 取边现有 priority 的可比较值（未设置视为无穷大，保证新边排在已设置的后面） */
+function edgePriorityValue(edge: { priority?: number }): number {
+  if (edge.priority === undefined || edge.priority === null) return Number.POSITIVE_INFINITY
+  const value = Number(edge.priority)
+  return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY
+}
+
+/**
+ * 按 branch 分组重编号出边 priority（0,1,2…）
+ *
+ * 为什么必须重编号：后端要求同一 branch 节点出边 priority 唯一，且按 priority 升序求值；
+ * 画布上用户增删/新增边不会维护 priority，直接透传会把重复值送给后端导致保存失败。
+ */
+function renumberBranchPriorities(
+  nodes: FlowNode[],
+  keptEdges: Array<{ from: string; to: string; priority?: number; isDefault?: boolean }>,
+): void {
+  const branchKeys = new Set(nodes.filter((n) => n.data?.nodeType === 'branch').map((n) => n.id))
+  for (const branchKey of branchKeys) {
+    const group = keptEdges
+      .map((edge, index) => ({ edge, index }))
+      .filter((item) => item.edge.from === branchKey)
+    group.sort((a, b) => {
+      // 默认边不参与条件求值，固定放最后；其余按现有 priority 升序保持相对次序
+      const defaultGap = Number(Boolean(a.edge.isDefault)) - Number(Boolean(b.edge.isDefault))
+      if (defaultGap !== 0) return defaultGap
+      const priorityGap = edgePriorityValue(a.edge) - edgePriorityValue(b.edge)
+      return priorityGap !== 0 ? priorityGap : a.index - b.index
+    })
+    group.forEach((item, index) => {
+      item.edge.priority = index
+    })
+  }
+}
+
+/** 节点卡片图标（轻量字符图标，避免为 7 个类型引图标库） */
 export const NODE_TYPE_ICONS: Record<AiWorkflowNodeType, string> = {
   start: '▶',
   llm: '✦',
   rule: '◈',
   tool: '⚙',
   validate: '✓',
+  branch: '⑂',
   end: '■',
 }
 
@@ -185,6 +248,7 @@ export function nodeSummary(data: {
   const config = data?.config ?? {}
   if (type === 'start') return '流程入口'
   if (type === 'end') return '流程出口'
+  if (type === 'branch') return '多路条件分支（点击出边配条件）'
   if (type === 'tool') return data?.handlerKey ? `tool: ${data.handlerKey}` : '未选 tool_key'
   if (type === 'rule') return data?.handlerKey ? `handler: ${data.handlerKey}` : '未选 handler'
   if (type === 'validate') {

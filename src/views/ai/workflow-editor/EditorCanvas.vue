@@ -22,6 +22,7 @@
       @nodes-change="handleNodesChange"
       @edges-change="handleEdgesChange"
       @connect="handleConnect"
+      @edge-click="handleEdgeClick"
       @node-click="handleNodeClick"
       @node-drag-stop="handleNodeDragStop"
       @pane-context-menu="handlePaneContextMenu"
@@ -67,6 +68,7 @@ const emit = defineEmits<{
   (e: 'graph-edges-change', edges: FlowEdge[], meaningful: boolean): void
   (e: 'connect-edge', payload: { source: string; target: string }): void
   (e: 'select-node', nodeKey: string): void
+  (e: 'select-edge', edgeId: string): void
   (e: 'drop-node', type: AiWorkflowNodeType, position: { x: number; y: number }): void
   (e: 'pane-context-menu', payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }): void
   (e: 'node-position-change', positions: Array<{ id: string; x: number; y: number }>): void
@@ -89,6 +91,7 @@ const MINI_MAP_COLORS: Record<string, string> = {
   rule: '#e6a23c',
   tool: '#409eff',
   validate: '#14b8a6',
+  branch: '#f56c6c',
 }
 function miniMapColor(node: FlowNode): string {
   return MINI_MAP_COLORS[node.data?.nodeType ?? ''] ?? '#c0c4cc'
@@ -151,6 +154,11 @@ function handleConnect(connection: { source?: string | null; target?: string | n
 
 function handleNodeClick(payload: { node?: FlowNode }) {
   if (payload?.node?.id) emit('select-node', payload.node.id)
+}
+
+/** 点击连线：抛给上层打开边配置弹窗（label / conditionKey / isDefault） */
+function handleEdgeClick(payload: { edge?: FlowEdge }) {
+  if (payload?.edge?.id) emit('select-edge', String(payload.edge.id))
 }
 
 /** 右键空白：把 flow 坐标和屏幕坐标一起抛给上层，由上层弹出「添加节点」菜单 */

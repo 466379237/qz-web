@@ -95,6 +95,13 @@
         show-icon
         title="start/end 不接受任何 config 参数"
       />
+      <el-alert
+        v-if="nodeType === 'branch'"
+        type="info"
+        :closable="false"
+        show-icon
+        title="分支节点无 handlerKey、config 只允许空对象；请在画布上点击出边配置条件与默认边"
+      />
       <div class="wf-node-config__tip">改动即时生效到画布；点「保存草稿」才会落库，线上版本不受影响</div>
     </div>
 

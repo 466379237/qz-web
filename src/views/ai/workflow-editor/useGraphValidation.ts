@@ -1,12 +1,13 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import type { AiWorkflowEditorMeta } from '@/types'
+import { BRANCH_CONDITION_KEYS } from './graphMapping'
 
 /**
  * 前端即时校验（保存前的第一道闸）
  *
- * 与后端 definition.ts 保持同一口径：start/end 唯一、单出边、无环、无重复边、全可达、必填 handler、
- * config 键必须在后端下发的白名单内。前端这一层只为「立刻告诉用户哪里不对」，
- * 权威判定仍在后端（绕不过去）。
+ * 与后端 definition.ts 保持同一口径：start/end 唯一、非 branch 节点单出边、无环、无重复边、全可达、
+ * 必填 handler、config 键必须在后端下发的白名单内，以及 branch 的多出边 / 默认边 / 条件 / priority 约束。
+ * 前端这一层只为「立刻告诉用户哪里不对」，权威判定仍在后端（绕不过去）。
  */
 
 /** 一条校验错误：带 nodeKey / edgeKey 以便点击定位到画布上的具体节点 */
@@ -28,9 +29,20 @@ export function nodeLabel(node: FlowNode): string {
   return `${node.id}（${node.data?.nodeType ?? '?'}）`
 }
 
-/** 某节点的出边数量（end 不许有出边，其余最多 1 条） */
+/** 某节点的出边数量（end 不许有出边；branch 允许多条，其余最多 1 条） */
 function outgoingOf(nodeId: string, edges: FlowEdge[]): FlowEdge[] {
   return edges.filter((e) => e.source === nodeId)
+}
+
+/** 边在画布/trace 上用于定位的标识 */
+function edgeKeyOf(edge: FlowEdge): string {
+  return String(edge.data?.edgeKey ?? edge.id)
+}
+
+/** 边的展示文案（Vue Flow 的 label 与 data.label 任一有值即算已命名） */
+function edgeLabelOf(edge: FlowEdge): string {
+  const raw = edge.data?.label ?? (typeof edge.label === 'string' ? edge.label : '')
+  return String(raw ?? '').trim()
 }
 
 /** 目标是否可达源（成环判定：加 source→target 后若 target 能回到 source 即成环） */
@@ -63,8 +75,9 @@ export function checkConnection(
   if (sourceNode.data?.nodeType === 'end') return { ok: false, reason: 'end 节点不能再往外出边' }
   if (targetNode.data?.nodeType === 'start') return { ok: false, reason: 'start 节点不能有入边' }
   const outgoing = outgoingOf(source, edges)
-  if (outgoing.length >= 1) {
-    return { ok: false, reason: `${source} 已有出边（→ ${outgoing[0].target}），P0 只允许单出边` }
+  // branch 是唯一允许多出边的节点（条件分支需要 ≥2 条）；其它节点仍保持 P0 的单出边口径
+  if (sourceNode.data?.nodeType !== 'branch' && outgoing.length >= 1) {
+    return { ok: false, reason: `${source} 已有出边（→ ${outgoing[0].target}），只有 branch 节点允许多出边` }
   }
   if (edges.some((e) => e.source === source && e.target === target)) {
     return { ok: false, reason: '这条边已存在' }
@@ -104,9 +117,12 @@ export function validateGraph(
     if (type === 'end' && outgoing.length > 0) push(`${node.id} 是 end，不能有出边`, node.id)
     if (type === 'start' && incoming.length > 0) push(`${node.id} 是 start，不能有入边`, node.id)
     if (type !== 'end' && outgoing.length === 0) push(`${node.id} 没有出边，执行会在此中断`, node.id)
-    if (outgoing.length > 1) push(`${node.id} 有 ${outgoing.length} 条出边，P0 只允许单出边`, node.id)
+    if (type !== 'branch' && outgoing.length > 1) {
+      push(`${node.id} 有 ${outgoing.length} 条出边，只有 branch 节点允许多出边`, node.id)
+    }
     if (type === 'rule' && !node.data?.handlerKey) push(`${node.id} 是规则节点，必须选择 handlerKey`, node.id)
     if (type === 'tool' && !node.data?.handlerKey) push(`${node.id} 是工具节点，必须选择 tool_key`, node.id)
+    if (type === 'branch') checkBranchNode(node, outgoing, push)
     for (const message of checkConfigKeys(node, meta)) push(message, node.id)
   }
 
@@ -141,6 +157,60 @@ export function validateGraph(
   }
 
   return { ok: issues.length === 0, issues, errors: issues.map((issue) => issue.message) }
+}
+
+/**
+ * branch 节点约束（与后端 assertBranchShape 同口径）
+ * 多路分支必须「≥2 条出边 + 恰 1 条默认边 + 非默认边有 conditionKey/label + priority 唯一」，
+ * 少一条都会让执行退化成「随机走一条」，所以保存前先拦住。
+ */
+function checkBranchNode(
+  node: FlowNode,
+  outgoing: FlowEdge[],
+  push: (message: string, nodeKey?: string, edgeKey?: string) => void,
+): void {
+  if (outgoing.length < 2) {
+    push(`branch 节点 ${node.id} 至少需要 2 条出边（当前 ${outgoing.length} 条）`, node.id)
+  }
+  if (node.data?.handlerKey) push(`branch 节点 ${node.id} 不能设置 handlerKey`, node.id)
+  if (node.data?.config && Object.keys(node.data.config).length) {
+    push(`branch 节点 ${node.id} 的 config 只允许空对象`, node.id)
+  }
+
+  const defaults = outgoing.filter((edge) => edge.data?.isDefault === true)
+  if (defaults.length !== 1) {
+    push(
+      `branch 节点 ${node.id} 必须恰有 1 条默认边（当前 ${defaults.length} 条）`,
+      node.id,
+      defaults[0] ? edgeKeyOf(defaults[0]) : undefined,
+    )
+  }
+
+  // 未设置 priority 的新边由保存时统一重编号（0,1,2…），这里只检查已设置值是否重复
+  const priorityOwner = new Map<number, string>()
+  for (const edge of outgoing) {
+    const key = edgeKeyOf(edge)
+    const isDefault = edge.data?.isDefault === true
+    const conditionKey = String(edge.data?.conditionKey ?? '').trim()
+    if (isDefault) {
+      if (conditionKey) push(`branch 节点 ${node.id} 的默认边 ${key} 不能配置 conditionKey`, node.id, key)
+    } else {
+      if (!conditionKey) {
+        push(`branch 节点 ${node.id} 的分支边 ${key} 缺少 conditionKey（非默认边必须指定边条件）`, node.id, key)
+      } else if (!BRANCH_CONDITION_KEYS.includes(conditionKey)) {
+        push(`branch 节点 ${node.id} 的分支边 ${key} 的 conditionKey 不在白名单内: ${conditionKey}`, node.id, key)
+      }
+      if (!edgeLabelOf(edge)) push(`branch 节点 ${node.id} 的分支边 ${key} 缺少 label`, node.id, key)
+    }
+    if (edge.data?.priority === undefined || edge.data?.priority === null) continue
+    const priority = Number(edge.data.priority)
+    const prevKey = priorityOwner.get(priority)
+    if (prevKey) {
+      push(`branch 节点 ${node.id} 的出边 priority ${priority} 重复（${prevKey} 与 ${key}）`, node.id, key)
+    } else {
+      priorityOwner.set(priority, key)
+    }
+  }
 }
 
 /** config 键必须在后端下发的白名单内，且不能出现实现类字段 */

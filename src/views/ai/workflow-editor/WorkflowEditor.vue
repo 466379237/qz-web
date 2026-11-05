@@ -36,6 +36,7 @@
         @graph-edges-change="applyEdgesChange"
         @connect-edge="connectEdge"
         @select-node="handleSelectNode"
+        @select-edge="handleSelectEdge"
         @drop-node="addNode"
         @node-position-change="updateNodePositions"
         @pane-context-menu="openContextMenu"
@@ -71,6 +72,13 @@
       @remove="handleRemoveNode"
     />
 
+    <EdgeConfigDialog
+      v-model="edgeDialogVisible"
+      :edge="selectedEdge"
+      :source-node="selectedEdgeSource"
+      @save="handleSaveEdgeConfig"
+    />
+
     <WorkflowVersionDialog
       v-model="versionDialogVisible"
       :workflow-key="workflowKey"
@@ -91,10 +99,12 @@ import { saveAiWorkflowDraft } from '@/api/aiWorkflowEditor'
 import EditorToolbar from './EditorToolbar.vue'
 import EditorCanvas from './EditorCanvas.vue'
 import NodeConfigDrawer from './NodeConfigDrawer.vue'
+import EdgeConfigDialog from './EdgeConfigDialog.vue'
 import WorkflowVersionDialog from './WorkflowVersionDialog.vue'
 import ValidationIssueList from './ValidationIssueList.vue'
 import { NODE_PALETTE, toDefinition } from './graphMapping'
 import { useWorkflowGraphActions } from './useWorkflowGraphActions'
+import type { EdgeConfigPayload } from './useWorkflowGraphActions'
 import type { ValidationIssue } from './useGraphValidation'
 import { validateGraph } from './useGraphValidation'
 import { useWorkflowPublish } from './useWorkflowPublish'
@@ -110,19 +120,27 @@ const {
 } = useWorkflowEditorState(() => String(route.params.idOrKey ?? ''))
 
 const {
-  addNode, updateNodeConfig, removeNode, connectEdge,
+  addNode, updateNodeConfig, removeNode, connectEdge, updateEdgeConfig,
   applyNodesChange, applyEdgesChange, updateNodePositions, autoLayout,
 } = useWorkflowGraphActions({ nodes, edges, dirty, selectedKey, validationIssues })
 
 const saving = ref(false)
 const drawerVisible = ref(false)
 const versionDialogVisible = ref(false)
+const edgeDialogVisible = ref(false)
+const selectedEdgeId = ref('')
 const canvasRef = ref<InstanceType<typeof EditorCanvas> | null>(null)
 
 /** 右键菜单：null 表示关闭；坐标来自画布（flow 坐标 + 屏幕坐标） */
 const contextMenu = ref<{ flowPosition: { x: number; y: number }; screenX: number; screenY: number } | null>(null)
 
 const selectedNode = computed<FlowNode | null>(() => nodes.value.find((node) => node.id === selectedKey.value) ?? null)
+/** 当前被点击的边（边配置弹窗的数据源） */
+const selectedEdge = computed(() => edges.value.find((edge) => edge.id === selectedEdgeId.value) ?? null)
+/** 边的起点节点：弹窗用它判断是否为 branch 出边 */
+const selectedEdgeSource = computed<FlowNode | null>(
+  () => nodes.value.find((node) => node.id === selectedEdge.value?.source) ?? null,
+)
 /** 右键菜单与工具栏共用同一份闭集，避免出现后端不认识的节点类型 */
 const paletteItems = computed(() => NODE_PALETTE.filter((item) => {
   const allowed = meta.value?.nodeTypes ?? []
@@ -149,6 +167,17 @@ function handleSelectNode(nodeKey: string) {
   drawerVisible.value = true
 }
 
+/** 点击画布上的连线：打开边配置弹窗（只改边，不改节点） */
+function handleSelectEdge(edgeId: string) {
+  selectedEdgeId.value = edgeId
+  edgeDialogVisible.value = true
+}
+
+/** 边配置保存：写回 data + label 并置脏；默认边互斥在 graphActions 内处理 */
+function handleSaveEdgeConfig(payload: EdgeConfigPayload) {
+  updateEdgeConfig(payload)
+}
+
 function handleRemoveNode() {
   removeNode()
   drawerVisible.value = false
@@ -158,7 +187,7 @@ function handleRemoveNode() {
 function openContextMenu(payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }) {
   // 菜单是 fixed 定位，靠近视口右下角会被裁掉，先把坐标夹进可视区（按菜单实际尺寸留余量）
   const MENU_WIDTH = 160
-  const MENU_HEIGHT = 240
+  const MENU_HEIGHT = 280
   contextMenu.value = {
     flowPosition: payload.flowPosition,
     screenX: Math.max(8, Math.min(payload.screenX, window.innerWidth - MENU_WIDTH)),

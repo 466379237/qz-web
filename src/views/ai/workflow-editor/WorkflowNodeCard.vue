@@ -99,6 +99,9 @@ const summary = computed(() => nodeSummary(props.data))
 .wf-node-card--validate {
   border-left-color: #14b8a6;
 }
+.wf-node-card--branch {
+  border-left-color: #f56c6c;
+}
 .wf-node-card__handle {
   width: 8px;
   height: 8px;
