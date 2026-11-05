@@ -204,6 +204,8 @@ const routes: RouteRecordRaw[] = [
           { path: 'skills', name: 'AiSkills', component: () => import('@/views/ai/SkillsManage.vue'), meta: { title: 'skills 管理' } },
           { path: 'modes', name: 'AiModes', component: () => import('@/views/ai/AiModeList.vue'), meta: { title: 'AI 智能体' } },
           { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: '智能体调试', noCache: true } },
+          // AI 工作流注册表：只读页（工作流/版本节点、run、step trace、工具注册）
+          { path: 'workflows', name: 'AiWorkflowRegistry', component: () => import('@/views/ai/WorkflowRegistry.vue'), meta: { title: 'AI 工作流' } },
         ],
       },
     ],

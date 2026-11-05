@@ -1827,5 +1827,136 @@ export interface HomeOverview {
   riskStocks: HomeRiskStock[]
 }
 
+// ---------- AI 工作流注册表（只读，B7） ----------
+
+/** 工作流列表项（后端瘦投影：不含 definition/config 大字段） */
+export interface AiWorkflowListItem {
+  id: number
+  workflowKey: string
+  workflowName: string
+  description: string | null
+  bizScene: string
+  status: string
+  enabled: boolean
+  currentVersionId: number | null
+  currentVersionNo: number | null
+  nodeCount: number
+  updatedAt: string
+}
+
+/** 工作流版本项 */
+export interface AiWorkflowVersionItem {
+  id: number
+  versionNo: number
+  status: string
+  definitionHash: string | null
+  remark: string | null
+  publishedAt: string | null
+  createdAt: string
+}
+
+/** 工作流节点项（节点表为执行事实源，历史版本可能回退 definition.nodes） */
+export interface AiWorkflowNodeItem {
+  nodeKey: string
+  nodeType: string
+  nodeName?: string | null
+  handlerKey?: string | null
+  seq?: number | null
+  timeoutMs?: number | null
+  maxRetry?: number | null
+  nextNodeKey?: string | null
+  config?: Record<string, any> | null
+}
+
+/** 工作流边（来自版本 definition.edges） */
+export interface AiWorkflowEdgeItem {
+  from?: string
+  to?: string
+  [key: string]: any
+}
+
+/** 工作流详情：版本清单 + 选中版本的节点与边 */
+export interface AiWorkflowDetail {
+  workflow: AiWorkflowListItem
+  versions: AiWorkflowVersionItem[]
+  selectedVersion: { id: number; versionNo: number; status: string } | null
+  nodes: AiWorkflowNodeItem[]
+  edges: AiWorkflowEdgeItem[]
+}
+
+/** run 列表项（瘦投影：不含 input/output JSON） */
+export interface AiWorkflowRunListItem {
+  id: number
+  workflowId: number
+  versionId: number
+  runNo: string
+  triggerType: string
+  triggerUserId: number | null
+  bizKey: string | null
+  status: string
+  currentNodeKey: string | null
+  totalSteps: number
+  llmCalls: number
+  toolCalls: number
+  costYuan: string | number
+  durationMs: number | null
+  errorCode: number | null
+  errorMessage: string | null
+  fallbackUsed: boolean
+  startedAt: string
+  finishedAt: string | null
+}
+
+/** step trace 项（逐次尝试：同一节点重试时 attemptNo 递增） */
+export interface AiWorkflowStepItem {
+  id: number
+  nodeKey: string
+  nodeType: string
+  handlerKey: string | null
+  seq: number
+  status: string
+  attemptNo: number
+  inputSummary: string | null
+  outputSummary: string | null
+  durationMs: number
+  startedAt: string
+  finishedAt: string | null
+  createdAt: string
+}
+
+/** run 详情：主表 + trace 瘦投影 */
+export interface AiWorkflowRunDetail {
+  run: AiWorkflowRunListItem
+  steps: AiWorkflowStepItem[]
+}
+
+/** step 详情：唯一带 input/output JSON 的接口（后端 32KB 截断） */
+export interface AiWorkflowStepDetail extends AiWorkflowStepItem {
+  inputJson: string | null
+  outputJson: string | null
+  inputJsonTruncated: boolean
+  outputJsonTruncated: boolean
+}
+
+/** 工具注册表列表项 */
+export interface AiToolListItem {
+  toolKey: string
+  toolName: string
+  description: string | null
+  toolGroup: string
+  riskLevel: string
+  status: string
+  aiEnabled: boolean
+  readOnly: boolean
+  auditVisible: boolean
+  ownerModule: string | null
+}
+
+/** 工具注册表详情（含 schema 大字段） */
+export interface AiToolDetail extends AiToolListItem {
+  capabilityBrief: string | null
+  inputSchema: string | null
+}
+
 // 日内做T 类型统一从 types/doT 导出，便于 `import type { DoTRecord } from '@/types'`
 export * from './doT'
