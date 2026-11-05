@@ -19,6 +19,7 @@ export const NODE_TYPE_LABELS: Record<AiWorkflowNodeType, string> = {
   tool: '工具',
   validate: '校验',
   branch: '分支',
+  batch: '批量',
   end: '结束',
 }
 
@@ -30,6 +31,7 @@ export const NODE_PALETTE: Array<{ type: AiWorkflowNodeType; label: string; hint
   { type: 'tool', label: '工具', hint: 'tool_key + 参数' },
   { type: 'validate', label: '校验', hint: '输出契约' },
   { type: 'branch', label: '分支', hint: '多路条件（≥2 出边）' },
+  { type: 'batch', label: '批量', hint: '按数组逐项跑子图' },
   { type: 'end', label: '结束', hint: '唯一出口' },
 ]
 
@@ -267,6 +269,7 @@ export const NODE_TYPE_ICONS: Record<AiWorkflowNodeType, string> = {
   tool: '⚙',
   validate: '✓',
   branch: '⑂',
+  batch: '⧉',
   end: '■',
 }
 
@@ -285,6 +288,11 @@ export function nodeSummary(data: {
   if (type === 'start') return '流程入口'
   if (type === 'end') return '流程出口'
   if (type === 'branch') return '多路条件分支（点击出边配条件）'
+  if (type === 'batch') {
+    const source = config.sourceVar ? String(config.sourceVar) : '未配 sourceVar'
+    const aggregate = config.aggregate && typeof config.aggregate === 'object' ? config.aggregate.type : null
+    return `逐项子图 · ${source}${aggregate ? ` · 聚合=${aggregate}` : ''}`
+  }
   if (type === 'tool') return data?.handlerKey ? `tool: ${data.handlerKey}` : '未选 tool_key'
   if (type === 'rule') return data?.handlerKey ? `handler: ${data.handlerKey}` : '未选 handler'
   if (type === 'validate') {

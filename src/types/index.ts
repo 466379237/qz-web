@@ -1973,8 +1973,8 @@ export interface AiToolDetail extends AiToolListItem {
 // AI 工作流编辑器（E1：画布 + 草稿）
 // ============================================================
 
-/** 工作流节点类型（P0 闭集 + C-B branch 多路分支） */
-export type AiWorkflowNodeType = 'start' | 'llm' | 'rule' | 'tool' | 'validate' | 'branch' | 'end'
+/** 工作流节点类型（P0 闭集 + C-B branch 多路分支 + C-C batch 批量容器） */
+export type AiWorkflowNodeType = 'start' | 'llm' | 'rule' | 'tool' | 'validate' | 'branch' | 'batch' | 'end'
 
 /** 节点失败策略（inherit = 继承全局，等价于 C-A 之前的默认行为） */
 export type AiWorkflowNodeOnErrorPolicy = 'inherit' | 'fail' | 'skip' | 'continue' | 'fallback'

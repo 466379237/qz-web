@@ -28,6 +28,8 @@ export interface NodeConfigPayload {
   config: Record<string, any> | null
   timeoutMs: number | null
   maxRetry: number | null
+  /** C-C1：归属的批量容器 nodeKey（成员节点才有值，容器自身为 null） */
+  parentBatchKey: string | null
 }
 
 export function useNodeConfigForm(options: {
@@ -40,6 +42,7 @@ export function useNodeConfigForm(options: {
     handlerKey: '',
     timeoutMs: null as number | null,
     maxRetry: null as number | null,
+    parentBatchKey: '',
     config: {} as Record<string, any>,
     jsonText: {} as Record<string, string>,
   })
@@ -97,6 +100,17 @@ export function useNodeConfigForm(options: {
         { key: 'expectArrayKey', label: '数组字段', kind: 'text' },
       ]
     }
+    // C-C1 批量容器：config 键与后端 BATCH_NODE_CONFIG_KEYS 一一对应
+    if (type === 'batch') {
+      return [
+        { key: 'sourceVar', label: '数据源变量', kind: 'text', placeholder: 'vars.stocks 或 input.stocks（必须是数组）' },
+        { key: 'itemVar', label: '迭代变量名', kind: 'text', placeholder: '默认 item' },
+        { key: 'concurrency', label: '并发上限', kind: 'number', min: 1, max: 64 },
+        { key: 'onItemError', label: '单项失败策略', kind: 'text', placeholder: 'fail | skip | continue | fallback（默认 continue）' },
+        { key: 'aggregate', label: '聚合 JSON', kind: 'json', placeholder: '{"type":"array"} / {"type":"mergeByKey","key":"code"} / {"type":"summaryVar","var":"summary"}' },
+        { key: 'maxItems', label: '最大项数', kind: 'number', min: 1, max: 10000 },
+      ]
+    }
     return []
   })
 
@@ -112,6 +126,7 @@ export function useNodeConfigForm(options: {
     form.handlerKey = node.data?.handlerKey ?? ''
     form.timeoutMs = node.data?.timeoutMs ?? null
     form.maxRetry = node.data?.maxRetry ?? null
+    form.parentBatchKey = node.data?.parentBatchKey ?? ''
     form.config = { ...(node.data?.config ?? {}) }
     syncJsonText()
   }
@@ -157,6 +172,7 @@ export function useNodeConfigForm(options: {
         config: Object.keys(config).length ? config : null,
         timeoutMs: form.timeoutMs ?? null,
         maxRetry: form.maxRetry ?? null,
+        parentBatchKey: form.parentBatchKey.trim() || null,
       },
     }
   }
@@ -179,6 +195,7 @@ export function useNodeConfigForm(options: {
       config: Object.keys(current.config ?? {}).length ? current.config : null,
       timeoutMs: current.timeoutMs ?? null,
       maxRetry: current.maxRetry ?? null,
+      parentBatchKey: current.parentBatchKey ?? null,
     })
   }
 

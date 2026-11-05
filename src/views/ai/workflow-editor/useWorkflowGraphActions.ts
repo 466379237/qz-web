@@ -19,6 +19,8 @@ export interface NodeConfigPayload {
   config: Record<string, any> | null
   timeoutMs: number | null
   maxRetry: number | null
+  /** C-C1：容器成员归属（null 表示不属于任何批量容器） */
+  parentBatchKey: string | null
 }
 
 /** 边配置弹窗保存载荷（priority 由保存时按分支分组重编号，不在弹窗里编辑） */
@@ -79,7 +81,10 @@ export function useWorkflowGraphActions(options: {
   function updateNodeConfig(payload: NodeConfigPayload) {
     const target = nodes.value.find((node) => node.id === selectedKey.value)
     if (!target) return
-    target.data = { ...(target.data ?? {}), ...payload }
+    // parentBatchKey 为 null 时从节点数据里移除，避免「读出来→保存」凭空塞入空归属
+    const nextData: Record<string, any> = { ...(target.data ?? {}), ...payload }
+    if (!payload.parentBatchKey) delete nextData.parentBatchKey
+    target.data = nextData
     const type = target.data?.nodeType as AiWorkflowNodeType
     target.label = `${NODE_TYPE_LABELS[type] ?? '节点'} · ${target.id}`
     nodes.value = [...nodes.value]

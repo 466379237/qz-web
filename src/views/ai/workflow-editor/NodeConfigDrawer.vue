@@ -72,6 +72,13 @@
           <el-input v-else v-model="form.config[field.key]" :placeholder="field.placeholder" />
         </el-form-item>
 
+        <el-form-item
+          v-if="nodeType !== 'batch' && nodeType !== 'start' && nodeType !== 'end'"
+          label="所属容器"
+        >
+          <el-input v-model="form.parentBatchKey" placeholder="批量容器 nodeKey（可留空）" />
+        </el-form-item>
+
         <el-form-item label="超时(ms)">
           <el-input-number v-model="form.timeoutMs" :min="1" :max="600000" :controls="false" class="wf-node-config__number" />
         </el-form-item>
@@ -101,6 +108,13 @@
         :closable="false"
         show-icon
         title="分支节点无 handlerKey、config 只允许空对象；请在画布上点击出边配置条件与默认边"
+      />
+      <el-alert
+        v-if="nodeType === 'batch'"
+        type="info"
+        :closable="false"
+        show-icon
+        title="批量容器：出边只指向子图唯一入口；子图内 branch 不得出容器；成员节点请在「所属容器」填本容器 nodeKey"
       />
       <div class="wf-node-config__tip">改动即时生效到画布；点「保存草稿」才会落库，线上版本不受影响</div>
     </div>
