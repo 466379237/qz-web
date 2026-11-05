@@ -86,6 +86,7 @@
       v-model="detailVisible"
       :record-id="detailRecordId"
       :show-actions="false"
+      :quote="detailQuote"
     />
   </BaseCard>
 </template>
@@ -104,7 +105,7 @@ import { getLatestTradingDay } from '@/api/tradingCalendar'
 import { DOT_DIRECTION_META, DOT_QUOTE_REASON_TEXT, dotConditionLabel, dotStatusLabel, dotStatusTagType } from '@/constants/doT'
 import { formatMoney, formatPrice } from '@/utils/format'
 import { groupDoTRecords, profitClass } from '@/utils/doT'
-import type { DoTRecord } from '@/types/doT'
+import type { DoTDetailQuote, DoTRecord } from '@/types/doT'
 
 const router = useRouter()
 const { loadingRef, recordsRef, loadList } = useDoTRecords()
@@ -114,6 +115,8 @@ const groups = computed(() => groupDoTRecords(recordsRef.value))
 
 const detailVisible = ref(false)
 const detailRecordId = ref<number | null>(null)
+/** 首页卡片已带行情快照，直接传给详情弹窗，避免详情接口再取一次价 */
+const detailQuote = ref<DoTDetailQuote | null>(null)
 
 /** 空态辅助信息：最近交易日与其记录条数（当日无记录时不回落混合展示） */
 const recentDay = ref('')
@@ -177,6 +180,14 @@ function quoteReasonText(record: DoTRecord): string {
 
 function openDetail(record: DoTRecord) {
   detailRecordId.value = record.id
+  detailQuote.value = {
+    currentPrice: record.currentPrice ?? null,
+    changePct: record.changePct ?? null,
+    priceDirection: record.priceDirection ?? null,
+    floatProfit: record.floatProfit ?? null,
+    reason: record.quoteReason ?? 'not_applicable',
+    quoteTime: record.quoteTime ?? null,
+  }
   detailVisible.value = true
 }
 

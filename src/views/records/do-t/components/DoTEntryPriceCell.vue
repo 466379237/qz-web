@@ -27,7 +27,7 @@
         v-if="!hasDistance"
         class="dot-entry-price__dist dot-entry-price__dist--neutral"
         :title="missingTitle"
-      >距不亏 - · 距目标 - · 距首腿 -</div>
+      >距不亏 - · 距目标 - · 距首腿 -<span v-if="missingReasonShort">（{{ missingReasonShort }}）</span></div>
       <div v-if="row.isGroup" class="dot-entry-price__sub dot-entry-price__hint" :title="representativeTitle">
         {{ row.childCount }} 笔 · 合计 {{ row.totalQty ?? 0 }} 股 ·
         最近 {{ formatPrice(selected?.openPrice ?? row.openPrice, row.stockCode) }}
@@ -44,6 +44,7 @@ import { formatPrice } from '@/utils/format'
 import {
   breakevenDistanceView,
   openDistanceView,
+  quoteReasonShort,
   quoteReasonText,
   selectedChildOf,
   targetDistanceView,
@@ -71,6 +72,8 @@ const openView = computed(() => openDistanceView(props.row.distOpenPct ?? null))
 
 /** 无现价时三组距离统一显示「-」，此处的 title 与实时行情列同源 */
 const missingTitle = computed(() => quoteReasonText(props.row))
+/** 距离缺失原因短标签（与实时行情列同源） */
+const missingReasonShort = computed(() => quoteReasonShort(props.row))
 
 const representativeTitle = computed(() => {
   if (!props.row.isGroup) return ''

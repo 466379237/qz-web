@@ -7,7 +7,32 @@
   <el-dialog v-model="visible" title="做T 明细" width="720px" append-to-body destroy-on-close>
     <div v-loading="loadingRef" class="dot-detail">
       <template v-if="record">
-        <DoTProfitBar :record="record" />
+        <DoTProfitBar :record="record" :quote="quote" />
+
+        <!-- 实时行情：数据来自列表行（后端仅列表接口回填行情），详情接口本身不取价 -->
+        <section class="dot-detail__section">
+          <div class="dot-detail__section-title">实时行情</div>
+          <div v-if="quotePrice != null" class="dot-detail__quote">
+            <span>现价 <span class="num dot-detail__quote-price">{{ formatPrice(quotePrice, record.stockCode) }}</span></span>
+            <span :class="['num', priceDirectionClass(quote?.priceDirection ?? null)]">
+              {{ formatChangePct(quote?.changePct ?? null) }}
+            </span>
+            <span v-if="floatProfit != null">
+              浮盈
+              <span :class="['num', profitClass(floatProfit)]">{{ formatMoney(floatProfit) }}</span>
+              <span v-if="floatProfitRate != null" :class="['num', profitClass(floatProfit)]">（{{ formatPercent(floatProfitRate) }}）</span>
+            </span>
+            <span v-else class="dot-detail__quote-missing">浮盈 -（剩余腿缺失）</span>
+            <span v-if="quote?.quoteTime" class="dot-detail__time">{{ quote.quoteTime.slice(11, 16) }} 更新</span>
+          </div>
+          <div v-else class="dot-detail__quote-missing" :title="quoteReasonFull">
+            现价 - / 涨跌幅 - / 浮盈 -
+            <span v-if="quoteReasonLabel" class="dot-detail__reason">（{{ quoteReasonLabel }}）</span>
+          </div>
+          <div v-if="floatProfit != null && floatProfitRate != null" class="dot-detail__sub">
+            浮盈率按「浮盈 / 首腿成交额」计算，仅作参考。
+          </div>
+        </section>
 
         <section class="dot-detail__section">
           <div class="dot-detail__section-title">成交明细（{{ fills.length }} 笔）</div>
@@ -59,7 +84,7 @@
           </div>
         </section>
 
-        <div class="dot-detail__hint">P0 暂未接入实时行情：现价 / 浮动盈亏显示「-」，不提供适合度与 AI 建议。</div>
+        <div class="dot-detail__hint">行情超过 90 秒未更新即视为过期；非交易时段不取价，此时现价与浮盈显示「-」并标注原因。</div>
       </template>
       <el-empty v-else-if="!loadingRef" description="暂无明细" :image-size="60" />
     </div>
@@ -93,18 +118,27 @@ import { computed, ref, watch } from 'vue'
 import DoTProfitBar from './DoTProfitBar.vue'
 import { useDoTRecords } from '@/composables/useDoTRecords'
 import {
+  DOT_QUOTE_REASON_SHORT,
+  DOT_QUOTE_REASON_TEXT,
   dotConditionLabel,
   dotConditionTagType,
   isActiveStatus,
 } from '@/constants/doT'
-import { formatMoney, formatPrice } from '@/utils/format'
-import type { DoTRecord } from '@/types/doT'
+import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
+import { formatChangePct, priceDirectionClass } from '@/utils/doTEntryDisplay'
+import type { DoTDetailQuote, DoTRecord } from '@/types/doT'
 
+/**
+ * 详情弹窗的行情快照（由宿主页面从列表行传入）
+ * 为什么用 prop 而不新发请求：后端只在列表接口回填行情（含 90s stale 判定），
+ * 详情接口没有取价通道，前端再用同一份快照既能保证口径一致，也不会多打一次行情。
+ */
 const props = withDefaults(defineProps<{
   modelValue: boolean
   recordId?: number | null
   showActions?: boolean
-}>(), { recordId: null, showActions: true })
+  quote?: DoTDetailQuote | null
+}>(), { recordId: null, showActions: true, quote: null })
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -121,6 +155,29 @@ const { loadingRef, detailRef, loadDetail } = useDoTRecords()
 const record = computed(() => detailRef.value?.record ?? null)
 const fills = computed(() => detailRef.value?.fills ?? [])
 const conditionLogs = computed(() => detailRef.value?.conditionLogs ?? [])
+
+const quotePrice = computed(() => props.quote?.currentPrice ?? null)
+const floatProfit = computed(() => props.quote?.floatProfit ?? null)
+/** 浮盈率 = 浮盈 / 首腿成交额（与后端「按现价平掉剩余腿」的浮盈口径配套） */
+const floatProfitRate = computed(() => {
+  if (floatProfit.value == null || !record.value?.openAmount) return null
+  return (floatProfit.value / record.value.openAmount) * 100
+})
+const quoteReasonLabel = computed(() => {
+  if (!props.quote) return ''
+  return DOT_QUOTE_REASON_SHORT[props.quote.reason] || DOT_QUOTE_REASON_SHORT.failed
+})
+const quoteReasonFull = computed(() => {
+  if (!props.quote) return '未获取到列表行情快照，请刷新列表后重试'
+  return DOT_QUOTE_REASON_TEXT[props.quote.reason] || DOT_QUOTE_REASON_TEXT.failed
+})
+
+/** A股口诀红涨绿跌：浮盈为正用涨色、浮亏为负用跌色 */
+function profitClass(value: number): string {
+  if (value > 0) return 'dot-detail__rise'
+  if (value < 0) return 'dot-detail__fall'
+  return ''
+}
 
 /** 打开且 recordId 变化时加载；关闭时保留上次数据（打开前会重新拉取） */
 watch(
@@ -182,5 +239,43 @@ function handleAction(type: 'fill' | 'close') {
   margin-top: 8px;
   font-size: 12px;
   color: var(--text-tertiary);
+}
+
+.dot-detail__quote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.dot-detail__quote-price {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dot-detail__quote-missing {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.dot-detail__reason {
+  color: var(--text-tertiary);
+}
+
+.dot-detail__sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.dot-detail__rise {
+  color: var(--rise);
+}
+
+.dot-detail__fall {
+  color: var(--fall);
 }
 </style>

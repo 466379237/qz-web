@@ -16,14 +16,17 @@
     </div>
     <div v-if="row.isGroup" class="dot-entry-quote__sub">{{ row.childCount }} 笔 · 代表最近一笔</div>
   </div>
-  <!-- 行情缺失/过期显示「-」，title 说明 stale / 非交易时段 / 取数失败 -->
-  <span v-else class="num" :title="reasonTitle">-</span>
+  <!-- 行情缺失/过期显示「-」并直接标注原因：非交易时段 / 行情已过期 / 取数失败 三种可区分 -->
+  <span v-else class="dot-entry-quote__empty" :title="reasonTitle">
+    <span class="num">-</span>
+    <span v-if="reasonShort" class="dot-entry-quote__reason">{{ reasonShort }}</span>
+  </span>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatMoney, formatPrice } from '@/utils/format'
-import { formatChangePct, priceDirectionClass, quoteReasonText } from '@/utils/doTEntryDisplay'
+import { formatChangePct, priceDirectionClass, quoteReasonShort, quoteReasonText } from '@/utils/doTEntryDisplay'
 import type { DoTEntry } from '@/types/doT'
 
 /**
@@ -47,6 +50,8 @@ const quoteTime = computed(() => (
 const profitValue = computed(() => (props.row.entryType === 'RECORD' ? props.row.floatProfit : null))
 const profitLabel = computed(() => (props.row.isGroup ? '浮盈合计' : '浮盈'))
 const reasonTitle = computed(() => quoteReasonText(props.row))
+/** 行内短标签（如「非交易时段」）：tooltip 之外的可见标注，避免三处原因都只显示「-」 */
+const reasonShort = computed(() => quoteReasonShort(props.row))
 
 /** A股口诀红涨绿跌：浮盈为正用涨色，浮亏为负用跌色 */
 function profitClass(value: number): string {
@@ -76,6 +81,19 @@ function profitClass(value: number): string {
   font-size: 12px;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
+}
+
+/* 行情缺失：短横线 + 原因标签（三种原因各显示不同文案） */
+.dot-entry-quote__empty {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+
+.dot-entry-quote__reason {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }
 
 .dot-entry-quote__profit--rise {

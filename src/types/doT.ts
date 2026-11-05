@@ -493,6 +493,16 @@ export interface DoTEntry {
   quote?: DoTEntryQuoteSnapshot | null
 }
 
+/** 详情弹窗使用的行情快照（由列表行/首页卡片传入，不额外请求） */
+export interface DoTDetailQuote {
+  currentPrice: number | null
+  changePct: number | null
+  priceDirection: 'up' | 'down' | 'flat' | null
+  floatProfit: number | null
+  reason: DoTQuoteReason
+  quoteTime: string | null
+}
+
 /** 父行行情快照（后端聚合时统一给出） */
 export interface DoTEntryQuoteSnapshot {
   currentPrice: number | null

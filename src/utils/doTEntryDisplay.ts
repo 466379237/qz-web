@@ -1,5 +1,6 @@
 import {
   DOT_DIRECTION_META,
+  DOT_QUOTE_REASON_SHORT,
   DOT_QUOTE_REASON_TEXT,
   dotConditionLabel,
   dotConditionTagType,
@@ -8,10 +9,12 @@ import { DOT_ENTRY_TYPE_META } from '@/constants/doTEntry'
 import { monitorDurationLabel, remainingHours } from '@/utils/doTWatchWindow'
 import type {
   DoTConditionOrderStatus,
+  DoTDetailQuote,
   DoTDirection,
   DoTEntry,
   DoTEntryStatus,
   DoTEntryType,
+  DoTQuoteReason,
 } from '@/types/doT'
 
 /**
@@ -59,11 +62,49 @@ export function formatChangePct(changePct: number | null): string {
   return `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`
 }
 
+/**
+ * 列表行 → 详情弹窗行情快照
+ * 父行用聚合 quote（浮盈是子行合计），子行/单笔/监听行用自身字段；
+ * 已完成记录 reason=not_applicable，弹窗据此说明为什么没有现价。
+ */
+export function detailQuoteOf(row: DoTEntry): DoTDetailQuote {
+  if (row.isGroup) {
+    return {
+      currentPrice: row.quote?.currentPrice ?? null,
+      changePct: row.quote?.changePct ?? null,
+      priceDirection: row.quote?.priceDirection ?? null,
+      floatProfit: row.floatProfit,
+      reason: row.quote?.reason ?? 'not_applicable',
+      quoteTime: row.quote?.quoteTime ?? null,
+    }
+  }
+  return {
+    currentPrice: row.currentPrice,
+    changePct: row.changePct,
+    priceDirection: row.priceDirection,
+    floatProfit: row.floatProfit,
+    reason: row.quoteReason ?? 'not_applicable',
+    quoteTime: row.quoteTime,
+  }
+}
+
+/** 行级行情状态：父行取聚合快照，子行/监听行取自身字段 */
+export function quoteReasonOf(row: DoTEntry): DoTQuoteReason {
+  const reason = row.isGroup ? (row.quote?.reason ?? 'not_applicable') : (row.quoteReason ?? 'not_applicable')
+  return reason
+}
+
 /** 行情缺失时的悬浮说明：明确区分 stale / 非交易时段 / 取数失败 */
 export function quoteReasonText(row: DoTEntry): string {
-  const reason = row.isGroup ? (row.quote?.reason ?? 'not_applicable') : (row.quoteReason ?? 'not_applicable')
+  const reason = quoteReasonOf(row)
   if (reason === 'ok') return ''
   return DOT_QUOTE_REASON_TEXT[reason] || DOT_QUOTE_REASON_TEXT.failed
+}
+
+/** 行情缺失时的行内短标签（与 tooltip 同源，保证列表上三种原因可区分） */
+export function quoteReasonShort(row: DoTEntry): string {
+  const reason = quoteReasonOf(row)
+  return reason === 'ok' ? '' : (DOT_QUOTE_REASON_SHORT[reason] || DOT_QUOTE_REASON_SHORT.failed)
 }
 
 /** 剩余 ≤24h 标 warning、≤1h 标 danger（过期行由状态 tag 表达，不再单独变色） */

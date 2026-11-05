@@ -152,3 +152,16 @@ export const DOT_QUOTE_REASON_TEXT: Record<DoTQuoteReason, string> = {
   not_applicable: '已完成/已结束，不再取实时价',
 }
 
+/**
+ * 行情缺失原因的**短标签**（列表/详情直接显示在「-」旁边）
+ * 为什么另起一份：tooltip 是完整解释，行内空间只够 4~6 个字，
+ * 但三种原因必须能一眼区分，不能都只显示「-」。
+ */
+export const DOT_QUOTE_REASON_SHORT: Record<DoTQuoteReason, string> = {
+  ok: '',
+  stale: '行情已过期',
+  non_session: '非交易时段',
+  failed: '取数失败',
+  not_applicable: '已完成/已结束',
+}
+
