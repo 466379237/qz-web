@@ -1841,6 +1841,9 @@ export interface AiWorkflowListItem {
   currentVersionId: number | null
   currentVersionNo: number | null
   nodeCount: number
+  /** 未发布的草稿版本（有值表示有「待发布」改动，不影响线上执行） */
+  draftVersionId: number | null
+  draftVersionNo: number | null
   updatedAt: string
 }
 
@@ -1880,6 +1883,8 @@ export interface AiWorkflowDetail {
   workflow: AiWorkflowListItem
   versions: AiWorkflowVersionItem[]
   selectedVersion: { id: number; versionNo: number; status: string } | null
+  /** 当前草稿版本（无草稿为 null） */
+  draftVersion: { id: number; versionNo: number; status: string } | null
   nodes: AiWorkflowNodeItem[]
   edges: AiWorkflowEdgeItem[]
 }
@@ -1956,6 +1961,93 @@ export interface AiToolListItem {
 export interface AiToolDetail extends AiToolListItem {
   capabilityBrief: string | null
   inputSchema: string | null
+}
+
+// ============================================================
+// AI 工作流编辑器（E1：画布 + 草稿）
+// ============================================================
+
+/** 工作流节点类型（P0 闭集） */
+export type AiWorkflowNodeType = 'start' | 'llm' | 'rule' | 'tool' | 'validate' | 'end'
+
+/** 提交给后端的定义节点 */
+export interface AiWorkflowDefinitionNode {
+  nodeKey: string
+  nodeType: AiWorkflowNodeType
+  nodeName?: string
+  handlerKey?: string | null
+  seq?: number
+  timeoutMs?: number | null
+  maxRetry?: number | null
+  config?: Record<string, any> | null
+}
+
+/** 提交给后端的定义边（顺序执行，单出边） */
+export interface AiWorkflowDefinitionEdge {
+  from: string
+  to: string
+}
+
+/** 工作流定义（草稿保存的唯一载荷，只含业务语义，不含任何 URL/method） */
+export interface AiWorkflowDefinition {
+  nodes: AiWorkflowDefinitionNode[]
+  edges: AiWorkflowDefinitionEdge[]
+}
+
+/** rule handler 及其 config 白名单（后端下发，前端不复制常量） */
+export interface AiWorkflowRuleHandlerMeta {
+  key: string
+  configKeys: string[]
+}
+
+/** 编辑器元数据：节点闭集、config 白名单、禁用字段、可用工具（全部以后端为准） */
+export interface AiWorkflowEditorMeta {
+  nodeTypes: AiWorkflowNodeType[]
+  configKeys: Record<string, string[]>
+  forbiddenConfigKeys: string[]
+  ruleHandlers: AiWorkflowRuleHandlerMeta[]
+  toolKeys: Array<{ toolKey: string; toolName: string; toolGroup: string; aiEnabled: boolean; readOnly: boolean }>
+  engineLimits: { maxSteps: number; maxLlmCalls: number; nodeTimeoutMs: number }
+}
+
+/** 草稿读取结果（无草稿时 draft=null） */
+export interface AiWorkflowDraftResponse {
+  workflow: { id: number; workflowKey: string; status: string; currentVersionId: number | null }
+  draft: (AiWorkflowDraftInfo & { definition: AiWorkflowDefinition }) | null
+}
+
+/** 草稿版本摘要 */
+export interface AiWorkflowDraftInfo {
+  id: number
+  versionNo: number
+  status: string
+  definitionHash?: string | null
+  remark?: string | null
+}
+
+/** 草稿保存结果 */
+export interface AiWorkflowDraftSaveResult {
+  workflowId: number
+  workflowKey: string
+  versionId: number
+  versionNo: number
+  status: string
+  action: 'created' | 'updated'
+  nodeCount: number
+  edgeCount: number
+  definitionHash: string
+}
+
+/** 新建工作流结果 */
+export interface AiWorkflowCreateResult {
+  workflowId: number
+  workflowKey: string
+  versionId: number
+  versionNo: number
+  status: string
+  nodeCount: number
+  edgeCount: number
+  definitionHash: string
 }
 
 // 日内做T 类型统一从 types/doT 导出，便于 `import type { DoTRecord } from '@/types'`

@@ -1,11 +1,16 @@
 <!--
- * AI 工作流注册表（只读，B7）
+ * AI 工作流注册表（读 + 编辑入口）
  * 展示：工作流列表 → 版本/节点结构、run 列表 → run 详情（step trace 逐次尝试）、工具注册清单
- * 只读页面：无编辑/启停/删除/发布入口，接口只有 GET
+ * 编辑：新建工作流 / 进入画布编辑器（写接口仅超管，后端 403 会提示）
 -->
 <template>
   <div class="workflow-registry">
-    <WorkflowListCard @open-detail="handleOpenDetail" @open-runs="handleOpenRuns" />
+    <WorkflowListCard
+      @open-detail="handleOpenDetail"
+      @open-runs="handleOpenRuns"
+      @open-editor="handleOpenEditor"
+      @create="handleOpenCreate"
+    />
     <AiToolRegistryCard class="workflow-registry__tools" />
 
     <!-- 版本 / 节点结构（只读抽屉） -->
@@ -13,6 +18,9 @@
 
     <!-- 执行记录 + step trace（只读抽屉） -->
     <WorkflowRunsDrawer v-model="runsVisible" :workflow="activeWorkflow" />
+
+    <!-- 新建工作流：创建 v1 草稿后直接进编辑器 -->
+    <WorkflowCreateDialog v-model="createVisible" @created="handleCreated" />
   </div>
 </template>
 
@@ -20,14 +28,18 @@
 defineOptions({ name: 'AiWorkflowRegistry' })
 
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import type { AiWorkflowListItem } from '@/types'
 import WorkflowListCard from './components/WorkflowListCard.vue'
 import WorkflowDetailDrawer from './components/WorkflowDetailDrawer.vue'
 import WorkflowRunsDrawer from './components/WorkflowRunsDrawer.vue'
 import AiToolRegistryCard from './components/AiToolRegistryCard.vue'
+import WorkflowCreateDialog from './workflow-editor/WorkflowCreateDialog.vue'
 
+const router = useRouter()
 const detailVisible = ref(false)
 const runsVisible = ref(false)
+const createVisible = ref(false)
 const activeWorkflow = ref<AiWorkflowListItem | null>(null)
 
 /** 打开版本/节点结构抽屉 */
@@ -40,6 +52,21 @@ function handleOpenDetail(row: AiWorkflowListItem) {
 function handleOpenRuns(row: AiWorkflowListItem) {
   activeWorkflow.value = row
   runsVisible.value = true
+}
+
+/** 进入画布编辑器（用 workflowKey 做路由参数，稳定且便于排障） */
+function handleOpenEditor(row: AiWorkflowListItem) {
+  router.push(`/ai/workflows/${row.workflowKey}/editor`)
+}
+
+function handleOpenCreate() {
+  createVisible.value = true
+}
+
+/** 新建成功后关闭弹窗并进入编辑器 */
+function handleCreated(workflowKey: string) {
+  createVisible.value = false
+  router.push(`/ai/workflows/${workflowKey}/editor`)
 }
 </script>
 

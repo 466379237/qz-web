@@ -204,8 +204,10 @@ const routes: RouteRecordRaw[] = [
           { path: 'skills', name: 'AiSkills', component: () => import('@/views/ai/SkillsManage.vue'), meta: { title: 'skills 管理' } },
           { path: 'modes', name: 'AiModes', component: () => import('@/views/ai/AiModeList.vue'), meta: { title: 'AI 智能体' } },
           { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: '智能体调试', noCache: true } },
-          // AI 工作流注册表：只读页（工作流/版本节点、run、step trace、工具注册）
+          // AI 工作流注册表：列表 + 编辑入口（工作流/版本节点、run、step trace、工具注册）
           { path: 'workflows', name: 'AiWorkflowRegistry', component: () => import('@/views/ai/WorkflowRegistry.vue'), meta: { title: 'AI 工作流' } },
+          // AI 工作流画布编辑器（E1：草稿不影响线上，发布在 E2）
+          { path: 'workflows/:idOrKey/editor', name: 'AiWorkflowEditor', component: () => import('@/views/ai/workflow-editor/WorkflowEditor.vue'), meta: { title: 'AI 工作流编辑', noCache: true } },
         ],
       },
     ],

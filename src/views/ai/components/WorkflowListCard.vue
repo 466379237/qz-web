@@ -4,7 +4,11 @@
 -->
 <template>
   <div class="workflow-list">
-    <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset" />
+    <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset">
+      <template #extra>
+        <el-button size="small" type="primary" @click="$emit('create')">新建工作流</el-button>
+      </template>
+    </SearchBar>
 
     <BaseCard>
       <BaseTable
@@ -12,7 +16,7 @@
         :data="currentPageData"
         :loading="loading"
         show-actions
-        :action-width="170"
+        :action-width="230"
         :total="total"
         :page="page"
         :page-size="pageSize"
@@ -23,6 +27,9 @@
         <template #col-currentVersionNo="{ row }">
           <el-tag v-if="row.currentVersionNo != null" size="small" type="primary">v{{ row.currentVersionNo }}</el-tag>
           <span v-else>—</span>
+          <el-tag v-if="row.draftVersionNo != null" size="small" type="warning" class="workflow-list__draft">
+            待发布 v{{ row.draftVersionNo }}
+          </el-tag>
         </template>
 
         <template #col-status="{ row }">
@@ -38,6 +45,7 @@
         </template>
 
         <template #action="{ row }">
+          <el-button size="small" type="success" text @click="$emit('open-editor', row)">编辑</el-button>
           <el-button size="small" type="primary" text @click="$emit('open-detail', row)">结构</el-button>
           <el-button size="small" type="info" text @click="$emit('open-runs', row)">执行记录</el-button>
         </template>
@@ -60,6 +68,8 @@ import { formatDateTime } from '@/utils/format'
 defineEmits<{
   (e: 'open-detail', row: AiWorkflowListItem): void
   (e: 'open-runs', row: AiWorkflowListItem): void
+  (e: 'open-editor', row: AiWorkflowListItem): void
+  (e: 'create'): void
 }>()
 
 const list = ref<AiWorkflowListItem[]>([])
@@ -152,3 +162,9 @@ async function loadData() {
 
 onMounted(loadData)
 </script>
+
+<style scoped>
+.workflow-list__draft {
+  margin-left: 4px;
+}
+</style>
