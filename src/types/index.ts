@@ -1856,6 +1856,12 @@ export interface AiWorkflowVersionItem {
   remark: string | null
   publishedAt: string | null
   createdAt: string
+  /** 版本节点数（节点表镜像；早期版本回退 definition.nodes 长度） */
+  nodeCount: number
+  /** 是否是 ai_workflows.current_version_id 指向的版本 */
+  isCurrent: boolean
+  /** 是否可回滚（曾发布过且不是草稿） */
+  rollbackable: boolean
 }
 
 /** 工作流节点项（节点表为执行事实源，历史版本可能回退 definition.nodes） */
@@ -2048,6 +2054,34 @@ export interface AiWorkflowCreateResult {
   nodeCount: number
   edgeCount: number
   definitionHash: string
+}
+
+/** 发布结果（旧线上版本降级为 ARCHIVED；enabled 不改，发布 ≠ 打开灰度） */
+export interface AiWorkflowPublishResult {
+  workflowId: number
+  workflowKey: string
+  publishedVersionId: number
+  publishedVersionNo: number
+  archivedVersionId: number | null
+  archivedVersionNo: number | null
+  currentVersionId: number
+  currentVersionNo: number
+  nodeCount: number
+  edgeCount: number
+  enabled: boolean
+}
+
+/** 回滚结果（只改指针，versionCount 前后应相同） */
+export interface AiWorkflowRollbackResult {
+  workflowId: number
+  workflowKey: string
+  fromVersionId: number | null
+  fromVersionNo: number | null
+  currentVersionId: number
+  currentVersionNo: number
+  targetNodeCount: number
+  versionCount: number
+  enabled: boolean
 }
 
 // 日内做T 类型统一从 types/doT 导出，便于 `import type { DoTRecord } from '@/types'`

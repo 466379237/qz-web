@@ -43,8 +43,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'graph-nodes-change', nodes: FlowNode[]): void
-  (e: 'graph-edges-change', edges: FlowEdge[]): void
+  (e: 'graph-nodes-change', nodes: FlowNode[], meaningful: boolean): void
+  (e: 'graph-edges-change', edges: FlowEdge[], meaningful: boolean): void
   (e: 'connect-edge', payload: { source: string; target: string }): void
   (e: 'select-node', nodeKey: string): void
   (e: 'drop-node', type: AiWorkflowNodeType, position: { x: number; y: number }): void
@@ -53,12 +53,21 @@ const emit = defineEmits<{
 /** 画布坐标换算：拖拽落点用的是屏幕坐标，必须转成 flow 坐标 */
 const { screenToFlowCoordinate } = useVueFlow()
 
+/**
+ * 只有真实编辑才置 dirty：VueFlow 在挂载/测量时会发 dimensions/select 变更，
+ * 若一并算作改动，刚打开编辑器就会显示「有未保存改动」，发布按钮被 false-positive 拦住。
+ */
+const MEANINGFUL_NODE_CHANGES = new Set(['position', 'add', 'remove', 'replace'])
+const MEANINGFUL_EDGE_CHANGES = new Set(['add', 'remove', 'replace'])
+
 function handleNodesChange(changes: any[]) {
-  emit('graph-nodes-change', applyNodeChanges(changes, props.nodes as any) as unknown as FlowNode[])
+  const meaningful = (changes ?? []).some((c) => MEANINGFUL_NODE_CHANGES.has(c?.type))
+  emit('graph-nodes-change', applyNodeChanges(changes, props.nodes as any) as unknown as FlowNode[], meaningful)
 }
 
 function handleEdgesChange(changes: any[]) {
-  emit('graph-edges-change', applyEdgeChanges(changes, props.edges as any) as unknown as FlowEdge[])
+  const meaningful = (changes ?? []).some((c) => MEANINGFUL_EDGE_CHANGES.has(c?.type))
+  emit('graph-edges-change', applyEdgeChanges(changes, props.edges as any) as unknown as FlowEdge[], meaningful)
 }
 
 /** 连线：先跑前端即时校验，不合法直接提示（不让用户画上去再保存失败） */

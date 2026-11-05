@@ -5,15 +5,17 @@ import type {
   AiWorkflowDraftResponse,
   AiWorkflowDraftSaveResult,
   AiWorkflowEditorMeta,
+  AiWorkflowPublishResult,
+  AiWorkflowRollbackResult,
 } from '@/types'
 
 /**
- * AI 工作流编辑器接口（E1：画布 + 草稿）
+ * AI 工作流编辑器接口（E1 画布 + 草稿；E2 发布 + 回滚）
  *
  * 约定：
- *   - 只暴露「元数据 / 新建 / 读草稿 / 存草稿」四个入口，发布与回滚属于 E2，这里没有；
  *   - 请求体只允许 { definition, remark }，节点里只允许 tool_key + params，
  *     前端永远不传 url/method（后端 config 白名单会拒绝）；
+ *   - 发布 = 草稿转 PUBLISHED 并切 current_version_id；回滚 = 只把指针指回历史版本；
  *   - 所有写接口在后端都要求 SUPER_ADMIN。
  */
 
@@ -44,4 +46,17 @@ export function saveAiWorkflowDraft(
   data: { definition: AiWorkflowDefinition; remark?: string },
 ) {
   return put<AiWorkflowDraftSaveResult>(`/ai-workflows/workflows/${idOrKey}/draft`, data)
+}
+
+/** 发布：把当前草稿转 PUBLISHED，旧线上版本降级为 ARCHIVED（不改 enabled） */
+export function publishAiWorkflow(idOrKey: string | number) {
+  return post<AiWorkflowPublishResult>(`/ai-workflows/workflows/${idOrKey}/publish`, {})
+}
+
+/** 回滚：只把 current_version_id 指回历史发布版本，不复制版本 */
+export function rollbackAiWorkflow(
+  idOrKey: string | number,
+  data: { versionId?: number; versionNo?: number },
+) {
+  return post<AiWorkflowRollbackResult>(`/ai-workflows/workflows/${idOrKey}/rollback`, data)
 }

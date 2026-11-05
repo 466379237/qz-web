@@ -1,8 +1,9 @@
 <!--
- * AI 工作流图编辑器（E1：画布 + 草稿）
+ * AI 工作流图编辑器（E1 画布 + 草稿；E2 发布 + 回滚）
  * - 打开时优先加载草稿，没有草稿回退当前生效版本（只读镜像），再没有就 start → end 骨架
  * - 保存只调用草稿接口：草稿不影响线上，引擎仍读 ai_workflows.current_version_id
- * - 发布/回滚属于 E2，这里没有任何发布入口
+ * - 发布只在「已保存且无未保存改动」时可用；成功后刷新，草稿区回到无草稿
+ * - 回滚入口在版本列表里，只切 current_version_id，不复制版本
 -->
 <template>
   <div class="wf-editor">
@@ -14,10 +15,14 @@
       :current-version-no="currentVersionNo"
       :dirty="dirty"
       :saving="saving"
+      :publishing="publishing"
+      :has-draft="draftVersionNo != null"
       @validate="runValidation"
       @reset="load"
       @back="handleBack"
       @save="handleSaveDraft"
+      @publish="handlePublish"
+      @versions="versionDialogVisible = true"
     />
 
     <div v-loading="loading" class="wf-editor__body">
@@ -47,105 +52,71 @@
       @save="handleSaveConfig"
       @remove="handleRemoveNode"
     />
+
+    <WorkflowVersionDialog
+      v-model="versionDialogVisible"
+      :workflow-key="workflowKey"
+      :current-version-no="currentVersionNo"
+      @rolled-back="handleRolledBack"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 defineOptions({ name: 'AiWorkflowEditor' })
 
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
-import {
-  getAiWorkflowDraft,
-  getAiWorkflowEditorMeta,
-  saveAiWorkflowDraft,
-} from '@/api/aiWorkflowEditor'
-import { getAiWorkflowDetail } from '@/api/aiWorkflowRegistry'
+import { saveAiWorkflowDraft } from '@/api/aiWorkflowEditor'
 import EditorToolbar from './EditorToolbar.vue'
 import EditorCanvas from './EditorCanvas.vue'
 import NodeConfigDrawer from './NodeConfigDrawer.vue'
-import { NODE_TYPE_LABELS, nextNodeKey, toDefinition, toFlowGraph } from './graphMapping'
+import WorkflowVersionDialog from './WorkflowVersionDialog.vue'
+import { NODE_TYPE_LABELS, nextNodeKey, toDefinition } from './graphMapping'
 import { validateGraph } from './useGraphValidation'
-import type { AiWorkflowDefinition, AiWorkflowEditorMeta, AiWorkflowNodeType } from '@/types'
+import { useWorkflowPublish } from './useWorkflowPublish'
+import { useWorkflowEditorState } from './useWorkflowEditorState'
+import type { AiWorkflowNodeType } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
 
-const loading = ref(false)
+const {
+  loading, meta, workflowKey, workflowName, draftVersionNo, currentVersionNo,
+  nodes, edges, dirty, validationErrors, selectedKey, load,
+} = useWorkflowEditorState(() => String(route.params.idOrKey ?? ''))
+
 const saving = ref(false)
-const dirty = ref(false)
-const meta = ref<AiWorkflowEditorMeta | null>(null)
-const workflowKey = ref('')
-const workflowName = ref('')
-const draftVersionNo = ref<number | null>(null)
-const currentVersionNo = ref<number | null>(null)
-// 图数据整体替换而非原地改，用 shallowRef 避免 Vue 深层 UnwrapRef 推导（FlowNode 泛型很深）
-const nodes = shallowRef<FlowNode[]>([])
-const edges = shallowRef<FlowEdge[]>([])
-const selectedKey = ref('')
 const drawerVisible = ref(false)
-const validationErrors = ref<string[]>([])
+const versionDialogVisible = ref(false)
 
 const selectedNode = computed<FlowNode | null>(() => nodes.value.find((node) => node.id === selectedKey.value) ?? null)
 
-/** 无草稿且无已发布版本时的最小合法图 */
-function skeletonDefinition(): AiWorkflowDefinition {
-  return {
-    nodes: [
-      { nodeKey: 'start', nodeType: 'start', nodeName: '开始', seq: 1 },
-      { nodeKey: 'end', nodeType: 'end', nodeName: '结束', seq: 2 },
-    ],
-    edges: [{ from: 'start', to: 'end' }],
-  }
+/** 发布：二次确认 + 成功后重新加载（草稿被消费 → 草稿区回到「无草稿」） */
+const { publishing, handlePublish } = useWorkflowPublish({
+  getWorkflowKey: () => workflowKey.value,
+  getDraftVersionNo: () => draftVersionNo.value,
+  getCurrentVersionNo: () => currentVersionNo.value,
+  getDraftNodeCount: () => nodes.value.length,
+  isDirty: () => dirty.value,
+  onSuccess: () => load(),
+})
+
+/** 回滚后刷新编辑态：当前版本画布回退到目标版本，草稿区按实际草稿状态展示 */
+async function handleRolledBack() {
+  await load()
 }
 
-async function load() {
-  const idOrKey = String(route.params.idOrKey ?? '').trim()
-  if (!idOrKey) {
-    ElMessage.error('缺少工作流标识')
-    return
-  }
-  loading.value = true
-  try {
-    const [metaRes, detailRes, draftRes] = await Promise.all([
-      getAiWorkflowEditorMeta(),
-      getAiWorkflowDetail(idOrKey),
-      getAiWorkflowDraft(idOrKey),
-    ])
-    meta.value = metaRes.data
-    const workflow = detailRes.data.workflow
-    workflowKey.value = workflow.workflowKey
-    workflowName.value = workflow.workflowName
-    currentVersionNo.value = workflow.currentVersionNo ?? null
-    draftVersionNo.value = draftRes.data.draft?.versionNo ?? null
-
-    const definition: AiWorkflowDefinition = draftRes.data.draft?.definition
-      ?? (detailRes.data.selectedVersion
-        ? { nodes: detailRes.data.nodes as any, edges: detailRes.data.edges as any }
-        : skeletonDefinition())
-    const graph = toFlowGraph(definition)
-    nodes.value = graph.nodes
-    edges.value = graph.edges
-    dirty.value = false
-    validationErrors.value = []
-    selectedKey.value = ''
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载工作流失败')
-  } finally {
-    loading.value = false
-  }
-}
-
-function handleNodesChange(next: FlowNode[]) {
+function handleNodesChange(next: FlowNode[], meaningful = true) {
   nodes.value = next
-  dirty.value = true
+  if (meaningful) dirty.value = true
 }
 
-function handleEdgesChange(next: FlowEdge[]) {
+function handleEdgesChange(next: FlowEdge[], meaningful = true) {
   edges.value = next
-  dirty.value = true
+  if (meaningful) dirty.value = true
 }
 
 /** start/end 唯一性在拖拽时先挡一次，避免用户拖出两个入口 */

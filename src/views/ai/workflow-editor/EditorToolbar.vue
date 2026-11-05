@@ -30,8 +30,18 @@
       <span class="wf-toolbar__hint">拖拽节点到画布；选中节点/边后按 Delete 删除；节点配置只走 tool_key + 参数</span>
       <el-button size="small" @click="$emit('validate')">校验</el-button>
       <el-button size="small" @click="$emit('reset')">重置</el-button>
+      <el-button size="small" @click="$emit('versions')">版本</el-button>
       <el-button size="small" @click="$emit('back')">返回列表</el-button>
       <el-button size="small" type="primary" :loading="saving" @click="$emit('save')">保存草稿</el-button>
+      <el-button
+        size="small"
+        type="warning"
+        :loading="publishing"
+        :disabled="!hasDraft || saving"
+        @click="$emit('publish')"
+      >
+        发布
+      </el-button>
     </div>
   </div>
 </template>
@@ -51,6 +61,9 @@ const props = defineProps<{
   currentVersionNo: number | null
   dirty: boolean
   saving: boolean
+  publishing: boolean
+  /** 是否有已保存草稿：没有草稿时发布按钮置灰（后端也会报 NO_DRAFT_TO_PUBLISH） */
+  hasDraft: boolean
 }>()
 
 defineEmits<{
@@ -58,6 +71,8 @@ defineEmits<{
   (e: 'reset'): void
   (e: 'back'): void
   (e: 'save'): void
+  (e: 'publish'): void
+  (e: 'versions'): void
 }>()
 
 /** 节点面板只展示后端允许的闭集，避免前后端类型漂移 */
