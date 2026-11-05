@@ -67,6 +67,25 @@ export function readNodePosition(node: AiWorkflowDefinitionNode): { x: number; y
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
 }
 
+/**
+ * v2 契约字段透传清单
+ *
+ * 为什么要透传：definition v2 的字段只存在于 definition JSON（节点表无对应列），
+ * 画布如果不带着它们走一圈，用户点「保存草稿」就会被 toDefinition 抹掉，
+ * 等于「读出来再保存」破坏定义。C-A 只做透传，不做任何 UI 编辑。
+ */
+const NODE_V2_FIELDS = ['outputs', 'inputs', 'onError', 'maxAttempts', 'fallbackOutput', 'writeEffect', 'parentBatchKey'] as const
+const EDGE_V2_FIELDS = ['edgeKey', 'label', 'priority', 'conditionKey', 'isDefault'] as const
+
+/** 只挑出源对象上真实存在的 v2 字段（不补默认值，避免凭空改写老定义） */
+function pickV2Fields(source: Record<string, any> | null | undefined, fields: readonly string[]): Record<string, any> {
+  const picked: Record<string, any> = {}
+  for (const key of fields) {
+    if (source && source[key] !== undefined) picked[key] = source[key]
+  }
+  return picked
+}
+
 /** definition → 画布（有坐标用坐标，无坐标按链路顺序自动纵向排布） */
 export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edges: FlowEdge[] } {
   const ordered = orderNodeKeys(def)
@@ -87,6 +106,7 @@ export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edg
         config: node.config ?? {},
         timeoutMs: node.timeoutMs ?? null,
         maxRetry: node.maxRetry ?? null,
+        ...pickV2Fields(node as Record<string, any>, NODE_V2_FIELDS),
       },
     }
   })
@@ -100,6 +120,7 @@ export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edg
       animated: false,
       // 箭头标明流向：P0 是单出边顺序执行，方向必须一眼可见
       markerEnd: MarkerType.ArrowClosed,
+      data: pickV2Fields(e as Record<string, any>, EDGE_V2_FIELDS),
     }))
   return { nodes, edges }
 }
@@ -109,7 +130,7 @@ export function toDefinition(nodes: FlowNode[], edges: FlowEdge[]): AiWorkflowDe
   const keys = new Set(nodes.map((n) => n.id))
   const keptEdges = edges
     .filter((e) => keys.has(e.source) && keys.has(e.target))
-    .map((e) => ({ from: e.source, to: e.target }))
+    .map((e) => ({ from: e.source, to: e.target, ...pickV2Fields(e.data ?? {}, EDGE_V2_FIELDS) }))
 
   const draft: AiWorkflowDefinition = {
     nodes: nodes.map((n) => ({
@@ -125,6 +146,7 @@ export function toDefinition(nodes: FlowNode[], edges: FlowEdge[]): AiWorkflowDe
       position: Number.isFinite(n.position?.x) && Number.isFinite(n.position?.y)
         ? { x: Math.round(n.position.x), y: Math.round(n.position.y) }
         : null,
+      ...pickV2Fields(n.data ?? {}, NODE_V2_FIELDS),
     })),
     edges: keptEdges,
   }

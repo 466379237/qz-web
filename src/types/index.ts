@@ -1976,6 +1976,18 @@ export interface AiToolDetail extends AiToolListItem {
 /** 工作流节点类型（P0 闭集） */
 export type AiWorkflowNodeType = 'start' | 'llm' | 'rule' | 'tool' | 'validate' | 'end'
 
+/** 节点失败策略（inherit = 继承全局，等价于 C-A 之前的默认行为） */
+export type AiWorkflowNodeOnErrorPolicy = 'inherit' | 'fail' | 'skip' | 'continue' | 'fallback'
+
+/** 流程级配额（全部为 null 表示继承全局 sys_configs） */
+export interface AiWorkflowLimits {
+  maxLlmCalls?: number | null
+  maxSteps?: number | null
+  maxCostYuan?: number | null
+  maxConcurrency?: number | null
+  batchMaxItems?: number | null
+}
+
 /** 提交给后端的定义节点 */
 export interface AiWorkflowDefinitionNode {
   nodeKey: string
@@ -1988,18 +2000,44 @@ export interface AiWorkflowDefinitionNode {
   config?: Record<string, any> | null
   /** 画布坐标（仅 UI 布局用途，引擎忽略；无坐标时前端按链路自动排版） */
   position?: { x: number; y: number } | null
+
+  // —— v2 契约字段（与后端同名字段对齐；缺省即老行为，当前引擎不消费） ——
+  /** 本节点写入 run 级变量的名字 */
+  outputs?: string[]
+  /** 变量读取映射：别名 -> vars.xxx / input.xxx 路径 */
+  inputs?: Record<string, string>
+  /** 失败策略，默认 inherit */
+  onError?: AiWorkflowNodeOnErrorPolicy
+  /** 节点最大尝试次数；null 表示继承全局 */
+  maxAttempts?: number | null
+  /** onError=fallback 时的静态兜底输出 */
+  fallbackOutput?: any
+  /** 是否有业务写副作用（影子执行拦截用） */
+  writeEffect?: boolean
+  /** 归属的批量容器 nodeKey */
+  parentBatchKey?: string | null
 }
 
 /** 提交给后端的定义边（顺序执行，单出边） */
 export interface AiWorkflowDefinitionEdge {
   from: string
   to: string
+
+  // —— v2 契约字段（与后端同名字段对齐；缺省即老行为） ——
+  edgeKey?: string
+  label?: string
+  priority?: number
+  conditionKey?: string | null
+  isDefault?: boolean
 }
 
 /** 工作流定义（草稿保存的唯一载荷，只含业务语义，不含任何 URL/method） */
 export interface AiWorkflowDefinition {
   nodes: AiWorkflowDefinitionNode[]
   edges: AiWorkflowDefinitionEdge[]
+  /** v2 契约版本号；老定义为空 */
+  schemaVersion?: number
+  limits?: AiWorkflowLimits
 }
 
 /** rule handler 及其 config 白名单（后端下发，前端不复制常量） */
