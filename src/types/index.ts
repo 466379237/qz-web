@@ -1986,6 +1986,8 @@ export interface AiWorkflowDefinitionNode {
   timeoutMs?: number | null
   maxRetry?: number | null
   config?: Record<string, any> | null
+  /** 画布坐标（仅 UI 布局用途，引擎忽略；无坐标时前端按链路自动排版） */
+  position?: { x: number; y: number } | null
 }
 
 /** 提交给后端的定义边（顺序执行，单出边） */

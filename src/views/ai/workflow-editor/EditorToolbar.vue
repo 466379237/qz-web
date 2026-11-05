@@ -27,7 +27,8 @@
     </div>
 
     <div class="wf-toolbar__actions">
-      <span class="wf-toolbar__hint">拖拽节点到画布；选中节点/边后按 Delete 删除；节点配置只走 tool_key + 参数</span>
+      <span class="wf-toolbar__hint">拖拽/右键画布加节点；Shift+拖拽框选、Shift+点击多选；选中后 Delete 删除；配置即时生效；整理只改布局不改链路</span>
+      <el-button size="small" title="只重排布局，不改动任何连线" @click="$emit('auto-layout')">自动整理</el-button>
       <el-button size="small" @click="$emit('validate')">校验</el-button>
       <el-button size="small" @click="$emit('reset')">重置</el-button>
       <el-button size="small" @click="$emit('versions')">版本</el-button>
@@ -73,6 +74,7 @@ defineEmits<{
   (e: 'save'): void
   (e: 'publish'): void
   (e: 'versions'): void
+  (e: 'auto-layout'): void
 }>()
 
 /** 节点面板只展示后端允许的闭集，避免前后端类型漂移 */

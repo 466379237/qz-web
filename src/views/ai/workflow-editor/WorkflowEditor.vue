@@ -1,9 +1,10 @@
 <!--
- * AI 工作流图编辑器（E1 画布 + 草稿；E2 发布 + 回滚）
+ * AI 工作流图编辑器（E1 画布 + 草稿；E2 发布 + 回滚；U1 体验基线）
  * - 打开时优先加载草稿，没有草稿回退当前生效版本（只读镜像），再没有就 start → end 骨架
  * - 保存只调用草稿接口：草稿不影响线上，引擎仍读 ai_workflows.current_version_id
  * - 发布只在「已保存且无未保存改动」时可用；成功后刷新，草稿区回到无草稿
  * - 回滚入口在版本列表里，只切 current_version_id，不复制版本
+ * - 布局（节点坐标）随 definition 落库，刷新/重开/发布后回读都不丢
 -->
 <template>
   <div class="wf-editor">
@@ -23,33 +24,50 @@
       @save="handleSaveDraft"
       @publish="handlePublish"
       @versions="versionDialogVisible = true"
+      @auto-layout="handleAutoLayout"
     />
 
     <div v-loading="loading" class="wf-editor__body">
       <EditorCanvas
+        ref="canvasRef"
         :nodes="nodes"
         :edges="edges"
-        @graph-nodes-change="handleNodesChange"
-        @graph-edges-change="handleEdgesChange"
-        @connect-edge="handleConnectEdge"
+        @graph-nodes-change="applyNodesChange"
+        @graph-edges-change="applyEdgesChange"
+        @connect-edge="connectEdge"
         @select-node="handleSelectNode"
-        @drop-node="handleDropNode"
+        @drop-node="addNode"
+        @node-position-change="updateNodePositions"
+        @pane-context-menu="openContextMenu"
       />
     </div>
 
-    <div v-if="validationErrors.length" class="wf-editor__errors">
-      <el-alert type="error" :closable="false" title="校验未通过（保存会被后端拒绝）">
-        <ul class="wf-editor__error-list">
-          <li v-for="(error, index) in validationErrors" :key="index">{{ error }}</li>
-        </ul>
-      </el-alert>
+    <ValidationIssueList v-if="validationIssues.length" :issues="validationIssues" @focus="focusIssue" />
+
+    <!-- 右键空白添加节点：落点用 flow 坐标，菜单用屏幕坐标 -->
+    <div
+      v-if="contextMenu"
+      class="wf-editor__context"
+      :style="{ left: `${contextMenu.screenX}px`, top: `${contextMenu.screenY}px` }"
+    >
+      <div class="wf-editor__context-title">在此处添加节点</div>
+      <button
+        v-for="item in paletteItems"
+        :key="item.type"
+        type="button"
+        class="wf-editor__context-item"
+        :title="item.hint"
+        @click="handleContextAdd(item.type)"
+      >
+        {{ item.label }}
+      </button>
     </div>
 
     <NodeConfigDrawer
       v-model="drawerVisible"
       :node="selectedNode"
       :meta="meta"
-      @save="handleSaveConfig"
+      @apply="updateNodeConfig"
       @remove="handleRemoveNode"
     />
 
@@ -65,16 +83,19 @@
 <script setup lang="ts">
 defineOptions({ name: 'AiWorkflowEditor' })
 
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
+import type { Node as FlowNode } from '@vue-flow/core'
 import { saveAiWorkflowDraft } from '@/api/aiWorkflowEditor'
 import EditorToolbar from './EditorToolbar.vue'
 import EditorCanvas from './EditorCanvas.vue'
 import NodeConfigDrawer from './NodeConfigDrawer.vue'
 import WorkflowVersionDialog from './WorkflowVersionDialog.vue'
-import { NODE_TYPE_LABELS, nextNodeKey, toDefinition } from './graphMapping'
+import ValidationIssueList from './ValidationIssueList.vue'
+import { NODE_PALETTE, toDefinition } from './graphMapping'
+import { useWorkflowGraphActions } from './useWorkflowGraphActions'
+import type { ValidationIssue } from './useGraphValidation'
 import { validateGraph } from './useGraphValidation'
 import { useWorkflowPublish } from './useWorkflowPublish'
 import { useWorkflowEditorState } from './useWorkflowEditorState'
@@ -85,14 +106,28 @@ const router = useRouter()
 
 const {
   loading, meta, workflowKey, workflowName, draftVersionNo, currentVersionNo,
-  nodes, edges, dirty, validationErrors, selectedKey, load,
+  nodes, edges, dirty, validationIssues, selectedKey, load,
 } = useWorkflowEditorState(() => String(route.params.idOrKey ?? ''))
+
+const {
+  addNode, updateNodeConfig, removeNode, connectEdge,
+  applyNodesChange, applyEdgesChange, updateNodePositions, autoLayout,
+} = useWorkflowGraphActions({ nodes, edges, dirty, selectedKey, validationIssues })
 
 const saving = ref(false)
 const drawerVisible = ref(false)
 const versionDialogVisible = ref(false)
+const canvasRef = ref<InstanceType<typeof EditorCanvas> | null>(null)
+
+/** 右键菜单：null 表示关闭；坐标来自画布（flow 坐标 + 屏幕坐标） */
+const contextMenu = ref<{ flowPosition: { x: number; y: number }; screenX: number; screenY: number } | null>(null)
 
 const selectedNode = computed<FlowNode | null>(() => nodes.value.find((node) => node.id === selectedKey.value) ?? null)
+/** 右键菜单与工具栏共用同一份闭集，避免出现后端不认识的节点类型 */
+const paletteItems = computed(() => NODE_PALETTE.filter((item) => {
+  const allowed = meta.value?.nodeTypes ?? []
+  return allowed.length === 0 || allowed.includes(item.type)
+}))
 
 /** 发布：二次确认 + 成功后重新加载（草稿被消费 → 草稿区回到「无草稿」） */
 const { publishing, handlePublish } = useWorkflowPublish({
@@ -109,88 +144,69 @@ async function handleRolledBack() {
   await load()
 }
 
-function handleNodesChange(next: FlowNode[], meaningful = true) {
-  nodes.value = next
-  if (meaningful) dirty.value = true
-}
-
-function handleEdgesChange(next: FlowEdge[], meaningful = true) {
-  edges.value = next
-  if (meaningful) dirty.value = true
-}
-
-/** start/end 唯一性在拖拽时先挡一次，避免用户拖出两个入口 */
-function handleDropNode(type: AiWorkflowNodeType, position: { x: number; y: number }) {
-  if (type === 'start' && nodes.value.some((node) => node.data?.nodeType === 'start')) {
-    ElMessage.warning('只能有一个 start 节点')
-    return
-  }
-  if (type === 'end' && nodes.value.some((node) => node.data?.nodeType === 'end')) {
-    ElMessage.warning('只能有一个 end 节点')
-    return
-  }
-  const nodeKey = nextNodeKey(nodes.value, type)
-  nodes.value = [...nodes.value, {
-    id: nodeKey,
-    label: `${NODE_TYPE_LABELS[type]} · ${nodeKey}`,
-    position,
-    class: `wf-node wf-node--${type}`,
-    data: {
-      nodeType: type,
-      nodeName: NODE_TYPE_LABELS[type],
-      handlerKey: '',
-      config: {},
-      timeoutMs: null,
-      maxRetry: null,
-    },
-  }]
-  dirty.value = true
-}
-
-function handleConnectEdge(payload: { source: string; target: string }) {
-  edges.value = [...edges.value, {
-    id: `${payload.source}->${payload.target}`,
-    source: payload.source,
-    target: payload.target,
-    type: 'smoothstep',
-  }]
-  dirty.value = true
-}
-
 function handleSelectNode(nodeKey: string) {
   selectedKey.value = nodeKey
   drawerVisible.value = true
 }
 
-function handleSaveConfig(payload: {
-  nodeName: string
-  handlerKey: string | null
-  config: Record<string, any> | null
-  timeoutMs: number | null
-  maxRetry: number | null
-}) {
-  const target = nodes.value.find((node) => node.id === selectedKey.value)
-  if (!target) return
-  target.data = { ...(target.data ?? {}), ...payload }
-  target.label = `${NODE_TYPE_LABELS[(target.data?.nodeType as AiWorkflowNodeType)] ?? '节点'} · ${target.id}`
-  nodes.value = [...nodes.value]
-  dirty.value = true
+function handleRemoveNode() {
+  removeNode()
   drawerVisible.value = false
 }
 
-function handleRemoveNode() {
-  const nodeKey = selectedKey.value
-  nodes.value = nodes.value.filter((node) => node.id !== nodeKey)
-  edges.value = edges.value.filter((edge) => edge.source !== nodeKey && edge.target !== nodeKey)
-  selectedKey.value = ''
-  drawerVisible.value = false
-  dirty.value = true
+/** 打开右键菜单；点击页面其它位置关闭（监听在 onMounted，onUnmounted 清理） */
+function openContextMenu(payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }) {
+  // 菜单是 fixed 定位，靠近视口右下角会被裁掉，先把坐标夹进可视区（按菜单实际尺寸留余量）
+  const MENU_WIDTH = 160
+  const MENU_HEIGHT = 240
+  contextMenu.value = {
+    flowPosition: payload.flowPosition,
+    screenX: Math.max(8, Math.min(payload.screenX, window.innerWidth - MENU_WIDTH)),
+    screenY: Math.max(8, Math.min(payload.screenY, window.innerHeight - MENU_HEIGHT)),
+  }
+}
+
+function handleContextAdd(type: AiWorkflowNodeType) {
+  const menu = contextMenu.value
+  contextMenu.value = null
+  if (!menu) return
+  addNode(type, menu.flowPosition)
+}
+
+function closeContextMenu() {
+  contextMenu.value = null
+}
+
+/** 自动整理只重排坐标，链路（edges/seq）不变 */
+function handleAutoLayout() {
+  if (!autoLayout()) {
+    ElMessage.warning('画布为空，无需整理')
+    return
+  }
+  canvasRef.value?.fitAll()
+  ElMessage.success('已按链路重新整理布局（未改动任何连线）')
+}
+
+/** 校验问题点击定位：选中并聚焦到对应节点/连线 */
+function focusIssue(issue: ValidationIssue) {
+  if (issue.nodeKey) {
+    selectedKey.value = issue.nodeKey
+    canvasRef.value?.focusNode(issue.nodeKey)
+    return
+  }
+  if (issue.edgeKey) {
+    const [source] = issue.edgeKey.split('->')
+    if (source) {
+      selectedKey.value = source
+      canvasRef.value?.focusNode(source)
+    }
+  }
 }
 
 /** 保存前先跑前端全量校验：单出边/成环/必填/config 白名单 */
 function runValidation(): boolean {
   const result = validateGraph(nodes.value, edges.value, meta.value)
-  validationErrors.value = result.errors
+  validationIssues.value = result.issues
   if (!result.ok) {
     ElMessage.error(`校验未通过：${result.errors[0]}`)
     return false
@@ -205,7 +221,7 @@ async function handleSaveDraft() {
   try {
     const res = await saveAiWorkflowDraft(workflowKey.value, {
       definition: toDefinition(nodes.value, edges.value),
-      remark: 'E1 画布保存',
+      remark: 'U1 画布保存',
     })
     draftVersionNo.value = res.data.versionNo
     dirty.value = false
@@ -221,14 +237,23 @@ function handleBack() {
   router.push('/ai/workflows')
 }
 
-onMounted(load)
+onMounted(() => {
+  window.addEventListener('click', closeContextMenu)
+  load()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('click', closeContextMenu)
+})
 </script>
 
 <style scoped>
 .wf-editor {
+  position: relative;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 130px);
+  /* 与页面头部/面包屑对齐：原 -130px 会在卡片下方留 20px 灰带 */
+  height: calc(100vh - 110px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
@@ -238,16 +263,34 @@ onMounted(load)
   flex: 1;
   min-height: 0;
 }
-.wf-editor__errors {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  max-height: 140px;
-  overflow: auto;
+.wf-editor__context {
+  position: fixed;
+  z-index: 2000;
+  min-width: 140px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
 }
-.wf-editor__error-list {
-  margin: 4px 0 0;
-  padding-left: 18px;
+.wf-editor__context-title {
+  padding: 4px 8px;
   font-size: 12px;
-  color: var(--danger, #f56c6c);
+  color: var(--text-secondary);
+}
+.wf-editor__context-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.wf-editor__context-item:hover {
+  background: var(--bg-page);
 }
 </style>

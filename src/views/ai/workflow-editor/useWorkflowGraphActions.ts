@@ -1,0 +1,149 @@
+import type { Ref, ShallowRef } from 'vue'
+import { ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
+import { MarkerType } from '@vue-flow/core'
+import { NODE_TYPE_LABELS, nextNodeKey } from './graphMapping'
+import { computeAutoLayout } from './useAutoLayout'
+import type { ValidationIssue } from './useGraphValidation'
+import type { AiWorkflowNodeType } from '@/types'
+
+/**
+ * 画布图操作（E1 画布逻辑从 WorkflowEditor 抽出，保证组件 ≤300 行）
+ * 所有操作只改本地 nodes/edges 并置 dirty；落库永远走草稿保存接口。
+ */
+
+export interface NodeConfigPayload {
+  nodeName: string
+  handlerKey: string | null
+  config: Record<string, any> | null
+  timeoutMs: number | null
+  maxRetry: number | null
+}
+
+export function useWorkflowGraphActions(options: {
+  nodes: ShallowRef<FlowNode[]>
+  edges: ShallowRef<FlowEdge[]>
+  dirty: Ref<boolean>
+  selectedKey: Ref<string>
+  validationIssues: Ref<ValidationIssue[]>
+}) {
+  const { nodes, edges, dirty, selectedKey, validationIssues } = options
+
+  /** 图一变动就清掉旧校验结果，避免「已修好但仍显示红字」 */
+  function markDirty() {
+    dirty.value = true
+    validationIssues.value = []
+  }
+
+  /** 新增节点：start/end 唯一性先挡一次，其余交给保存前全量校验 */
+  function addNode(type: AiWorkflowNodeType, position: { x: number; y: number }): boolean {
+    if (type === 'start' && nodes.value.some((node) => node.data?.nodeType === 'start')) {
+      ElMessage.warning('只能有一个 start 节点')
+      return false
+    }
+    if (type === 'end' && nodes.value.some((node) => node.data?.nodeType === 'end')) {
+      ElMessage.warning('只能有一个 end 节点')
+      return false
+    }
+    const nodeKey = nextNodeKey(nodes.value, type)
+    nodes.value = [...nodes.value, {
+      id: nodeKey,
+      type: 'workflow',
+      label: `${NODE_TYPE_LABELS[type]} · ${nodeKey}`,
+      position,
+      class: `wf-node wf-node--${type}`,
+      data: {
+        nodeType: type,
+        nodeName: NODE_TYPE_LABELS[type],
+        handlerKey: '',
+        config: {},
+        timeoutMs: null,
+        maxRetry: null,
+      },
+    }]
+    markDirty()
+    return true
+  }
+
+  function updateNodeConfig(payload: NodeConfigPayload) {
+    const target = nodes.value.find((node) => node.id === selectedKey.value)
+    if (!target) return
+    target.data = { ...(target.data ?? {}), ...payload }
+    const type = target.data?.nodeType as AiWorkflowNodeType
+    target.label = `${NODE_TYPE_LABELS[type] ?? '节点'} · ${target.id}`
+    nodes.value = [...nodes.value]
+    markDirty()
+  }
+
+  function removeNode() {
+    const nodeKey = selectedKey.value
+    nodes.value = nodes.value.filter((node) => node.id !== nodeKey)
+    edges.value = edges.value.filter((edge) => edge.source !== nodeKey && edge.target !== nodeKey)
+    selectedKey.value = ''
+    markDirty()
+  }
+
+  function connectEdge(payload: { source: string; target: string }) {
+    edges.value = [...edges.value, {
+      id: `${payload.source}->${payload.target}`,
+      source: payload.source,
+      target: payload.target,
+      type: 'smoothstep',
+      markerEnd: MarkerType.ArrowClosed,
+    }]
+    markDirty()
+  }
+
+  function applyNodesChange(next: FlowNode[], meaningful: boolean) {
+    nodes.value = next
+    if (meaningful) markDirty()
+  }
+
+  function applyEdgesChange(next: FlowEdge[], meaningful: boolean) {
+    edges.value = next
+    if (meaningful) markDirty()
+  }
+
+  /** 拖拽结束才同步坐标：拖动中不回写，避免与 Vue Flow 内部状态反复覆盖 */
+  function updateNodePositions(positions: Array<{ id: string; x: number; y: number }>) {
+    if (!positions.length) return
+    const positionMap = new Map(positions.map((item) => [item.id, { x: item.x, y: item.y }]))
+    nodes.value = nodes.value.map((node) => {
+      const position = positionMap.get(node.id)
+      return position ? { ...node, position } : node
+    })
+    markDirty()
+  }
+
+  /**
+   * 自动整理：只重算 position，edges 原样不动（明确「整理布局 ≠ 改链路」）
+   * @returns 是否有节点被重排
+   */
+  const layouting = ref(false)
+  function autoLayout(): boolean {
+    if (!nodes.value.length) return false
+    layouting.value = true
+    const positions = computeAutoLayout(nodes.value, edges.value)
+    const positionMap = new Map(positions.map((item) => [item.id, item.position]))
+    nodes.value = nodes.value.map((node) => ({
+      ...node,
+      position: positionMap.get(node.id) ?? node.position,
+    }))
+    markDirty()
+    layouting.value = false
+    return true
+  }
+
+  return {
+    layouting,
+    addNode,
+    updateNodeConfig,
+    removeNode,
+    connectEdge,
+    applyNodesChange,
+    applyEdgesChange,
+    updateNodePositions,
+    autoLayout,
+  }
+}

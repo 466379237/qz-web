@@ -9,8 +9,18 @@ import type { AiWorkflowEditorMeta } from '@/types'
  * 权威判定仍在后端（绕不过去）。
  */
 
+/** 一条校验错误：带 nodeKey / edgeKey 以便点击定位到画布上的具体节点 */
+export interface ValidationIssue {
+  message: string
+  nodeKey?: string
+  edgeKey?: string
+}
+
 export interface GraphValidationResult {
   ok: boolean
+  /** 结构化问题（点击定位用） */
+  issues: ValidationIssue[]
+  /** 纯文本问题（兼容旧展示/日志） */
   errors: string[]
 }
 
@@ -71,31 +81,39 @@ export function validateGraph(
   edges: FlowEdge[],
   meta: AiWorkflowEditorMeta | null,
 ): GraphValidationResult {
-  const errors: string[] = []
+  const issues: ValidationIssue[] = []
+  const push = (message: string, nodeKey?: string, edgeKey?: string) => {
+    issues.push({ message, nodeKey, edgeKey })
+  }
+
   const startNodes = nodes.filter((n) => n.data?.nodeType === 'start')
   const endNodes = nodes.filter((n) => n.data?.nodeType === 'end')
 
-  if (nodes.length === 0) errors.push('画布为空，至少需要 start 与 end')
-  if (startNodes.length !== 1) errors.push(`必须且只能有 1 个 start 节点（当前 ${startNodes.length} 个）`)
-  if (endNodes.length !== 1) errors.push(`必须且只能有 1 个 end 节点（当前 ${endNodes.length} 个）`)
+  if (nodes.length === 0) push('画布为空，至少需要 start 与 end')
+  if (startNodes.length !== 1) {
+    push(`必须且只能有 1 个 start 节点（当前 ${startNodes.length} 个）`, startNodes[0]?.id)
+  }
+  if (endNodes.length !== 1) {
+    push(`必须且只能有 1 个 end 节点（当前 ${endNodes.length} 个）`, endNodes[0]?.id)
+  }
 
   for (const node of nodes) {
     const type = node.data?.nodeType
     const outgoing = outgoingOf(node.id, edges)
     const incoming = edges.filter((e) => e.target === node.id)
-    if (type === 'end' && outgoing.length > 0) errors.push(`${node.id} 是 end，不能有出边`)
-    if (type === 'start' && incoming.length > 0) errors.push(`${node.id} 是 start，不能有入边`)
-    if (type !== 'end' && outgoing.length === 0) errors.push(`${node.id} 没有出边，执行会在此中断`)
-    if (outgoing.length > 1) errors.push(`${node.id} 有 ${outgoing.length} 条出边，P0 只允许单出边`)
-    if (type === 'rule' && !node.data?.handlerKey) errors.push(`${node.id} 是规则节点，必须选择 handlerKey`)
-    if (type === 'tool' && !node.data?.handlerKey) errors.push(`${node.id} 是工具节点，必须选择 tool_key`)
-    errors.push(...checkConfigKeys(node, meta))
+    if (type === 'end' && outgoing.length > 0) push(`${node.id} 是 end，不能有出边`, node.id)
+    if (type === 'start' && incoming.length > 0) push(`${node.id} 是 start，不能有入边`, node.id)
+    if (type !== 'end' && outgoing.length === 0) push(`${node.id} 没有出边，执行会在此中断`, node.id)
+    if (outgoing.length > 1) push(`${node.id} 有 ${outgoing.length} 条出边，P0 只允许单出边`, node.id)
+    if (type === 'rule' && !node.data?.handlerKey) push(`${node.id} 是规则节点，必须选择 handlerKey`, node.id)
+    if (type === 'tool' && !node.data?.handlerKey) push(`${node.id} 是工具节点，必须选择 tool_key`, node.id)
+    for (const message of checkConfigKeys(node, meta)) push(message, node.id)
   }
 
   const sigs = new Set<string>()
   for (const edge of edges) {
     const sig = `${edge.source}->${edge.target}`
-    if (sigs.has(sig)) errors.push(`重复的边：${edge.source} → ${edge.target}`)
+    if (sigs.has(sig)) push(`重复的边：${edge.source} → ${edge.target}`, undefined, sig)
     sigs.add(sig)
   }
 
@@ -117,12 +135,12 @@ export function validateGraph(
       visited.add(id)
     }
     walk(startNodes[0].id)
-    if (cyclePath) errors.push(`检测到环（经过 ${cyclePath}）`)
+    if (cyclePath) push(`检测到环（经过 ${cyclePath}）`, cyclePath)
     const unreachable = nodes.filter((n) => !visited.has(n.id)).map((n) => n.id)
-    if (unreachable.length) errors.push(`从 start 不可达：${unreachable.join('、')}`)
+    if (unreachable.length) push(`从 start 不可达：${unreachable.join('、')}`, unreachable[0])
   }
 
-  return { ok: errors.length === 0, errors }
+  return { ok: issues.length === 0, issues, errors: issues.map((issue) => issue.message) }
 }
 
 /** config 键必须在后端下发的白名单内，且不能出现实现类字段 */

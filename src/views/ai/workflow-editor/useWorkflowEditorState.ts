@@ -4,6 +4,7 @@ import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import { getAiWorkflowDraft, getAiWorkflowEditorMeta } from '@/api/aiWorkflowEditor'
 import { getAiWorkflowDetail } from '@/api/aiWorkflowRegistry'
 import { toFlowGraph } from './graphMapping'
+import type { ValidationIssue } from './useGraphValidation'
 import type { AiWorkflowDefinition, AiWorkflowEditorMeta } from '@/types'
 
 /**
@@ -21,7 +22,8 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
   const nodes = shallowRef<FlowNode[]>([])
   const edges = shallowRef<FlowEdge[]>([])
   const dirty = ref(false)
-  const validationErrors = ref<string[]>([])
+  // 校验问题带 nodeKey，画布上可点击定位
+  const validationIssues = ref<ValidationIssue[]>([])
   const selectedKey = ref('')
 
   /** 无草稿且无已发布版本时的最小合法图 */
@@ -63,7 +65,7 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
       nodes.value = graph.nodes
       edges.value = graph.edges
       dirty.value = false
-      validationErrors.value = []
+      validationIssues.value = []
       selectedKey.value = ''
     } catch (e: any) {
       ElMessage.error(e?.message || '加载工作流失败')
@@ -74,6 +76,6 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
 
   return {
     loading, meta, workflowKey, workflowName, draftVersionNo, currentVersionNo,
-    nodes, edges, dirty, validationErrors, selectedKey, load,
+    nodes, edges, dirty, validationIssues, selectedKey, load,
   }
 }

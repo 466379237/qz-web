@@ -1,3 +1,4 @@
+import { MarkerType } from '@vue-flow/core'
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import type { AiWorkflowDefinition, AiWorkflowDefinitionNode, AiWorkflowNodeType } from '@/types'
 
@@ -5,8 +6,9 @@ import type { AiWorkflowDefinition, AiWorkflowDefinitionNode, AiWorkflowNodeType
  * 定义 ⇄ 画布转换
  *
  * 说明：
- *   - 后端 definition 只有业务语义（节点 + 单出边），没有画布坐标；坐标只存在于前端会话内，
- *     重新打开按「链路顺序」自动纵向排布，避免把 UI 布局写进执行定义；
+ *   - 节点坐标作为 UI 布局信息随 definition.nodes[].position 一起落库（引擎与校验忽略该字段），
+ *     实现「拖好的图刷新/重开不丢」；
+ *   - 老数据没有 position（如已有的 stock_eval_v1）时按链路顺序自动纵向排版兜底，不报错；
  *   - 节点 id 即 nodeKey（引擎靠它定位断点/续跑），因此 nodeKey 生成后不允许改名。
  */
 
@@ -56,7 +58,16 @@ export function orderNodeKeys(def: AiWorkflowDefinition): string[] {
   return [...ordered, ...rest.map((n) => n.nodeKey)]
 }
 
-/** definition → 画布（坐标按链路顺序自动排布） */
+/** 读取已落库的坐标；缺失或非法坐标返回 null，由调用方走自动排版兜底 */
+export function readNodePosition(node: AiWorkflowDefinitionNode): { x: number; y: number } | null {
+  const raw = node.position
+  if (!raw) return null
+  const x = Number(raw.x)
+  const y = Number(raw.y)
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
+}
+
+/** definition → 画布（有坐标用坐标，无坐标按链路顺序自动纵向排布） */
 export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edges: FlowEdge[] } {
   const ordered = orderNodeKeys(def)
   const byKey = new Map((def.nodes ?? []).map((n) => [n.nodeKey, n]))
@@ -64,8 +75,10 @@ export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edg
     const node = byKey.get(key) as AiWorkflowDefinitionNode
     return {
       id: key,
+      type: 'workflow',
       label: `${NODE_TYPE_LABELS[node.nodeType] ?? node.nodeType} · ${key}`,
-      position: { x: COLUMN_X, y: TOP_Y + index * ROW_GAP },
+      // 兜底：老数据无 position 时按链路顺序单列排布，保证编辑器永远能打开
+      position: readNodePosition(node) ?? { x: COLUMN_X, y: TOP_Y + index * ROW_GAP },
       class: `wf-node wf-node--${node.nodeType}`,
       data: {
         nodeType: node.nodeType,
@@ -85,6 +98,8 @@ export function toFlowGraph(def: AiWorkflowDefinition): { nodes: FlowNode[]; edg
       target: e.to,
       type: 'smoothstep',
       animated: false,
+      // 箭头标明流向：P0 是单出边顺序执行，方向必须一眼可见
+      markerEnd: MarkerType.ArrowClosed,
     }))
   return { nodes, edges }
 }
@@ -106,6 +121,10 @@ export function toDefinition(nodes: FlowNode[], edges: FlowEdge[]): AiWorkflowDe
       config: Object.keys(n.data?.config ?? {}).length ? n.data.config : null,
       timeoutMs: n.data?.timeoutMs ?? null,
       maxRetry: n.data?.maxRetry ?? null,
+      // 坐标随定义落库：刷新/重开/发布后回读都能还原用户摆好的布局
+      position: Number.isFinite(n.position?.x) && Number.isFinite(n.position?.y)
+        ? { x: Math.round(n.position.x), y: Math.round(n.position.y) }
+        : null,
     })),
     edges: keptEdges,
   }
@@ -118,6 +137,45 @@ export function toDefinition(nodes: FlowNode[], edges: FlowEdge[]): AiWorkflowDe
   })
 
   return draft
+}
+
+/** 节点卡片图标（轻量字符图标，避免为 6 个类型引图标库） */
+export const NODE_TYPE_ICONS: Record<AiWorkflowNodeType, string> = {
+  start: '▶',
+  llm: '✦',
+  rule: '◈',
+  tool: '⚙',
+  validate: '✓',
+  end: '■',
+}
+
+/**
+ * 节点卡片摘要：让用户不打开抽屉也能看出这个节点在干什么
+ * 只读 config 里业务白名单字段，不回显 URL/method 之类实现细节
+ */
+export function nodeSummary(data: {
+  nodeType?: AiWorkflowNodeType
+  handlerKey?: string | null
+  config?: Record<string, any> | null
+} | null | undefined): string {
+  const type = data?.nodeType
+  if (!type) return '未配置'
+  const config = data?.config ?? {}
+  if (type === 'start') return '流程入口'
+  if (type === 'end') return '流程出口'
+  if (type === 'tool') return data?.handlerKey ? `tool: ${data.handlerKey}` : '未选 tool_key'
+  if (type === 'rule') return data?.handlerKey ? `handler: ${data.handlerKey}` : '未选 handler'
+  if (type === 'validate') {
+    const required = Array.isArray(config.requiredKeys) ? config.requiredKeys : []
+    return required.length ? `必填: ${required.join(', ')}` : '校验输出契约'
+  }
+  // llm：优先展示模型，其次模式，再退温度
+  const parts: string[] = []
+  if (config.modelId) parts.push(`model: ${config.modelId}`)
+  else if (config.modeId) parts.push(`mode: ${config.modeId}`)
+  else parts.push('未选 AI 模式')
+  if (config.temperature != null) parts.push(`T=${config.temperature}`)
+  return parts.join(' · ')
 }
 
 /** 生成不与现有节点冲突的 nodeKey（如 tool_1、rule_2） */
