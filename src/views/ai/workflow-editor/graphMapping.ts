@@ -34,18 +34,54 @@ export const NODE_PALETTE: Array<{ type: AiWorkflowNodeType; label: string; hint
 ]
 
 /**
+ * 边条件参数形态（C-B1）
+ * - none：不接收任何参数（上游输出类条件）
+ * - source：只读变量路径（var.exists）
+ * - sourceValue：读变量路径 + 比较值（equals/notEquals/gte/lte）
+ * - sourceValues：读变量路径 + 白名单数组（in/enum）
+ * 参数始终走白名单（source/value/values），不接受表达式。
+ */
+export type BranchConditionArgMode = 'none' | 'source' | 'sourceValue' | 'sourceValues'
+
+/**
  * branch 出边条件 handler 白名单（与后端 handlers/branch.handlers.ts 一一对应）
  * 前端只能从这里选，不允许手填自由字符串，避免「存得进、跑不动」
  */
-export const BRANCH_CONDITION_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
-  { value: 'output.hasContent', label: '有内容', hint: '上游输出非空数组 / 非空对象 / 非空字符串' },
-  { value: 'output.noContent', label: '无内容', hint: '上游输出为空数组 / 空对象 / null' },
-  { value: 'output.arrayNotEmpty', label: '非空数组', hint: '上游输出本身是非空数组' },
-  { value: 'output.arrayEmpty', label: '空数组', hint: '上游输出是空数组或不是数组' },
+export const BRANCH_CONDITION_OPTIONS: Array<{
+  value: string
+  label: string
+  hint: string
+  argMode: BranchConditionArgMode
+}> = [
+  { value: 'output.hasContent', label: '有内容', hint: '上游输出非空数组 / 非空对象 / 非空字符串', argMode: 'none' },
+  { value: 'output.noContent', label: '无内容', hint: '上游输出为空数组 / 空对象 / null', argMode: 'none' },
+  { value: 'output.arrayNotEmpty', label: '非空数组', hint: '上游输出本身是非空数组', argMode: 'none' },
+  { value: 'output.arrayEmpty', label: '空数组', hint: '上游输出是空数组或不是数组', argMode: 'none' },
+  { value: 'var.equals', label: '变量等于', hint: 'source 路径的值严格等于 value（对象按 JSON 比较）', argMode: 'sourceValue' },
+  { value: 'var.notEquals', label: '变量不等于', hint: 'source 路径的值严格不等于 value', argMode: 'sourceValue' },
+  { value: 'var.exists', label: '变量存在', hint: 'source 路径存在且非 null', argMode: 'source' },
+  { value: 'var.in', label: '变量在清单内', hint: 'source 路径的值命中 values 数组', argMode: 'sourceValues' },
+  { value: 'var.enum', label: '变量属于枚举', hint: '语义与 var.in 一致，单独登记便于审计', argMode: 'sourceValues' },
+  { value: 'var.gte', label: '变量大于等于', hint: 'source 与 value 都必须是数值', argMode: 'sourceValue' },
+  { value: 'var.lte', label: '变量小于等于', hint: 'source 与 value 都必须是数值', argMode: 'sourceValue' },
 ]
 
 /** 条件 handler key 清单（校验用） */
 export const BRANCH_CONDITION_KEYS: string[] = BRANCH_CONDITION_OPTIONS.map((option) => option.value)
+
+/** 条件 handler → 参数形态（校验与弹窗共用，避免两处口径漂移） */
+export const BRANCH_CONDITION_ARG_MODES: Record<string, BranchConditionArgMode> = Object.fromEntries(
+  BRANCH_CONDITION_OPTIONS.map((option) => [option.value, option.argMode]),
+)
+
+/** 条件 handler 允许的条件参数键（与后端 handler.argKeys 一一对应） */
+export function branchConditionArgKeys(conditionKey: string | null | undefined): string[] {
+  const mode = BRANCH_CONDITION_ARG_MODES[String(conditionKey ?? '')] ?? 'none'
+  if (mode === 'source') return ['source']
+  if (mode === 'sourceValue') return ['source', 'value']
+  if (mode === 'sourceValues') return ['source', 'values']
+  return []
+}
 
 const COLUMN_X = 320
 const ROW_GAP = 110
@@ -91,7 +127,7 @@ export function readNodePosition(node: AiWorkflowDefinitionNode): { x: number; y
  * 等于「读出来再保存」破坏定义。C-A 只做透传，不做任何 UI 编辑。
  */
 const NODE_V2_FIELDS = ['outputs', 'inputs', 'onError', 'maxAttempts', 'fallbackOutput', 'writeEffect', 'parentBatchKey'] as const
-const EDGE_V2_FIELDS = ['edgeKey', 'label', 'priority', 'conditionKey', 'isDefault'] as const
+const EDGE_V2_FIELDS = ['edgeKey', 'label', 'priority', 'conditionKey', 'conditionArgs', 'isDefault'] as const
 
 /** 只挑出源对象上真实存在的 v2 字段（不补默认值，避免凭空改写老定义） */
 function pickV2Fields(source: Record<string, any> | null | undefined, fields: readonly string[]): Record<string, any> {

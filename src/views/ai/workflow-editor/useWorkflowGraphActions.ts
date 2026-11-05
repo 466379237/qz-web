@@ -26,6 +26,8 @@ export interface EdgeConfigPayload {
   edgeId: string
   label: string
   conditionKey: string | null
+  /** C-B1 变量型条件参数（source/value/values 走白名单，null 表示该条件不接收参数） */
+  conditionArgs: Record<string, any> | null
   isDefault: boolean
 }
 
@@ -121,6 +123,8 @@ export function useWorkflowGraphActions(options: {
     const isBranchSource = sourceType === 'branch'
     const nextIsDefault = isBranchSource ? payload.isDefault : false
     const nextConditionKey = isBranchSource && !nextIsDefault ? payload.conditionKey : null
+    // 默认边 / 非 branch 边一律不落条件参数，避免给顺序执行语义写无意义字段
+    const nextConditionArgs = isBranchSource && !nextIsDefault ? payload.conditionArgs ?? null : null
     const labelText = payload.label.trim()
 
     edges.value = edges.value.map((edge) => {
@@ -133,6 +137,7 @@ export function useWorkflowGraphActions(options: {
             edgeKey: edge.data?.edgeKey ?? edge.id,
             label: labelText,
             conditionKey: nextConditionKey,
+            conditionArgs: nextConditionArgs,
             isDefault: nextIsDefault,
           },
         }

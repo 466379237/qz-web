@@ -44,6 +44,19 @@
             />
           </el-select>
         </el-form-item>
+        <!-- C-B1：变量型条件只开放 source/value/values 三个白名单参数，不接受表达式 -->
+        <el-form-item v-if="argMode !== 'none'" label="变量路径">
+          <el-input v-model="form.source" placeholder="vars.xxx / input.xxx / item.qty（字段级路径）" />
+        </el-form-item>
+        <el-form-item v-if="argMode === 'sourceValue'" label="比较值">
+          <el-input v-model="form.value" placeholder="1 / true / &quot;abc&quot;（按字面量解析）" />
+        </el-form-item>
+        <el-form-item v-if="argMode === 'sourceValues'" label="白名单值">
+          <el-input v-model="form.values" placeholder="英文逗号分隔，如 1,2,3 或 a,b,c" />
+        </el-form-item>
+        <el-form-item v-if="conditionHint" label="条件说明">
+          <span class="wf-edge-config__readonly">{{ conditionHint }}</span>
+        </el-form-item>
         <el-form-item label="默认边">
           <el-switch v-model="form.isDefault" :disabled="!isBranchSource" />
           <span class="wf-edge-config__hint">条件全部不命中时走这条</span>
@@ -81,7 +94,11 @@ defineOptions({ name: 'WorkflowEdgeConfigDialog' })
 import { computed, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
-import { BRANCH_CONDITION_OPTIONS } from './graphMapping'
+import {
+  BRANCH_CONDITION_ARG_MODES,
+  BRANCH_CONDITION_OPTIONS,
+  type BranchConditionArgMode,
+} from './graphMapping'
 import type { EdgeConfigPayload } from './useWorkflowGraphActions'
 
 const props = defineProps<{
@@ -100,9 +117,57 @@ const form = reactive({
   label: '',
   conditionKey: '',
   isDefault: false,
+  source: '',
+  value: '',
+  values: '',
 })
 
 const isBranchSource = computed(() => props.sourceNode?.data?.nodeType === 'branch')
+
+/** 当前条件的参数形态（none 时不展示参数输入，避免给输出类条件写脏字段） */
+const argMode = computed<BranchConditionArgMode>(() => {
+  const key = String(form.conditionKey ?? '')
+  return BRANCH_CONDITION_ARG_MODES[key] ?? 'none'
+})
+const conditionHint = computed(() => {
+  const key = String(form.conditionKey ?? '')
+  return BRANCH_CONDITION_OPTIONS.find((option) => option.value === key)?.hint ?? ''
+})
+
+/** 值 → 输入框文本（对象/数组用 JSON 展示，便于编辑） */
+function literalToText(value: any): string {
+  if (value === undefined) return ''
+  if (value === null) return 'null'
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return ''
+    }
+  }
+  return String(value)
+}
+
+/**
+ * 输入框文本 → 字面量
+ * 数字/布尔/null/JSON 按字面量解析，其余按普通字符串，避免把 "1" 与 1 混为一谈
+ */
+function parseLiteral(raw: string): any {
+  const text = raw.trim()
+  if (!text) return ''
+  if (text === 'true') return true
+  if (text === 'false') return false
+  if (text === 'null') return null
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text)
+  if ((text.startsWith('"') && text.endsWith('"')) || text.startsWith('[') || text.startsWith('{')) {
+    try {
+      return JSON.parse(text)
+    } catch {
+      return text
+    }
+  }
+  return text
+}
 
 /** priority 只读展示：新边还没编号时明确告诉用户保存时会自动生成 */
 const priorityText = computed(() => {
@@ -118,6 +183,10 @@ function reset() {
   form.label = String(edge.data?.label ?? (typeof edge.label === 'string' ? edge.label : '') ?? '')
   form.conditionKey = String(edge.data?.conditionKey ?? '')
   form.isDefault = edge.data?.isDefault === true
+  const args = edge.data?.conditionArgs ?? {}
+  form.source = String(args.source ?? '')
+  form.value = literalToText(args.value)
+  form.values = Array.isArray(args.values) ? args.values.map(literalToText).join(', ') : ''
 }
 
 watch(
@@ -133,6 +202,43 @@ watch(() => form.isDefault, (value) => {
   if (value) form.conditionKey = ''
 })
 
+/** 按条件形态收集 conditionArgs（source/value/values 走白名单，不合格直接拦在保存前） */
+function buildConditionArgs(): Record<string, any> | null | undefined {
+  if (!isBranchSource.value || form.isDefault || argMode.value === 'none') return null
+  const source = form.source.trim()
+  if (!source) {
+    ElMessage.warning('该条件必须填写变量/入参路径 source（如 vars.xxx / input.xxx）')
+    return undefined
+  }
+  const args: Record<string, any> = { source }
+  if (argMode.value === 'sourceValue') {
+    const rawValue = form.value.trim()
+    if (!rawValue) {
+      ElMessage.warning('该条件必须填写比较值 value')
+      return undefined
+    }
+    const parsed = parseLiteral(rawValue)
+    if ((form.conditionKey === 'var.gte' || form.conditionKey === 'var.lte') && !Number.isFinite(Number(parsed))) {
+      ElMessage.warning('gte/lte 的比较值 value 必须是数值')
+      return undefined
+    }
+    args.value = parsed
+  }
+  if (argMode.value === 'sourceValues') {
+    const items = form.values
+      .split(/[,，]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map(parseLiteral)
+    if (!items.length) {
+      ElMessage.warning('该条件必须填写白名单 values（英文逗号分隔）')
+      return undefined
+    }
+    args.values = items
+  }
+  return args
+}
+
 function handleSave() {
   const edge = props.edge
   if (!edge) return
@@ -147,10 +253,13 @@ function handleSave() {
       return
     }
   }
+  const conditionArgs = buildConditionArgs()
+  if (conditionArgs === undefined) return
   emit('save', {
     edgeId: String(edge.id),
     label,
     conditionKey: isBranchSource.value && !form.isDefault ? form.conditionKey : null,
+    conditionArgs: isBranchSource.value && !form.isDefault ? conditionArgs : null,
     isDefault: isBranchSource.value ? form.isDefault : false,
   })
   emit('update:modelValue', false)

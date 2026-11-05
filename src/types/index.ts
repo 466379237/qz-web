@@ -2028,6 +2028,8 @@ export interface AiWorkflowDefinitionEdge {
   label?: string
   priority?: number
   conditionKey?: string | null
+  /** C-B1：变量型条件的白名单参数（source / value / values），不接收表达式 */
+  conditionArgs?: Record<string, any> | null
   isDefault?: boolean
 }
 

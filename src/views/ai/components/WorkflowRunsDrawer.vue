@@ -28,7 +28,7 @@
       @size-change="handleSizeChange"
     >
       <template #col-status="{ row }">
-        <el-tag size="small" :type="statusTagType(row.status)">{{ row.status }}</el-tag>
+        <el-tag size="small" :type="statusTagType(row.status)">{{ statusLabel(row.status) }}</el-tag>
       </template>
       <template #col-fallbackUsed="{ row }">
         <el-tag v-if="row.fallbackUsed" size="small" type="warning">已回落</el-tag>
@@ -63,7 +63,7 @@
         empty-text="暂无节点记录"
       >
         <template #col-status="{ row }">
-          <el-tag size="small" :type="statusTagType(row.status)">{{ row.status }}</el-tag>
+          <el-tag size="small" :type="statusTagType(row.status)">{{ statusLabel(row.status) }}</el-tag>
         </template>
         <template #col-attemptNo="{ row }">
           <el-tag size="small" :type="row.attemptNo > 1 ? 'warning' : 'info'">第 {{ row.attemptNo }} 次</el-tag>
@@ -139,6 +139,25 @@ const title = computed(() => {
   return wf ? `执行记录 - ${wf.workflowName}（${wf.workflowKey}）` : '执行记录'
 })
 
+/**
+ * 状态展示文案（C-D 新增 PARTIAL / WAITING_APPROVAL）
+ * 旧页面兜底：未知状态原样输出，不因后端新增枚举而白屏或报错。
+ */
+const STATUS_LABELS: Record<string, string> = {
+  PENDING: '待执行',
+  RUNNING: '执行中',
+  SUCCESS: '成功',
+  FAILED: '失败',
+  CANCELLED: '已取消',
+  INTERRUPTED: '已中断',
+  PARTIAL: '部分成功',
+  WAITING_APPROVAL: '待审批',
+}
+
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status
+}
+
 const searchFields: FieldConfig[] = [
   {
     prop: 'status',
@@ -147,7 +166,8 @@ const searchFields: FieldConfig[] = [
     placeholder: '全部',
     width: '140px',
     clearable: true,
-    options: ['PENDING', 'RUNNING', 'SUCCESS', 'FAILED', 'CANCELLED', 'INTERRUPTED'].map((s) => ({ label: s, value: s })),
+    options: ['PENDING', 'RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED', 'CANCELLED', 'INTERRUPTED', 'WAITING_APPROVAL']
+      .map((s) => ({ label: STATUS_LABELS[s] ?? s, value: s })),
   },
   { prop: 'bizKey', label: '业务键', type: 'input', placeholder: 'bizKey', width: '200px' },
 ]
@@ -180,7 +200,10 @@ const stepColumns: ColumnConfig[] = [
 function statusTagType(status: string): 'success' | 'warning' | 'info' | 'danger' {
   if (status === 'SUCCESS') return 'success'
   if (status === 'FAILED') return 'danger'
-  if (status === 'CANCELLED' || status === 'INTERRUPTED') return 'warning'
+  // PARTIAL 表示「主流程走完但部分节点降级」，用 warning 与完全失败区分
+  if (status === 'CANCELLED' || status === 'INTERRUPTED' || status === 'PARTIAL' || status === 'WAITING_APPROVAL') {
+    return 'warning'
+  }
   return 'info'
 }
 

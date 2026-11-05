@@ -1,6 +1,6 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import type { AiWorkflowEditorMeta } from '@/types'
-import { BRANCH_CONDITION_KEYS } from './graphMapping'
+import { BRANCH_CONDITION_ARG_MODES, BRANCH_CONDITION_KEYS, branchConditionArgKeys } from './graphMapping'
 
 /**
  * 前端即时校验（保存前的第一道闸）
@@ -194,11 +194,14 @@ function checkBranchNode(
     const conditionKey = String(edge.data?.conditionKey ?? '').trim()
     if (isDefault) {
       if (conditionKey) push(`branch 节点 ${node.id} 的默认边 ${key} 不能配置 conditionKey`, node.id, key)
+      if (hasNonEmptyArgs(edge)) push(`branch 节点 ${node.id} 的默认边 ${key} 不能配置条件参数`, node.id, key)
     } else {
       if (!conditionKey) {
         push(`branch 节点 ${node.id} 的分支边 ${key} 缺少 conditionKey（非默认边必须指定边条件）`, node.id, key)
       } else if (!BRANCH_CONDITION_KEYS.includes(conditionKey)) {
         push(`branch 节点 ${node.id} 的分支边 ${key} 的 conditionKey 不在白名单内: ${conditionKey}`, node.id, key)
+      } else {
+        checkConditionArgs(node, edge, conditionKey, push)
       }
       if (!edgeLabelOf(edge)) push(`branch 节点 ${node.id} 的分支边 ${key} 缺少 label`, node.id, key)
     }
@@ -210,6 +213,56 @@ function checkBranchNode(
     } else {
       priorityOwner.set(priority, key)
     }
+  }
+}
+
+/** 边上是否有非空条件参数对象 */
+function hasNonEmptyArgs(edge: FlowEdge): boolean {
+  const args = edge.data?.conditionArgs
+  return Boolean(args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).length)
+}
+
+/**
+ * C-B1 变量型条件参数校验（与后端 validateBranchConditionArgs 同口径）
+ * 只校验白名单键与必需参数，路径是否真的存在留给运行时（BRANCH_INPUT_MISSING）。
+ */
+function checkConditionArgs(
+  node: FlowNode,
+  edge: FlowEdge,
+  conditionKey: string,
+  push: (message: string, nodeKey?: string, edgeKey?: string) => void,
+): void {
+  const key = edgeKeyOf(edge)
+  const mode = BRANCH_CONDITION_ARG_MODES[conditionKey] ?? 'none'
+  const rawArgs = edge.data?.conditionArgs
+  const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)
+    ? rawArgs as Record<string, any>
+    : {}
+  const allowed = branchConditionArgKeys(conditionKey)
+
+  if (mode === 'none') {
+    if (Object.keys(args).length) {
+      push(`branch 节点 ${node.id} 的边 ${key} 条件 ${conditionKey} 不接收条件参数（${Object.keys(args).join('、')}）`, node.id, key)
+    }
+    return
+  }
+  for (const argKey of Object.keys(args)) {
+    if (!allowed.includes(argKey)) {
+      push(`branch 节点 ${node.id} 的边 ${key} 含未知条件参数 ${argKey}（${conditionKey} 只允许 ${allowed.join('、')}）`, node.id, key)
+    }
+  }
+  if (!String(args.source ?? '').trim()) {
+    push(`branch 节点 ${node.id} 的边 ${key} 缺少必需参数 source（如 vars.xxx / input.xxx）`, node.id, key)
+  }
+  if (mode === 'sourceValue' && args.value === undefined) {
+    push(`branch 节点 ${node.id} 的边 ${key} 缺少必需参数 value`, node.id, key)
+  }
+  if (mode === 'sourceValues' && !Array.isArray(args.values)) {
+    push(`branch 节点 ${node.id} 的边 ${key} 的 values 必须是数组`, node.id, key)
+  }
+  if ((conditionKey === 'var.gte' || conditionKey === 'var.lte') && args.value !== undefined
+    && !Number.isFinite(Number(args.value))) {
+    push(`branch 节点 ${node.id} 的边 ${key} 的 value 必须是数值（${conditionKey}）`, node.id, key)
   }
 }
 
