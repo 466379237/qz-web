@@ -1,0 +1,15 @@
+#!/bin/sh
+# 可选的提交前类型门禁（零依赖，默认不启用）
+#
+# 启用：git config core.hooksPath scripts/git-hooks
+# 关闭：git config --unset core.hooksPath
+# 单次跳过：SKIP_TYPECHECK=1 git commit -m "..."
+#
+# 为什么默认不启用：vue-tsc 单次约 30–60 秒，是否愿意为每次提交付这个成本因人而异。
+# 手动开启只影响当前 clone，也不会像 husky 那样替所有人改提交行为。
+if [ "$SKIP_TYPECHECK" = "1" ]; then
+  echo "[typecheck] skipped by SKIP_TYPECHECK=1"
+  exit 0
+fi
+
+node scripts/typecheck-gate.mjs

@@ -20,6 +20,32 @@ npm run dev
 
 访问：`http://localhost:3001`
 
+## 类型检查门禁（防回归）
+
+存量 53 条类型错误已于 `d32d850` 清零。为防止重新红回去：
+
+```bash
+npm run verify   # 一键类型门禁：vue-tsc --noEmit，通过/失败各一行结论
+```
+
+- 耗时约 **30–60 秒**（全量 `vue-tsc`，无法只查改动文件；本机实测约 26s）。
+- 失败时退出码非 0，可直接作为 CI 的构建前置步骤。
+- 本仓库目前**没有** husky / lint-staged / CI 配置，也没有既有 git 钩子，所以默认只提供这个一键脚本，不替任何人改变提交行为。
+
+### 可选：提交前拦截
+
+确需本地硬拦截时，用仓库内的原生钩子手动开启（零依赖，只影响当前 clone）：
+
+```bash
+git config core.hooksPath scripts/git-hooks   # 启用
+git config --unset core.hooksPath             # 关闭
+SKIP_TYPECHECK=1 git commit -m "..."          # 单次跳过
+```
+
+代价是每次提交多约 1 分钟；只改文档或样式时可用 `SKIP_TYPECHECK=1` 跳过。
+
+> 红线：不得用 `@ts-ignore` / `@ts-expect-error` / `as any` / 放宽 `tsconfig` 来换绿。
+
 ## 技术栈
 
 | 技术 | 用途 |

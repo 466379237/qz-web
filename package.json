@@ -9,6 +9,7 @@
     "build:checked": "vue-tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview --mode production",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "verify": "node scripts/typecheck-gate.mjs",
     "test:rules": "node scripts/review-rules.check.mjs"
   },
   "dependencies": {
