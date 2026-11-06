@@ -917,6 +917,23 @@ export type WatchlistPurchaseSuggest = '建议购入' | '观望' | '不购入'
 /** 关注股购入检查状态 */
 export type WatchlistPurchaseCheckStatus = 'PENDING' | 'AI_RUNNING' | 'AI_DONE' | 'CONFIRMED'
 
+/** AI 单项失败的机器可读分类（后端 aiOutcome.category） */
+export type AiOutcomeCategory = 'DATA_FETCH' | 'LLM_CALL' | 'QUOTA_BLOCKED' | 'INVALID_DEFINITION'
+
+/**
+ * 单只标的的 AI 执行结局
+ * - 老数据没有该字段，渲染层必须保持「未分析/原有建议」的旧行为，不能推断成失败
+ * - SUCCESS 与 FAILED 互斥，FAILED 才带 category/errorCode/message
+ */
+export type AiOutcome =
+  | { status: 'SUCCESS' }
+  | {
+      status: 'FAILED'
+      category: AiOutcomeCategory
+      errorCode?: string | null
+      message?: string | null
+    }
+
 /** 关注股购入检查单条 */
 export interface WatchlistPurchaseCheckItem {
   watchlistId: number
@@ -930,6 +947,8 @@ export interface WatchlistPurchaseCheckItem {
   aiSuggest?: WatchlistPurchaseSuggest | '' | null
   aiReason?: string | null
   aiAssessment?: Record<string, any> | null
+  /** 结构化执行结局（老记录为 undefined；仅在失败时改变展示语义） */
+  aiOutcome?: AiOutcome | null
   manualDecision?: WatchlistPurchaseSuggest | '' | null
   manualNote?: string | null
   /** 关注股当前累计积分（展示当前级别/积分用） */
@@ -975,6 +994,8 @@ export interface ChannelHoldingCheckItem {
   aiSuggest?: ChannelHoldingSuggest | '' | null
   aiReason?: string | null
   aiAssessment?: Record<string, any> | null
+  /** 结构化执行结局（老记录为 undefined；仅在失败时改变展示语义） */
+  aiOutcome?: AiOutcome | null
   manualDecision?: '继续持有' | '不再持有' | '' | null
   manualNote?: string | null
   /** 是否已加入关注（前端瞬时状态，仅用于 UI 展示，不落库） */

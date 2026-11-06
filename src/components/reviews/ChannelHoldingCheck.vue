@@ -126,6 +126,7 @@ function suggestTagType(suggest: string | null | undefined) {
               :reason="item.aiReason"
               :assessment="item.aiAssessment"
               :analyzing="aiLoading || status === 'AI_RUNNING'"
+              :outcome="item.aiOutcome"
             />
           </div>
         </div>
