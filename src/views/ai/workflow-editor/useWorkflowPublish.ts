@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { publishAiWorkflow } from '@/api/aiWorkflowEditor'
+import { toFriendlyMessage } from '@/utils/errorMessage'
 
 /**
  * 发布动作（E2）
@@ -54,7 +55,8 @@ export function useWorkflowPublish(options: {
       )
       await options.onSuccess()
     } catch (e: any) {
-      ElMessage.error(e?.message || '发布失败')
+      // 带响应的错误（含 403）由 request 拦截器给出人话提示，这里只兜底非响应异常
+      if (!e?.response) ElMessage.error(toFriendlyMessage(e, '发布失败'))
     } finally {
       publishing.value = false
     }

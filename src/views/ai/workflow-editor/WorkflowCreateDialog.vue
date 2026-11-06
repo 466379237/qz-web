@@ -34,7 +34,13 @@
 
     <template #footer>
       <el-button size="small" @click="$emit('update:modelValue', false)">取消</el-button>
-      <el-button size="small" type="primary" :loading="saving" @click="handleSubmit">创建并编辑</el-button>
+      <el-tooltip :disabled="canWrite" content="仅超级管理员可新建工作流（服务端 403 兜底）" placement="top">
+        <span class="wf-create__guard">
+          <el-button size="small" type="primary" :loading="saving" :disabled="!canWrite" @click="handleSubmit">
+            创建并编辑
+          </el-button>
+        </span>
+      </el-tooltip>
     </template>
   </el-dialog>
 </template>
@@ -45,8 +51,13 @@ defineOptions({ name: 'WorkflowCreateDialog' })
 import { reactive, ref } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { createAiWorkflow } from '@/api/aiWorkflowEditor'
+import { toFriendlyMessage } from '@/utils/errorMessage'
 
-defineProps<{ modelValue: boolean }>()
+const props = defineProps<{
+  modelValue: boolean
+  /** 写操作权限位：false 时创建按钮禁用；服务端 403 才是安全边界 */
+  canWrite: boolean
+}>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
@@ -72,6 +83,7 @@ const rules: FormRules = {
 
 /** 创建成功后直接进入编辑器（后端返回 workflowKey 作为编辑入口） */
 async function handleSubmit() {
+  if (!props.canWrite) return
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
@@ -86,7 +98,8 @@ async function handleSubmit() {
     ElMessage.success(`已创建工作流 ${res.data.workflowKey}（v${res.data.versionNo} 草稿）`)
     emit('created', res.data.workflowKey)
   } catch (e: any) {
-    ElMessage.error(e?.message || '创建工作流失败')
+    // 带响应的错误（含 403）由 request 拦截器给出人话提示，这里只兜底非响应异常
+    if (!e?.response) ElMessage.error(toFriendlyMessage(e, '创建工作流失败'))
   } finally {
     saving.value = false
   }
@@ -96,5 +109,8 @@ async function handleSubmit() {
 <style scoped>
 .el-alert {
   margin-top: 4px;
+}
+.wf-create__guard {
+  display: inline-flex;
 }
 </style>

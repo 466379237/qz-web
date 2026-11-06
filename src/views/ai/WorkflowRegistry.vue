@@ -6,6 +6,7 @@
 <template>
   <div class="workflow-registry">
     <WorkflowListCard
+      :can-create="canWrite"
       @open-detail="handleOpenDetail"
       @open-runs="handleOpenRuns"
       @open-editor="handleOpenEditor"
@@ -20,15 +21,16 @@
     <WorkflowRunsDrawer v-model="runsVisible" :workflow="activeWorkflow" />
 
     <!-- 新建工作流：创建 v1 草稿后直接进编辑器 -->
-    <WorkflowCreateDialog v-model="createVisible" @created="handleCreated" />
+    <WorkflowCreateDialog v-model="createVisible" :can-write="canWrite" @created="handleCreated" />
   </div>
 </template>
 
 <script setup lang="ts">
 defineOptions({ name: 'AiWorkflowRegistry' })
 
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import type { AiWorkflowListItem } from '@/types'
 import WorkflowListCard from './components/WorkflowListCard.vue'
 import WorkflowDetailDrawer from './components/WorkflowDetailDrawer.vue'
@@ -37,6 +39,11 @@ import AiToolRegistryCard from './components/AiToolRegistryCard.vue'
 import WorkflowCreateDialog from './workflow-editor/WorkflowCreateDialog.vue'
 
 const router = useRouter()
+const authStore = useAuthStore()
+
+/** 写操作权限位：仅前端体验层，服务端 403 才是安全边界 */
+const canWrite = computed(() => authStore.isSuperAdmin)
+
 const detailVisible = ref(false)
 const runsVisible = ref(false)
 const createVisible = ref(false)
@@ -60,6 +67,7 @@ function handleOpenEditor(row: AiWorkflowListItem) {
 }
 
 function handleOpenCreate() {
+  if (!canWrite.value) return
   createVisible.value = true
 }
 

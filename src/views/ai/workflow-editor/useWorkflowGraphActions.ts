@@ -37,15 +37,15 @@ export interface EdgeConfigPayload {
 export function useWorkflowGraphActions(options: {
   nodes: ShallowRef<FlowNode[]>
   edges: ShallowRef<FlowEdge[]>
-  dirty: Ref<boolean>
   selectedKey: Ref<string>
   validationIssues: Ref<ValidationIssue[]>
+  /** 撤销栈记录：在真正改图之前调用，由 WorkflowEditor 注入 */
+  recordHistory: () => void
 }) {
-  const { nodes, edges, dirty, selectedKey, validationIssues } = options
+  const { nodes, edges, selectedKey, validationIssues, recordHistory } = options
 
   /** 图一变动就清掉旧校验结果，避免「已修好但仍显示红字」 */
   function markDirty() {
-    dirty.value = true
     validationIssues.value = []
   }
 
@@ -60,6 +60,7 @@ export function useWorkflowGraphActions(options: {
       return false
     }
     const nodeKey = nextNodeKey(nodes.value, type)
+    recordHistory()
     nodes.value = [...nodes.value, {
       id: nodeKey,
       type: 'workflow',
@@ -82,6 +83,7 @@ export function useWorkflowGraphActions(options: {
   function updateNodeConfig(payload: NodeConfigPayload) {
     const target = nodes.value.find((node) => node.id === selectedKey.value)
     if (!target) return
+    recordHistory()
     // parentBatchKey 为 null 时从节点数据里移除，避免「读出来→保存」凭空塞入空归属
     const nextData: Record<string, any> = { ...(target.data ?? {}), ...payload }
     if (!payload.parentBatchKey) delete nextData.parentBatchKey
@@ -94,6 +96,8 @@ export function useWorkflowGraphActions(options: {
 
   function removeNode() {
     const nodeKey = selectedKey.value
+    if (!nodeKey || !nodes.value.some((node) => node.id === nodeKey)) return
+    recordHistory()
     // 删除 batch 节点时一并摘掉成员归属，避免留下指向不存在容器的脏 parentBatchKey
     nodes.value = nodes.value
       .filter((node) => node.id !== nodeKey)
@@ -109,6 +113,7 @@ export function useWorkflowGraphActions(options: {
   }
 
   function connectEdge(payload: { source: string; target: string }) {
+    recordHistory()
     edges.value = [...edges.value, {
       id: `${payload.source}->${payload.target}`,
       source: payload.source,
@@ -133,6 +138,7 @@ export function useWorkflowGraphActions(options: {
   function updateEdgeConfig(payload: EdgeConfigPayload) {
     const target = edges.value.find((edge) => edge.id === payload.edgeId)
     if (!target) return
+    recordHistory()
     const sourceType = nodes.value.find((node) => node.id === target.source)?.data?.nodeType
     const isBranchSource = sourceType === 'branch'
     const nextIsDefault = isBranchSource ? payload.isDefault : false
@@ -166,12 +172,14 @@ export function useWorkflowGraphActions(options: {
   }
 
   function applyNodesChange(next: FlowNode[], meaningful: boolean) {
+    if (meaningful) recordHistory()
     // Vue Flow 的变更事件带的是包含派生容器框的画布数组，写回前必须剥掉派生节点
     nodes.value = next.filter((node) => !isBatchFrameNode(node))
     if (meaningful) markDirty()
   }
 
   function applyEdgesChange(next: FlowEdge[], meaningful: boolean) {
+    if (meaningful) recordHistory()
     edges.value = next
     if (meaningful) markDirty()
   }
@@ -179,6 +187,13 @@ export function useWorkflowGraphActions(options: {
   /** 拖拽结束才同步坐标：拖动中不回写，避免与 Vue Flow 内部状态反复覆盖 */
   function updateNodePositions(positions: Array<{ id: string; x: number; y: number }>) {
     if (!positions.length) return
+    // 只点不拖时 drag-stop 也会发坐标，坐标没变就不占用一步撤销
+    const moved = positions.some((item) => {
+      const node = nodes.value.find((candidate) => candidate.id === item.id)
+      return !!node && (node.position.x !== item.x || node.position.y !== item.y)
+    })
+    if (!moved) return
+    recordHistory()
     const positionMap = new Map(positions.map((item) => [item.id, { x: item.x, y: item.y }]))
     nodes.value = nodes.value.map((node) => {
       const position = positionMap.get(node.id)
@@ -194,9 +209,15 @@ export function useWorkflowGraphActions(options: {
   const layouting = ref(false)
   function autoLayout(): boolean {
     if (!nodes.value.length) return false
-    layouting.value = true
     const positions = computeAutoLayout(nodes.value, edges.value)
     const positionMap = new Map(positions.map((item) => [item.id, item.position]))
+    const changed = nodes.value.some((node) => {
+      const next = positionMap.get(node.id)
+      return !!next && (next.x !== node.position.x || next.y !== node.position.y)
+    })
+    if (!changed) return false
+    recordHistory()
+    layouting.value = true
     nodes.value = nodes.value.map((node) => ({
       ...node,
       position: positionMap.get(node.id) ?? node.position,

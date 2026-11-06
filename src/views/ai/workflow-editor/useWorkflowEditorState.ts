@@ -1,9 +1,9 @@
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import { getAiWorkflowDraft, getAiWorkflowEditorMeta } from '@/api/aiWorkflowEditor'
 import { getAiWorkflowDetail } from '@/api/aiWorkflowRegistry'
-import { toFlowGraph } from './graphMapping'
+import { toDefinition, toFlowGraph } from './graphMapping'
 import type { ValidationIssue } from './useGraphValidation'
 import type { AiWorkflowDefinition, AiWorkflowEditorMeta } from '@/types'
 
@@ -21,10 +21,26 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
   // 图数据整体替换而非原地改，用 shallowRef 避免 Vue 深层 UnwrapRef 推导（FlowNode 泛型很深）
   const nodes = shallowRef<FlowNode[]>([])
   const edges = shallowRef<FlowEdge[]>([])
-  const dirty = ref(false)
+  // dirty 由「当前图签名 ≠ 上次保存签名」实时算出：撤销回到已保存状态时会自动变回 false
+  const savedSignature = ref('')
+  const ready = ref(false)
+  const dirty = computed(() => ready.value && graphSignature() !== savedSignature.value)
+  // 线上生效版本定义：仅 current_version_id 非空时才有，发布前对比用
+  const publishedDefinition = shallowRef<AiWorkflowDefinition | null>(null)
   // 校验问题带 nodeKey，画布上可点击定位
   const validationIssues = ref<ValidationIssue[]>([])
   const selectedKey = ref('')
+
+  /** 图的稳定签名（与保存/加载同一套序列化口径，坐标与 seq 也参与） */
+  function graphSignature(): string {
+    return JSON.stringify(toDefinition(nodes.value, edges.value))
+  }
+
+  /** 保存成功 / 加载完成后调用：把当前图设为新的「已保存」基准 */
+  function markSaved() {
+    savedSignature.value = graphSignature()
+    ready.value = true
+  }
 
   /** 无草稿且无已发布版本时的最小合法图 */
   function skeletonDefinition(): AiWorkflowDefinition {
@@ -56,6 +72,13 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
       workflowName.value = workflow.workflowName
       currentVersionNo.value = workflow.currentVersionNo ?? null
       draftVersionNo.value = draftRes.data.draft?.versionNo ?? null
+      // 只有 current_version_id 存在时才能拿到「线上生效版本」；否则 selectedVersion 可能回退到草稿
+      publishedDefinition.value = workflow.currentVersionId != null
+        ? {
+            nodes: (detailRes.data.nodes ?? []) as unknown as AiWorkflowDefinition['nodes'],
+            edges: (detailRes.data.edges ?? []) as unknown as AiWorkflowDefinition['edges'],
+          }
+        : null
 
       const definition: AiWorkflowDefinition = draftRes.data.draft?.definition
         ?? (detailRes.data.selectedVersion
@@ -64,7 +87,7 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
       const graph = toFlowGraph(definition)
       nodes.value = graph.nodes
       edges.value = graph.edges
-      dirty.value = false
+      markSaved()
       validationIssues.value = []
       selectedKey.value = ''
     } catch (e: any) {
@@ -76,6 +99,7 @@ export function useWorkflowEditorState(getIdOrKey: () => string) {
 
   return {
     loading, meta, workflowKey, workflowName, draftVersionNo, currentVersionNo,
-    nodes, edges, dirty, validationIssues, selectedKey, load,
+    nodes, edges, dirty, publishedDefinition, validationIssues, selectedKey,
+    markSaved, load,
   }
 }

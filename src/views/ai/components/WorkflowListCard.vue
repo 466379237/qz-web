@@ -6,7 +6,11 @@
   <div class="workflow-list">
     <SearchBar :model="filters" :fields="searchFields" @search="handleSearch" @reset="handleReset">
       <template #extra>
-        <el-button size="small" type="primary" @click="$emit('create')">新建工作流</el-button>
+        <el-tooltip :disabled="canCreate" content="仅超级管理员可新建工作流（服务端 403 兜底）" placement="bottom">
+          <span class="workflow-list__guard">
+            <el-button size="small" type="primary" :disabled="!canCreate" @click="$emit('create')">新建工作流</el-button>
+          </span>
+        </el-tooltip>
       </template>
     </SearchBar>
 
@@ -64,6 +68,11 @@ import { SearchBar, BaseCard, BaseTable } from '@/components/base'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
 import type { AiWorkflowListItem } from '@/types'
 import { formatDateTime } from '@/utils/format'
+
+defineProps<{
+  /** 写操作权限位：false 时新建按钮禁用；服务端 403 才是安全边界 */
+  canCreate: boolean
+}>()
 
 defineEmits<{
   (e: 'open-detail', row: AiWorkflowListItem): void
@@ -166,5 +175,8 @@ onMounted(loadData)
 <style scoped>
 .workflow-list__draft {
   margin-left: 4px;
+}
+.workflow-list__guard {
+  display: inline-flex;
 }
 </style>

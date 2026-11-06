@@ -18,12 +18,14 @@
       :saving="saving"
       :publishing="publishing"
       :has-draft="draftVersionNo != null"
+      :can-write="canWrite"
       @validate="runValidation"
       @reset="load"
       @back="handleBack"
       @save="handleSaveDraft"
       @publish="handlePublish"
       @versions="versionDialogVisible = true"
+      @diff="diffVisible = true"
       @auto-layout="handleAutoLayout"
     />
 
@@ -68,14 +70,24 @@
       v-model="edgeDialogVisible"
       :edge="selectedEdge"
       :source-node="selectedEdgeSource"
-      @save="handleSaveEdgeConfig"
+      @save="updateEdgeConfig"
     />
 
     <WorkflowVersionDialog
       v-model="versionDialogVisible"
       :workflow-key="workflowKey"
       :current-version-no="currentVersionNo"
+      :can-write="canWrite"
       @rolled-back="handleRolledBack"
+    />
+
+    <!-- 发布前对比：草稿 vs 线上生效版本，纯前端计算 -->
+    <PublishDiffDialog
+      v-model="diffVisible"
+      :draft="draftDefinition"
+      :published="publishedDefinition"
+      :published-version-no="currentVersionNo"
+      :dirty="dirty"
     />
   </div>
 </template>
@@ -85,14 +97,13 @@ defineOptions({ name: 'AiWorkflowEditor' })
 
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import type { Node as FlowNode } from '@vue-flow/core'
-import { saveAiWorkflowDraft } from '@/api/aiWorkflowEditor'
 import EditorToolbar from './EditorToolbar.vue'
 import EditorCanvas from './EditorCanvas.vue'
 import NodeConfigDrawer from './NodeConfigDrawer.vue'
 import EdgeConfigDialog from './EdgeConfigDialog.vue'
 import WorkflowVersionDialog from './WorkflowVersionDialog.vue'
+import PublishDiffDialog from './PublishDiffDialog.vue'
 import ValidationIssueList from './ValidationIssueList.vue'
 import CanvasContextMenu from './CanvasContextMenu.vue'
 import CanvasStatusOverlay from './CanvasStatusOverlay.vue'
@@ -103,35 +114,84 @@ import { collectBatchHints } from './batchConstraints'
 import { buildNodeRunStatusMap, withRunStatus } from './runStatus'
 import { useNodeRunStatus } from './useNodeRunStatus'
 import { useWorkflowGraphActions } from './useWorkflowGraphActions'
-import type { EdgeConfigPayload } from './useWorkflowGraphActions'
-import type { ValidationIssue } from './useGraphValidation'
-import { validateGraph } from './useGraphValidation'
 import { useWorkflowPublish } from './useWorkflowPublish'
 import { useWorkflowEditorState } from './useWorkflowEditorState'
-import type { AiWorkflowNodeType } from '@/types'
+import { useWorkflowHistory } from './useWorkflowHistory'
+import { useEditorGuards } from './useEditorGuards'
+import { useEditorWorkflowOps } from './useEditorWorkflowOps'
+import { useEditorIssueFocus } from './useEditorIssueFocus'
+import { useCanvasContextMenu } from './useCanvasContextMenu'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 
 const {
   loading, meta, workflowKey, workflowName, draftVersionNo, currentVersionNo,
-  nodes, edges, dirty, validationIssues, selectedKey, load,
+  nodes, edges, dirty, publishedDefinition, validationIssues, selectedKey, markSaved, load,
 } = useWorkflowEditorState(() => String(route.params.idOrKey ?? ''))
+
+/** 写操作权限位：仅前端体验层，服务端 403 才是安全边界 */
+const canWrite = computed(() => authStore.isSuperAdmin)
+
+const drawerVisible = ref(false)
+const versionDialogVisible = ref(false)
+const edgeDialogVisible = ref(false)
+const diffVisible = ref(false)
+const selectedEdgeId = ref('')
+const canvasRef = ref<InstanceType<typeof EditorCanvas> | null>(null)
+
+const history = useWorkflowHistory({
+  getSnapshot: () => ({ nodes: nodes.value, edges: edges.value }),
+  applySnapshot: (snapshot) => {
+    nodes.value = snapshot.nodes
+    edges.value = snapshot.edges
+    // 撤销可能把当前选中节点/边删掉，清空选中，避免抽屉展示已不存在的对象
+    selectedKey.value = ''
+    selectedEdgeId.value = ''
+    drawerVisible.value = false
+    edgeDialogVisible.value = false
+    validationIssues.value = []
+  },
+})
 
 const {
   addNode, updateNodeConfig, removeNode, connectEdge, updateEdgeConfig,
   applyNodesChange, applyEdgesChange, updateNodePositions, autoLayout,
-} = useWorkflowGraphActions({ nodes, edges, dirty, selectedKey, validationIssues })
+} = useWorkflowGraphActions({
+  nodes,
+  edges,
+  selectedKey,
+  validationIssues,
+  recordHistory: history.record,
+})
 
-const saving = ref(false)
-const drawerVisible = ref(false)
-const versionDialogVisible = ref(false)
-const edgeDialogVisible = ref(false)
-const selectedEdgeId = ref('')
-const canvasRef = ref<InstanceType<typeof EditorCanvas> | null>(null)
+const {
+  saving, runValidation, handleSaveDraft, handleAutoLayout, handleBack,
+} = useEditorWorkflowOps({
+  getWorkflowKey: () => workflowKey.value,
+  getMeta: () => meta.value,
+  getNodes: () => nodes.value,
+  getEdges: () => edges.value,
+  setDraftVersionNo: (versionNo) => { draftVersionNo.value = versionNo },
+  validationIssues,
+  markSaved,
+  autoLayout,
+  fitAll: () => canvasRef.value?.fitAll(),
+  goBack: () => { router.push('/ai/workflows') },
+})
 
-/** 右键菜单：null 表示关闭；坐标来自画布（flow 坐标 + 屏幕坐标） */
-const contextMenu = ref<{ flowPosition: { x: number; y: number }; screenX: number; screenY: number } | null>(null)
+useEditorGuards({
+  isDirty: () => dirty.value,
+  undo: history.undo,
+  redo: history.redo,
+})
+
+/** 发布前对比的草稿侧：画布实时内容（含未保存改动） */
+const draftDefinition = computed(() => toDefinition(nodes.value, edges.value))
+
+const { contextMenu, openContextMenu, handleContextAdd, closeContextMenu } = useCanvasContextMenu(addNode)
 
 const selectedNode = computed<FlowNode | null>(() => nodes.value.find((node) => node.id === selectedKey.value) ?? null)
 /** 当前被点击的边（边配置弹窗的数据源） */
@@ -198,98 +258,16 @@ function handleSelectEdge(edgeId: string) {
   edgeDialogVisible.value = true
 }
 
-/** 边配置保存：写回 data + label 并置脏；默认边互斥在 graphActions 内处理 */
-function handleSaveEdgeConfig(payload: EdgeConfigPayload) {
-  updateEdgeConfig(payload)
-}
-
+/** 删除当前选中节点：图操作走 500 行拆分后的 graphActions，抽屉关闭在本层 */
 function handleRemoveNode() {
   removeNode()
   drawerVisible.value = false
 }
 
-/** 打开右键菜单；点击页面其它位置关闭（监听在 onMounted，onUnmounted 清理） */
-function openContextMenu(payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }) {
-  // 菜单是 fixed 定位，靠近视口右下角会被裁掉，先把坐标夹进可视区（按菜单实际尺寸留余量）
-  const MENU_WIDTH = 160
-  const MENU_HEIGHT = 280
-  contextMenu.value = {
-    flowPosition: payload.flowPosition,
-    screenX: Math.max(8, Math.min(payload.screenX, window.innerWidth - MENU_WIDTH)),
-    screenY: Math.max(8, Math.min(payload.screenY, window.innerHeight - MENU_HEIGHT)),
-  }
-}
-
-function handleContextAdd(type: AiWorkflowNodeType) {
-  const menu = contextMenu.value
-  contextMenu.value = null
-  if (!menu) return
-  addNode(type, menu.flowPosition)
-}
-
-function closeContextMenu() {
-  contextMenu.value = null
-}
-
-/** 自动整理只重排坐标，链路（edges/seq）不变 */
-function handleAutoLayout() {
-  if (!autoLayout()) {
-    ElMessage.warning('画布为空，无需整理')
-    return
-  }
-  canvasRef.value?.fitAll()
-  ElMessage.success('已按链路重新整理布局（未改动任何连线）')
-}
-
-/** 校验问题点击定位：选中并聚焦到对应节点/连线 */
-function focusIssue(issue: ValidationIssue) {
-  if (issue.nodeKey) {
-    selectedKey.value = issue.nodeKey
-    canvasRef.value?.focusNode(issue.nodeKey)
-    return
-  }
-  if (issue.edgeKey) {
-    const [source] = issue.edgeKey.split('->')
-    if (source) {
-      selectedKey.value = source
-      canvasRef.value?.focusNode(source)
-    }
-  }
-}
-
-/** 保存前先跑前端全量校验：单出边/成环/必填/config 白名单 */
-function runValidation(): boolean {
-  const result = validateGraph(nodes.value, edges.value, meta.value)
-  validationIssues.value = result.issues
-  if (!result.ok) {
-    ElMessage.error(`校验未通过：${result.errors[0]}`)
-    return false
-  }
-  ElMessage.success('校验通过')
-  return true
-}
-
-async function handleSaveDraft() {
-  if (!runValidation()) return
-  saving.value = true
-  try {
-    const res = await saveAiWorkflowDraft(workflowKey.value, {
-      definition: toDefinition(nodes.value, edges.value),
-      remark: 'U1 画布保存',
-    })
-    draftVersionNo.value = res.data.versionNo
-    dirty.value = false
-    ElMessage.success(`草稿已保存 v${res.data.versionNo}（节点 ${res.data.nodeCount} / 边 ${res.data.edgeCount}），线上不受影响`)
-  } catch (e: any) {
-    ElMessage.error(e?.message || '保存草稿失败')
-  } finally {
-    saving.value = false
-  }
-}
-
-function handleBack() {
-  router.push('/ai/workflows')
-}
+const { focusIssue } = useEditorIssueFocus({
+  selectedKey,
+  focusNode: (nodeKey) => canvasRef.value?.focusNode(nodeKey),
+})
 
 onMounted(() => {
   window.addEventListener('click', closeContextMenu)

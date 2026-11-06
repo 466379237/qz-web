@@ -10,6 +10,8 @@
       <el-tag v-if="draftVersionNo != null" size="small" type="warning">草稿 v{{ draftVersionNo }}</el-tag>
       <el-tag v-if="currentVersionNo != null" size="small" type="success">线上 v{{ currentVersionNo }}</el-tag>
       <el-tag v-if="dirty" size="small" type="info">有未保存改动</el-tag>
+      <!-- 非超管：写操作按钮禁用并给出原因（前端仅体验层，安全边界在服务端 403） -->
+      <el-tag v-if="!canWrite" size="small" type="info">只读：仅超级管理员可保存/发布</el-tag>
     </div>
 
     <div class="wf-toolbar__palette">
@@ -27,22 +29,31 @@
     </div>
 
     <div class="wf-toolbar__actions">
-      <span class="wf-toolbar__hint">拖拽/右键画布加节点；Shift+拖拽框选、Shift+点击多选；选中后 Delete 删除；配置即时生效；整理只改布局不改链路</span>
+      <span class="wf-toolbar__hint">拖拽/右键画布加节点；Shift+拖拽框选、Shift+点击多选；选中后 Delete 删除；Ctrl+Z 撤销 / Ctrl+Shift+Z 重做；整理只改布局不改链路</span>
       <el-button size="small" title="只重排布局，不改动任何连线" @click="$emit('auto-layout')">自动整理</el-button>
       <el-button size="small" @click="$emit('validate')">校验</el-button>
       <el-button size="small" @click="$emit('reset')">重置</el-button>
+      <el-button size="small" @click="$emit('diff')">对比线上</el-button>
       <el-button size="small" @click="$emit('versions')">版本</el-button>
       <el-button size="small" @click="$emit('back')">返回列表</el-button>
-      <el-button size="small" type="primary" :loading="saving" @click="$emit('save')">保存草稿</el-button>
-      <el-button
-        size="small"
-        type="warning"
-        :loading="publishing"
-        :disabled="!hasDraft || saving"
-        @click="$emit('publish')"
-      >
-        发布
-      </el-button>
+      <el-tooltip :disabled="canWrite" content="仅超级管理员可保存草稿（服务端 403 兜底）" placement="bottom">
+        <span class="wf-toolbar__guard">
+          <el-button size="small" type="primary" :loading="saving" :disabled="!canWrite" @click="$emit('save')">保存草稿</el-button>
+        </span>
+      </el-tooltip>
+      <el-tooltip :disabled="canWrite" content="仅超级管理员可发布（服务端 403 兜底）" placement="bottom">
+        <span class="wf-toolbar__guard">
+          <el-button
+            size="small"
+            type="warning"
+            :loading="publishing"
+            :disabled="!canWrite || !hasDraft || saving"
+            @click="$emit('publish')"
+          >
+            发布
+          </el-button>
+        </span>
+      </el-tooltip>
     </div>
   </div>
 </template>
@@ -65,6 +76,8 @@ const props = defineProps<{
   publishing: boolean
   /** 是否有已保存草稿：没有草稿时发布按钮置灰（后端也会报 NO_DRAFT_TO_PUBLISH） */
   hasDraft: boolean
+  /** 写操作权限位：false 时保存/发布禁用并给出原因；服务端 403 才是安全边界 */
+  canWrite: boolean
 }>()
 
 defineEmits<{
@@ -74,6 +87,7 @@ defineEmits<{
   (e: 'save'): void
   (e: 'publish'): void
   (e: 'versions'): void
+  (e: 'diff'): void
   (e: 'auto-layout'): void
 }>()
 
@@ -152,5 +166,8 @@ function handleDragStart(event: DragEvent, type: AiWorkflowNodeType) {
 .wf-toolbar__hint {
   font-size: 12px;
   color: var(--text-secondary);
+}
+.wf-toolbar__guard {
+  display: inline-flex;
 }
 </style>
