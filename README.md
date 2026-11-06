@@ -30,7 +30,7 @@ npm run verify   # 一键类型门禁：vue-tsc --noEmit，通过/失败各一�
 
 - 耗时约 **30–60 秒**（全量 `vue-tsc`，无法只查改动文件；本机实测约 26s）。
 - 失败时退出码非 0，可直接作为 CI 的构建前置步骤。
-- 本仓库目前**没有** husky / lint-staged / CI 配置，也没有既有 git 钩子，所以默认只提供这个一键脚本，不替任何人改变提交行为。
+- 本仓库没有 husky / lint-staged，钩子与 CI 都复用仓库内脚本，不新增依赖。
 
 ### 可选：提交前拦截
 
@@ -42,7 +42,18 @@ git config --unset core.hooksPath             # 关闭
 SKIP_TYPECHECK=1 git commit -m "..."          # 单次跳过
 ```
 
-代价是每次提交多约 1 分钟；只改文档或样式时可用 `SKIP_TYPECHECK=1` 跳过。
+代价是每次提交多约 30–60 秒；只改文档或样式时可用 `SKIP_TYPECHECK=1` 跳过。
+
+### CI（Gitee Go）
+
+[`.workflow/qz-web-typecheck.yml`](.workflow/qz-web-typecheck.yml) 定义了最小流水线：`npm ci` → `npm run verify` → `npm run build`，类型不通过即中断。
+
+YAML 只描述流程，**不含 runner / 镜像标识**；首次接入需在 Gitee 仓库「服务 → Gitee Go」创建并绑定构建环境。以下项需按实际环境确认：
+
+- 流水线系统是否就是 Gitee Go；若是 Jenkins / 其他系统，直接调用 `npm run verify` 即可，本 YAML 可删。
+- `nodeVersion`（当前写 20）是否为该构建环境支持；vite 5 要求 Node 18+。
+- 触发分支：当前 push 仅 `master`，PR 为 `master` / `v2`；是否需要覆盖 `feat/*`。
+- 国内 runner 拉包慢时，取消 YAML 中 `registry.npmmirror.com` 那行的注释。
 
 > 红线：不得用 `@ts-ignore` / `@ts-expect-error` / `as any` / 放宽 `tsconfig` 来换绿。
 
