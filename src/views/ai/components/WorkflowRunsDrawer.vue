@@ -53,6 +53,8 @@
         <span class="run-panel__trace-title">Step Trace - run #{{ activeRunId }}（{{ steps.length }} 条）</span>
         <el-button size="small" text @click="clearTrace">收起</el-button>
       </div>
+      <!-- 批次逐项汇总：仅当 step 里存在 batch 子步骤（parentStepId 非空）时渲染，与下方 trace 并存 -->
+      <RunIterationSummary v-if="hasIterationSteps" :steps="steps" />
       <BaseTable
         :columns="stepColumns"
         :data="steps"
@@ -105,6 +107,7 @@ import {
 } from '@/api/aiWorkflowRegistry'
 import { SearchBar, BaseTable } from '@/components/base'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
+import RunIterationSummary from './RunIterationSummary.vue'
 import type {
   AiWorkflowListItem,
   AiWorkflowRunListItem,
@@ -130,6 +133,9 @@ const filters = ref({ status: '', bizKey: '' })
 const steps = ref<AiWorkflowStepItem[]>([])
 const stepsLoading = ref(false)
 const activeRunId = ref<number | null>(null)
+
+/** 存在 batch 容器子步骤才展示「按项汇总」，无 batch 的 run 不渲染空面板 */
+const hasIterationSteps = computed(() => steps.value.some((step) => step.parentStepId != null))
 
 const stepDetail = ref<AiWorkflowStepDetail | null>(null)
 const stepDialogVisible = ref(false)

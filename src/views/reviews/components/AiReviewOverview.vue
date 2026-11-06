@@ -28,7 +28,16 @@
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.aiReview" class="collapse-card__body">
         <div v-if="aiProgressText" class="ai-progress-tip">
-          <el-alert :title="aiProgressText" :type="isAiRunning ? 'warning' : 'info'" :closable="false" show-icon />
+          <!-- 整条链路失败：progress.phase=failed 时用错误态 + 人话标签，避免配额拦截被当成普通提示 -->
+          <el-alert v-if="aiFailed" type="error" :closable="false" show-icon>
+            <template #title>
+              <span class="ai-progress-tip__title">
+                <el-tag size="small" type="danger" effect="dark">{{ aiFailureLabel }}</el-tag>
+                <span>{{ aiProgressText }}</span>
+              </span>
+            </template>
+          </el-alert>
+          <el-alert v-else :title="aiProgressText" :type="isAiRunning ? 'warning' : 'info'" :closable="false" show-icon />
         </div>
         <!-- AI 运行中：展示实时进度条（每 3 秒轮询后端 progress） -->
         <div v-if="isAiRunning" class="ai-progress-bar">
@@ -142,6 +151,7 @@
 <script setup>
 defineOptions({ name: 'AiReviewOverview' })
 
+import { computed } from 'vue'
 import { DataAnalysis, ChatDotRound, Bell, ArrowDown } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { formatMoney, formatPnl, pnlClass, formatDateOnly } from '../reviewFormatters'
@@ -157,10 +167,22 @@ import {
 /** 个人复盘共享上下文（provide/inject，避免逐层透传 props） */
 const {
   aiRetryLoading, sectionCollapseMap,
-  aiReviewResult, canPersonalReview, aiProgressText, aiFullyDone, needAiRetry,
+  aiReviewResult, canPersonalReview, aiProgress, aiProgressText, aiFullyDone, needAiRetry,
   isAiRunning, aiProgressPercent, reviewRelatedEvents,
   retryAiAnalysis, toggleSection,
 } = usePersonalReviewContext()
+
+/** 总览链路整体失败（单次调用，无 item 级 aiOutcome，失败由后端抛错写入 progress） */
+const aiFailed = computed(() => aiProgress.value?.phase === 'failed')
+
+/**
+ * 失败归类：后端 progress 只透出 message（错误码 QUOTA_BLOCKED/QUOTA_PREFLIGHT_EXCEEDED 不随结构下传），
+ * 因此按文案识别配额拦截，其余统一归为链路失败；不新造接口与状态
+ */
+const aiFailureLabel = computed(() => {
+  const message = String(aiProgress.value?.message || aiProgressText.value || '')
+  return /配额|QUOTA/i.test(message) ? '配额拦截' : '复盘链路失败'
+})
 </script>
 
 <style scoped>
@@ -253,6 +275,14 @@ const {
 
 .ai-progress-tip {
   margin-bottom: 6px;
+}
+
+/* 链路失败标题：标签 + 原始 message 并排，长文案由 el-alert 自行换行 */
+.ai-progress-tip__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* AI 运行中的实时进度条（进度条 + 百分比数字并排展示） */

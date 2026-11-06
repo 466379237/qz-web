@@ -150,7 +150,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
 
   const {
     aiReviewResult, canPersonalReview, isAiRunning,
-    aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
+    aiProgress, aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
     retryAiAnalysis, stopAiPolling,
   } = useReviewAi({
     review,
@@ -622,7 +622,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     remindedKeys, priceBrokenPromptedCodes, frozenRisenPromptedCodes, marketStatusPromptedCodes,
     // AI 域
     aiReviewResult, canPersonalReview, isAiRunning,
-    aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
+    aiProgress, aiProgressPercent, aiProgressText, aiFullyDone, needAiRetry,
     aiRetryLoading, retryAiAnalysis,
     // 检查项域
     watchlistPurchaseCheck, purchaseCheckLoading, purchaseCheckAiLoading,

@@ -99,6 +99,7 @@ providePersonalReview({
   aiReviewResult: computed(() => store.aiReviewResult),
   canPersonalReview: computed(() => store.canPersonalReview),
   aiProgressText: computed(() => store.aiProgressText),
+  aiProgress: computed(() => store.aiProgress),
   aiFullyDone: computed(() => store.aiFullyDone),
   needAiRetry: computed(() => store.needAiRetry),
   isAiRunning: computed(() => store.isAiRunning),

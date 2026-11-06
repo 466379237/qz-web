@@ -1954,6 +1954,12 @@ export interface AiWorkflowStepItem {
   startedAt: string
   finishedAt: string | null
   createdAt: string
+  /** batch 容器子步骤才有值：迭代序号（从 0 递增），主链步骤为 null */
+  iterationNo?: number | null
+  /** batch 容器子步骤的迭代键（如 b#0），主链步骤为 null */
+  iterationKey?: string | null
+  /** 所属 batch 容器父步骤 id；主链/容器步骤为 null */
+  parentStepId?: number | null
 }
 
 /** run 详情：主表 + trace 瘦投影 */
