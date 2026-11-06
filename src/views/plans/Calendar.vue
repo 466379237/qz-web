@@ -352,7 +352,7 @@ function handleDblclickDate(dateStr: string) {
   eventDialogVisible.value = true
 }
 
-function handleAddEvent(data: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>) {
+function handleAddEvent(data: Omit<CalendarEvent, 'id' | 'uuid' | 'createdAt' | 'updatedAt'>) {
   eventStore.addEvent(data)
 }
 

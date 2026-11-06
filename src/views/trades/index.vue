@@ -18,7 +18,7 @@
         stripe
         :show-selection="false"
         show-actions
-        action-width="160"
+        :action-width="160"
         :total="batches.length"
         :page="page"
         :page-size="pageSize"

@@ -69,7 +69,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [v: boolean]
-  confirm: [data: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt' | 'date'>]
+  confirm: [data: Omit<CalendarEvent, 'id' | 'uuid' | 'createdAt' | 'updatedAt' | 'date'>]
 }>()
 
 const visible = ref(false)

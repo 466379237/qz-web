@@ -299,7 +299,7 @@
 
         <!-- 板块分析：全部概念板块38评分（复盘环节2，按复盘日期+持仓代码取数；点击卡片看日K/MA3/MA8） -->
         <el-tab-pane label="板块分析" name="sector" :data-toc-key="activeTab === 'sector' ? 'tab-sector' : null">
-          <SectorMa38ScorePanel :holdings="review.holdings || []" :review-date="reviewDate" />
+          <SectorMa38ScorePanel :holdings="review?.holdings || []" :review-date="reviewDate" />
         </el-tab-pane>
 
         <!-- 持仓：普通持仓分组 -->

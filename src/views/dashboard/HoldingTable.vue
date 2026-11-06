@@ -101,7 +101,7 @@
       stripe
       show-actions
       :action-width="140"
-      show-selection="false"
+      :show-selection="false"
       :total="total"
       :page="page"
       :page-size="pageSize"
@@ -495,10 +495,10 @@ const filteredHoldings = computed(() => {
     })
   }
   // 按股票评估优先级排序：撤离(最高) > 紧急 > 稳定 > 试探 > 持有
-  const statusPriority = { '撤离': 0, '紧急': 1, '稳定': 2, '试探': 3, '持有': 4 }
+  const statusPriority: Record<string, number> = { '撤离': 0, '紧急': 1, '稳定': 2, '试探': 3, '持有': 4 }
   return [...result].sort((a, b) => {
-    const pa = statusPriority[a.holdingStatus] ?? 99
-    const pb = statusPriority[b.holdingStatus] ?? 99
+    const pa = a.holdingStatus ? statusPriority[a.holdingStatus] ?? 99 : 99
+    const pb = b.holdingStatus ? statusPriority[b.holdingStatus] ?? 99 : 99
     return pa - pb
   })
 })

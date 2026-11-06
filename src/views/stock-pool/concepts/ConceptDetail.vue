@@ -25,7 +25,7 @@
           :loading="stocksLoading"
           stripe
           show-actions
-          action-width="140"
+          :action-width="140"
           :show-pagination="false"
         >
           <template #col-stockName="{ row }">

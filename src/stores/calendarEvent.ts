@@ -65,7 +65,7 @@ export const useCalendarEventStore = defineStore('calendarEvent', () => {
   /**
    * 添加事件（调用后端 API 后刷新列表）
    */
-  async function addEvent(data: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>) {
+  async function addEvent(data: Omit<CalendarEvent, 'id' | 'uuid' | 'createdAt' | 'updatedAt'>) {
     const res = await createCalendarEvent(data)
     if (res.data) {
       events.value.push(res.data as CalendarEvent)

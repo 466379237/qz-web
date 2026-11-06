@@ -4,6 +4,7 @@
  */
 
 /** BaseForm 字段配置数组（股票指标字段，tooltip 为悬停字段名时的大白话说明：作用 + 限制） */
+/** @type {import('@/components/base').FieldConfig[]} */
 export const STOCK_INDICATOR_FIELDS = [
   {
     prop: 'dkStatus', label: 'DK状态', type: 'select', dictKey: 'dk_status', placeholder: '选择DK状态', width: '120px', clearable: true,

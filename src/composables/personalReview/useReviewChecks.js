@@ -23,6 +23,7 @@ import {
 export function useReviewChecks({ reviewId, canPersonalReview, allDraft, manualCleanup = false }) {
   /* ========== 关注股购入检查 ========== */
 
+  /** @type {import('vue').Ref<import('@/types').WatchlistPurchaseCheck | null>} */
   const watchlistPurchaseCheck = ref(null)
   const purchaseCheckLoading = ref(false)
   const purchaseCheckAiLoading = ref(false)
@@ -90,6 +91,7 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft, manualC
 
   /* ========== 渠道商持仓检查 ========== */
 
+  /** @type {import('vue').Ref<import('@/types').ChannelHoldingCheck | null>} */
   const channelHoldingCheck = ref(null)
   const channelHoldingCheckLoading = ref(false)
   const channelHoldingCheckAiLoading = ref(false)

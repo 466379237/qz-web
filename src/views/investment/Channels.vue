@@ -19,7 +19,7 @@
         :loading="loading"
         stripe
         show-actions
-        action-width="240"
+        :action-width="240"
         :total="total"
         :page="page"
         :page-size="pageSize"

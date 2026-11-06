@@ -27,7 +27,7 @@
         :loading="loading"
         stripe
         show-actions
-        action-width="220"
+        :action-width="220"
         :total="filteredList.length"
         :page="page"
         :page-size="pageSize"

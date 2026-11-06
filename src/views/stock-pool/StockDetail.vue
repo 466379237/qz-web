@@ -426,7 +426,7 @@ import { getGridTradingDictKey } from '@/utils/gridTradingDict'
 const route = useRoute()
 const router = useRouter()
 const stockCode = route.query.stockCode as string
-const securityType = computed(() => route.query.securityType || 'STOCK')
+const securityType = computed(() => String(route.query.securityType || 'STOCK'))
 
 /** 历史快照（盈亏趋势图数据源，与 holding-detail/复盘页同源复用 holdingStore） */
 const holdingStore = useHoldingStore()

@@ -163,7 +163,7 @@
               :channel-buy-range="stockPoolData?.channelBuyRange"
               :channel-stop-loss-range="stockPoolData?.channelStopLossRange"
               :channel-position="stockPoolData?.channelPosition"
-              :start-date="currentRound?.openDate ? currentRound.openDate.split('T')[0] : ''"
+              :start-date="detail?.currentRound?.openDate ? detail.currentRound.openDate.split('T')[0] : ''"
             />
           </div>
         </div>

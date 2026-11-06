@@ -87,13 +87,14 @@ export function usePersonalReview() {
   const submitting = ref(false)
 
   /** 各折叠卡片展开/收起状态
-   *  默认展开「必须填写」的卡片（策略配置 / 条件交易 / 股票指标 / 复盘笔记）与 AI 复盘；
-   *  K线、股票评估、关联计划、关联事件默认收起：
-   *  原先 10 张卡全展开，一屏塞不下，用户要滑 3-4 屏才能到「复盘笔记」——而那才是本环节的必做项。 */
+   *  默认展开「必须填写」的卡片（策略配置 / 条件交易 / 股票指标 / 复盘笔记）与 AI 复盘、指标图；
+   *  股票评估、关联计划、关联事件默认收起：
+   *  原先 10 张卡全展开，一屏塞不下，用户要滑 3-4 屏才能到「复盘笔记」——而那才是本环节的必做项。
+   *  @type {Record<string, boolean>} 模板按锚点 key 动态索引，需声明字符串索引签名 */
   const sectionCollapseMap = reactive({
     aiReview: true,  // AI 复盘总览卡片（父壳渲染，保持展开）
     stockAiReview: true,  // 单股 AI 复盘：初始化默认展开
-    kline: false,  // K线图卡片：占高最大，收起
+    kline: true,  // 指标图卡片：默认展开
     assessment: false,  // 股票评估：收起
     strategyConfig: true,  // 股票来源为必填项，保持展开
     conditionTrading: true,  // 止损价/网格为必填门禁项，保持展开
@@ -944,7 +945,7 @@ export function usePersonalReview() {
 
   /**
    * 问题清单「去修」：切到对应股票 → 展开折叠卡 → 滚到锚点
-   * @param {{stockCode?: string, anchor?: string}} issue
+   * @param {{stockCode?: string, anchor?: string, key?: string, reason?: string}} issue
    */
   async function focusReviewIssue(issue) {
     reviewIssueDialogVisible.value = false

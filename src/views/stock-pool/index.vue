@@ -22,7 +22,7 @@
         :loading="store.loading"
         stripe
         show-actions
-        action-width="120"
+        :action-width="120"
         :total="store.total"
         :page="store.page"
         :page-size="store.pageSize"
@@ -82,7 +82,7 @@
     v-model="createDialogVisible"
     :title="createDialogTitle"
     width="500px"
-    columns="1"
+    :columns="1"
     submit-text="确定"
     :submitting="createSaving"
     :fields="createFields"
@@ -325,7 +325,7 @@ const createForm = reactive({
 const createSaving = ref(false)
 
 /** 新增弹窗字段配置：一行一列展示；只保留基础字段 + 策略字段（到备注为止），备注之后的条件交易/渠道商字段已移除 */
-const createFields = computed(() => [
+const createFields = computed<FieldConfig[]>(() => [
   { prop: 'stockCode', label: '股票代码', type: 'input', placeholder: '股票代码' },
   { prop: 'stockName', label: '股票名称', type: 'input', placeholder: '股票名称' },
   { prop: 'pullbackLinePackage', label: '回跌线套餐', type: 'select', dictKey: 'pullback_line', placeholder: '选择套餐', clearable: false },

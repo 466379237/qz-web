@@ -1019,6 +1019,8 @@ export interface CreateReviewDto {
   overallFeeling?: string
   /** 今日持仓百分比 */
   positionPercent?: number
+  /** 待复盘批次 ID（从批次进入复盘时携带，后端按批次限定持仓范围） */
+  batchId?: string
   holdingData?: any[]
 }
 

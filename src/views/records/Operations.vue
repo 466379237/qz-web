@@ -31,7 +31,7 @@
         stripe
         show-selection
         show-actions
-        action-width="140"
+        :action-width="140"
         @selection-change="handleSelectionChange"
         @page-change="handlePageChange"
         @size-change="handleSizeChange"

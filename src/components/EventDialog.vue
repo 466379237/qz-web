@@ -84,7 +84,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [v: boolean]
-  add: [data: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>]
+  add: [data: Omit<CalendarEvent, 'id' | 'uuid' | 'createdAt' | 'updatedAt'>]
   delete: [id: number]
 }>()
 
@@ -121,7 +121,7 @@ function statusTagType(s: string): 'warning' | 'success' | 'info' {
 }
 
 /** 第2级表单确认：组装日期后 emit add */
-function handleFormConfirm(data: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt' | 'date'>) {
+function handleFormConfirm(data: Omit<CalendarEvent, 'id' | 'uuid' | 'createdAt' | 'updatedAt' | 'date'>) {
   emit('add', {
     ...data,
     date: props.date,

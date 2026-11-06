@@ -30,7 +30,7 @@ export function updateAiMode(id: number, data: SaveAiModeDto) {
 
 /** 切换 智能体启用状态 */
 export function toggleAiMode(id: number) {
-  return patch(`/ai-modes/${id}/toggle`, {})
+  return patch<{ enabled: boolean }>(`/ai-modes/${id}/toggle`, {})
 }
 
 /** 删除 智能体（软删除，历史运行记录保留） */

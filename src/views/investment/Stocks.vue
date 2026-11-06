@@ -30,7 +30,7 @@
         stripe
         show-selection
         show-actions
-        action-width="140"
+        :action-width="140"
         :total="filteredList.length"
         :page="page"
         :page-size="pageSize"

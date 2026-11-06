@@ -15,8 +15,8 @@ import { extractTomorrowPlanContent } from './noteParser'
 
 /**
  * @param {object} deps
- * @param {import('vue').ComputedRef} deps.currentHolding 当前股票（独立页可传 null）
- * @param {import('vue').ComputedRef<string>} deps.currentNote 当前股票复盘笔记（提取明天计划默认值；独立页可传 null）
+ * @param {import('vue').ComputedRef|null} deps.currentHolding 当前股票（独立页可传 null）
+ * @param {import('vue').ComputedRef<string>|null} deps.currentNote 当前股票复盘笔记（提取明天计划默认值；独立页可传 null）
  */
 export function useReviewPlans({ currentHolding, currentNote }) {
   /** 添加计划弹框显隐 */
@@ -29,6 +29,7 @@ export function useReviewPlans({ currentHolding, currentNote }) {
    * 本次「添加计划」的目标股票（{ stockCode, stockName } | null）
    * 检查面板/独立页显式传入；个股复盘场景为 null（回退 currentHolding）
    */
+  /** @type {import('vue').Ref<{ stockCode: string; stockName: string } | null>} */
   const planStock = ref(null)
 
   /** 当前股票的关联计划列表（按股票代码缓存，避免重复查询） */
@@ -154,6 +155,7 @@ export function useReviewPlans({ currentHolding, currentNote }) {
    * 打开添加计划弹框
    * - 传入 stock（检查面板/独立页场景）：以该股票为目标，默认内容留空（无复盘笔记）
    * - 无参（个股复盘场景）：目标股票为当前持股，默认预填复盘笔记中的【明天计划】段落
+   * @param {{ stockCode?: string; stockName?: string } | null} [stock]
    */
   const handleAddPlan = (stock = null) => {
     if (stock?.stockCode) {

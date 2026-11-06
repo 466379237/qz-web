@@ -18,7 +18,7 @@ export function updateAiModel(id: number, data: SaveAiModelDto) {
 
 /** 切换 AI 大模型启用状态（默认模型禁止停用） */
 export function toggleAiModel(id: number) {
-  return patch(`/ai-models/${id}/toggle`, {})
+  return patch<{ enabled: boolean }>(`/ai-models/${id}/toggle`, {})
 }
 
 /** 设置默认模型（全局至多一个默认） */

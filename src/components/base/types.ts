@@ -80,7 +80,7 @@ export interface ColumnConfig {
   /** badge 渲染：返回文本和样式类名 */
   badge?: (row: any) => { text: string; class: string }
   /** 固定列 */
-  fixed?: 'left' | 'right'
+  fixed?: boolean | 'left' | 'right'
   /** 是否超长省略 */
   ellipsis?: boolean
   /** 是否可排序，'custom' 表示服务端排序 */

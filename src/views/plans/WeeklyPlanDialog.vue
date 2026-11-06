@@ -227,11 +227,14 @@ function handleStockSelected(stock: { stockCode: string; stockName: string }) {
 
 /** 根据模板和当前表单数据填充 content */
 function updateContentFromTemplate(tpl: PlanTemplate) {
+  // 本弹窗没有目标价输入项：整体去掉「目标价 ¥{targetPrice}」/「{targetPrice}%」片段，
+  // 既不留下占位符，也不像原来那样恒替换成 0
   form.content = tpl.content
     ? tpl.content
         .replace('{stockName}', form.stockName || '')
         .replace('{stockCode}', form.stockCode || '')
-        .replace('{targetPrice}', String(form.targetPrice || 0))
+        .replace(/[，,]?\s*目标价\s*¥?\{targetPrice\}/g, '')
+        .replace(/\s*\{targetPrice\}%\s*/g, '')
     : ''
 }
 

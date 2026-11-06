@@ -36,7 +36,7 @@
           :loading="stocksLoading"
           stripe
           show-actions
-          action-width="200"
+          :action-width="200"
           show-selection
           :selectable="checkSelectable"
           :show-pagination="false"
