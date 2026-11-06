@@ -126,7 +126,7 @@ export function useNodeConfigForm(options: {
     form.handlerKey = node.data?.handlerKey ?? ''
     form.timeoutMs = node.data?.timeoutMs ?? null
     form.maxRetry = node.data?.maxRetry ?? null
-    form.parentBatchKey = node.data?.parentBatchKey ?? ''
+    form.parentBatchKey = String(node.data?.parentBatchKey ?? '')
     form.config = { ...(node.data?.config ?? {}) }
     syncJsonText()
   }
@@ -172,7 +172,8 @@ export function useNodeConfigForm(options: {
         config: Object.keys(config).length ? config : null,
         timeoutMs: form.timeoutMs ?? null,
         maxRetry: form.maxRetry ?? null,
-        parentBatchKey: form.parentBatchKey.trim() || null,
+        // el-select 清空时模型值是 undefined，直接 trim 会抛错并让整次写回静默失败
+        parentBatchKey: String(form.parentBatchKey ?? '').trim() || null,
       },
     }
   }

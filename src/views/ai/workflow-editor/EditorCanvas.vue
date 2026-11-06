@@ -11,6 +11,7 @@
       :nodes="nodes"
       :edges="edges"
       :node-types="nodeTypes"
+      :edge-types="edgeTypes"
       :min-zoom="0.2"
       :max-zoom="2"
       :default-viewport="{ x: 0, y: 0, zoom: 0.9 }"
@@ -48,9 +49,13 @@ import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
 import '@vue-flow/minimap/dist/style.css'
 import { ElMessage } from 'element-plus'
-import type { Edge as FlowEdge, Node as FlowNode, NodeTypesObject } from '@vue-flow/core'
+import type { Edge as FlowEdge, EdgeTypesObject, Node as FlowNode, NodeTypesObject } from '@vue-flow/core'
 import WorkflowNodeCard from './WorkflowNodeCard.vue'
+import WorkflowEdge from './WorkflowEdge.vue'
+import BatchContainerNode from './BatchContainerNode.vue'
 import { checkConnection } from './useGraphValidation'
+import { isBatchFrameNode } from './batchContainers'
+import { NODE_TYPE_COLORS } from './graphMapping'
 import type { AiWorkflowNodeType } from '@/types'
 
 /** 显式 flow id：父组件要通过 useVueFlow 拿到同一实例才能调用 fitView/聚焦 */
@@ -76,25 +81,25 @@ const emit = defineEmits<{
 
 const rootRef = ref<HTMLElement | null>(null)
 // 自定义节点收到的 props 是 Vue Flow 的 NodeProps，SFC 的 props 声明更窄，这里做一次显式收窄
-const nodeTypes = { workflow: WorkflowNodeCard } as unknown as NodeTypesObject
+const nodeTypes = {
+  workflow: WorkflowNodeCard,
+  // 批量容器框是派生节点（只看不编辑），由 batchContainers.ts 计算
+  batchFrame: BatchContainerNode,
+} as unknown as NodeTypesObject
+// 自定义边：标签渲染在 HTML 层，才不会被节点卡片遮住
+const edgeTypes = {
+  workflow: WorkflowEdge,
+} as unknown as EdgeTypesObject
 const defaultEdgeOptions = {
   type: 'smoothstep',
   markerEnd: MarkerType.ArrowClosed,
   animated: false,
 }
 
-/** 每种节点类型在 MiniMap 上的颜色与卡片左侧色条一致 */
-const MINI_MAP_COLORS: Record<string, string> = {
-  start: '#67c23a',
-  end: '#909399',
-  llm: '#8e5bf3',
-  rule: '#e6a23c',
-  tool: '#409eff',
-  validate: '#14b8a6',
-  branch: '#f56c6c',
-}
+/** MiniMap 颜色与卡片左侧色条共用一份类型色；批量容器框用低透明度底块表达分组面积 */
 function miniMapColor(node: FlowNode): string {
-  return MINI_MAP_COLORS[node.data?.nodeType ?? ''] ?? '#c0c4cc'
+  if (isBatchFrameNode(node)) return 'rgba(14, 165, 233, 0.12)'
+  return NODE_TYPE_COLORS[node.data?.nodeType as AiWorkflowNodeType] ?? '#c0c4cc'
 }
 
 /** 画布坐标换算：拖拽落点用的是屏幕坐标，必须转成 flow 坐标 */
@@ -258,5 +263,9 @@ defineExpose({ focusNode, fitAll })
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-card);
+}
+/* 边标签层默认排在节点层之前，会被卡片盖住；抬到未选中节点（z-index 0）之上 */
+.wf-canvas :deep(.vue-flow__edge-labels) {
+  z-index: 4;
 }
 </style>

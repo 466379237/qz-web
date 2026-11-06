@@ -176,11 +176,11 @@ const priorityText = computed(() => {
   return String(priority)
 })
 
-/** 打开或切换到另一条边时，把边上的 v2 字段灌进表单 */
+/** 打开或切换到另一条边时，把边上的 v2 字段灌进表单（label 只取 data.label，画布派生文案不回填） */
 function reset() {
   const edge = props.edge
   if (!edge) return
-  form.label = String(edge.data?.label ?? (typeof edge.label === 'string' ? edge.label : '') ?? '')
+  form.label = String(edge.data?.label ?? '')
   form.conditionKey = String(edge.data?.conditionKey ?? '')
   form.isDefault = edge.data?.isDefault === true
   const args = edge.data?.conditionArgs ?? {}

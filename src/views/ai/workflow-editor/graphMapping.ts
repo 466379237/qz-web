@@ -273,6 +273,18 @@ export const NODE_TYPE_ICONS: Record<AiWorkflowNodeType, string> = {
   end: '■',
 }
 
+/** 节点类型色（卡片左色条 / 容器框 / MiniMap 共用一份，避免多处色值漂移） */
+export const NODE_TYPE_COLORS: Record<AiWorkflowNodeType, string> = {
+  start: '#67c23a',
+  llm: '#8e5bf3',
+  rule: '#e6a23c',
+  tool: '#409eff',
+  validate: '#14b8a6',
+  branch: '#f56c6c',
+  batch: '#0ea5e9',
+  end: '#909399',
+}
+
 /**
  * 节点卡片摘要：让用户不打开抽屉也能看出这个节点在干什么
  * 只读 config 里业务白名单字段，不回显 URL/method 之类实现细节
@@ -281,6 +293,7 @@ export function nodeSummary(data: {
   nodeType?: AiWorkflowNodeType
   handlerKey?: string | null
   config?: Record<string, any> | null
+  batchMemberCount?: number
 } | null | undefined): string {
   const type = data?.nodeType
   if (!type) return '未配置'
@@ -291,7 +304,8 @@ export function nodeSummary(data: {
   if (type === 'batch') {
     const source = config.sourceVar ? String(config.sourceVar) : '未配 sourceVar'
     const aggregate = config.aggregate && typeof config.aggregate === 'object' ? config.aggregate.type : null
-    return `逐项子图 · ${source}${aggregate ? ` · 聚合=${aggregate}` : ''}`
+    const members = data?.batchMemberCount ? ` · ${data.batchMemberCount} 项成员` : ''
+    return `逐项子图 · ${source}${aggregate ? ` · 聚合=${aggregate}` : ''}${members}`
   }
   if (type === 'tool') return data?.handlerKey ? `tool: ${data.handlerKey}` : '未选 tool_key'
   if (type === 'rule') return data?.handlerKey ? `handler: ${data.handlerKey}` : '未选 handler'

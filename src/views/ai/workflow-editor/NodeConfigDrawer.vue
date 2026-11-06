@@ -76,7 +76,20 @@
           v-if="nodeType !== 'batch' && nodeType !== 'start' && nodeType !== 'end'"
           label="所属容器"
         >
-          <el-input v-model="form.parentBatchKey" placeholder="批量容器 nodeKey（可留空）" />
+          <el-select
+            v-model="form.parentBatchKey"
+            clearable
+            filterable
+            placeholder="不属于任何批量容器"
+            class="wf-node-config__select"
+          >
+            <el-option
+              v-for="option in batchOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
         </el-form-item>
 
         <el-form-item label="超时(ms)">
@@ -114,7 +127,7 @@
         type="info"
         :closable="false"
         show-icon
-        title="批量容器：出边只指向子图唯一入口；子图内 branch 不得出容器；成员节点请在「所属容器」填本容器 nodeKey"
+        title="批量容器：出边只指向子图唯一入口；子图内 branch 不得出容器；成员节点请在「所属容器」选择本容器"
       />
       <div class="wf-node-config__tip">改动即时生效到画布；点「保存草稿」才会落库，线上版本不受影响</div>
     </div>
@@ -139,6 +152,8 @@ const props = defineProps<{
   modelValue: boolean
   node: FlowNode | null
   meta: AiWorkflowEditorMeta | null
+  /** 可选的批量容器（进入/退出容器靠这里切换，画布框随归属实时重算） */
+  batchOptions: Array<{ value: string; label: string }>
 }>()
 
 const emit = defineEmits<{
@@ -163,6 +178,9 @@ const { form, nodeType, drawerTitle, handlerOptions, fields, jsonError } = useNo
   gap: 8px;
 }
 .wf-node-config__number {
+  width: 100%;
+}
+.wf-node-config__select {
   width: 100%;
 }
 .wf-node-config__footer {

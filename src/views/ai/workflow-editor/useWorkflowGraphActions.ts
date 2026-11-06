@@ -5,6 +5,7 @@ import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import { MarkerType } from '@vue-flow/core'
 import { NODE_TYPE_LABELS, nextNodeKey } from './graphMapping'
 import { computeAutoLayout } from './useAutoLayout'
+import { isBatchFrameNode } from './batchContainers'
 import type { ValidationIssue } from './useGraphValidation'
 import type { AiWorkflowNodeType } from '@/types'
 
@@ -93,7 +94,15 @@ export function useWorkflowGraphActions(options: {
 
   function removeNode() {
     const nodeKey = selectedKey.value
-    nodes.value = nodes.value.filter((node) => node.id !== nodeKey)
+    // 删除 batch 节点时一并摘掉成员归属，避免留下指向不存在容器的脏 parentBatchKey
+    nodes.value = nodes.value
+      .filter((node) => node.id !== nodeKey)
+      .map((node) => {
+        if (String(node.data?.parentBatchKey ?? '') !== nodeKey) return node
+        const data = { ...(node.data ?? {}) }
+        delete data.parentBatchKey
+        return { ...node, data }
+      })
     edges.value = edges.value.filter((edge) => edge.source !== nodeKey && edge.target !== nodeKey)
     selectedKey.value = ''
     markDirty()
@@ -157,7 +166,8 @@ export function useWorkflowGraphActions(options: {
   }
 
   function applyNodesChange(next: FlowNode[], meaningful: boolean) {
-    nodes.value = next
+    // Vue Flow 的变更事件带的是包含派生容器框的画布数组，写回前必须剥掉派生节点
+    nodes.value = next.filter((node) => !isBatchFrameNode(node))
     if (meaningful) markDirty()
   }
 

@@ -30,8 +30,8 @@
     <div v-loading="loading" class="wf-editor__body">
       <EditorCanvas
         ref="canvasRef"
-        :nodes="nodes"
-        :edges="edges"
+        :nodes="canvasNodes"
+        :edges="canvasEdges"
         @graph-nodes-change="applyNodesChange"
         @graph-edges-change="applyEdgesChange"
         @connect-edge="connectEdge"
@@ -41,33 +41,25 @@
         @node-position-change="updateNodePositions"
         @pane-context-menu="openContextMenu"
       />
+      <CanvasStatusOverlay
+        :hints="liveHints"
+        :run-id="runId"
+        :run-loading="runLoading"
+        :run-error="runError"
+        @focus="focusIssue"
+      />
     </div>
 
     <ValidationIssueList v-if="validationIssues.length" :issues="validationIssues" @focus="focusIssue" />
 
     <!-- 右键空白添加节点：落点用 flow 坐标，菜单用屏幕坐标 -->
-    <div
-      v-if="contextMenu"
-      class="wf-editor__context"
-      :style="{ left: `${contextMenu.screenX}px`, top: `${contextMenu.screenY}px` }"
-    >
-      <div class="wf-editor__context-title">在此处添加节点</div>
-      <button
-        v-for="item in paletteItems"
-        :key="item.type"
-        type="button"
-        class="wf-editor__context-item"
-        :title="item.hint"
-        @click="handleContextAdd(item.type)"
-      >
-        {{ item.label }}
-      </button>
-    </div>
+    <CanvasContextMenu :menu="contextMenu" :items="paletteItems" @select="handleContextAdd" />
 
     <NodeConfigDrawer
       v-model="drawerVisible"
       :node="selectedNode"
       :meta="meta"
+      :batch-options="batchOptions"
       @apply="updateNodeConfig"
       @remove="handleRemoveNode"
     />
@@ -102,7 +94,14 @@ import NodeConfigDrawer from './NodeConfigDrawer.vue'
 import EdgeConfigDialog from './EdgeConfigDialog.vue'
 import WorkflowVersionDialog from './WorkflowVersionDialog.vue'
 import ValidationIssueList from './ValidationIssueList.vue'
+import CanvasContextMenu from './CanvasContextMenu.vue'
+import CanvasStatusOverlay from './CanvasStatusOverlay.vue'
 import { NODE_PALETTE, toDefinition } from './graphMapping'
+import { withBatchFrames } from './batchContainers'
+import { decorateEdges } from './edgePresentation'
+import { collectBatchHints } from './batchConstraints'
+import { buildNodeRunStatusMap, withRunStatus } from './runStatus'
+import { useNodeRunStatus } from './useNodeRunStatus'
 import { useWorkflowGraphActions } from './useWorkflowGraphActions'
 import type { EdgeConfigPayload } from './useWorkflowGraphActions'
 import type { ValidationIssue } from './useGraphValidation'
@@ -146,6 +145,32 @@ const paletteItems = computed(() => NODE_PALETTE.filter((item) => {
   const allowed = meta.value?.nodeTypes ?? []
   return allowed.length === 0 || allowed.includes(item.type)
 }))
+
+/** 可进入的批量容器（抽屉里的「所属容器」下拉，切换即完成进入/退出） */
+const batchOptions = computed(() => nodes.value
+  .filter((node) => node.data?.nodeType === 'batch')
+  .map((node) => ({
+    value: node.id,
+    label: `${node.id}（${nodes.value.filter((item) => item.data?.parentBatchKey === node.id).length} 项）`,
+  })))
+
+/** 编辑期容器约束：不点「校验」也能看到人话提示 */
+const liveHints = computed(() => collectBatchHints(nodes.value, edges.value))
+
+/** 可选运行角标：只有 URL 带 ?runId= 才拉 run 详情；没有 runId 时零请求、零角标 */
+const runId = computed(() => {
+  const raw = route.query.runId
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+})
+const { steps: runSteps, loading: runLoading, error: runError } = useNodeRunStatus(() => runId.value)
+const runStatusMap = computed(() => buildNodeRunStatusMap(runSteps.value, nodes.value))
+
+/** 画布节点 = 派生容器框 + 真实节点（+ 可选运行角标）；写回时 graphActions 会剥掉派生框 */
+const canvasNodes = computed(() => withRunStatus(withBatchFrames(nodes.value, edges.value), runStatusMap.value))
+/** 画布边 = 在真实边上叠加扇出/聚合/分支默认边的视觉表达 */
+const canvasEdges = computed(() => decorateEdges(nodes.value, edges.value))
 
 /** 发布：二次确认 + 成功后重新加载（草稿被消费 → 草稿区回到「无草稿」） */
 const { publishing, handlePublish } = useWorkflowPublish({
@@ -289,37 +314,8 @@ onUnmounted(() => {
   background: var(--bg-card);
 }
 .wf-editor__body {
+  position: relative;
   flex: 1;
   min-height: 0;
-}
-.wf-editor__context {
-  position: fixed;
-  z-index: 2000;
-  min-width: 140px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
-}
-.wf-editor__context-title {
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.wf-editor__context-item {
-  display: block;
-  width: 100%;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  color: var(--text-primary);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.wf-editor__context-item:hover {
-  background: var(--bg-page);
 }
 </style>

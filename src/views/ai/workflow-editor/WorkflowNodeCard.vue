@@ -6,12 +6,25 @@
 <template>
   <div class="wf-node-card" :class="[`wf-node-card--${nodeType}`, { 'wf-node-card--selected': selected }]">
     <Handle v-if="nodeType !== 'start'" type="target" :position="Position.Left" class="wf-node-card__handle" />
+    <span
+      v-if="runStatus"
+      class="wf-node-card__run"
+      :class="`wf-node-card__run--${runStatus.status}`"
+      :title="runTitle"
+    >{{ runLabel }}</span>
     <div class="wf-node-card__head">
       <span class="wf-node-card__icon">{{ icon }}</span>
       <span class="wf-node-card__type">{{ typeLabel }}</span>
       <span class="wf-node-card__key">{{ id }}</span>
     </div>
     <div class="wf-node-card__summary" :title="summary">{{ summary }}</div>
+    <div v-if="hasBatchInfo" class="wf-node-card__chips">
+      <span v-if="data.parentBatchKey" class="wf-node-card__chip">⧉ {{ data.parentBatchKey }}</span>
+      <span v-if="data.batchMemberCount" class="wf-node-card__chip">成员 {{ data.batchMemberCount }}</span>
+      <span v-if="data.batchIssueCount" class="wf-node-card__chip wf-node-card__chip--warn">
+        {{ data.batchIssueCount }} 项约束问题
+      </span>
+    </div>
     <Handle v-if="nodeType !== 'end'" type="source" :position="Position.Right" class="wf-node-card__handle" />
   </div>
 </template>
@@ -22,11 +35,20 @@ defineOptions({ name: 'WorkflowNodeCard' })
 import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import { NODE_TYPE_ICONS, NODE_TYPE_LABELS, nodeSummary } from './graphMapping'
+import { runStatusLabel, type NodeRunStatus } from './runStatus'
 import type { AiWorkflowNodeType } from '@/types'
 
 const props = defineProps<{
   id: string
-  data: { nodeType?: AiWorkflowNodeType; handlerKey?: string | null; config?: Record<string, any> | null }
+  data: {
+    nodeType?: AiWorkflowNodeType
+    handlerKey?: string | null
+    config?: Record<string, any> | null
+    parentBatchKey?: string | null
+    batchMemberCount?: number
+    batchIssueCount?: number
+    runStatus?: NodeRunStatus
+  }
   selected?: boolean
 }>()
 
@@ -34,10 +56,34 @@ const nodeType = computed(() => props.data?.nodeType)
 const icon = computed(() => (nodeType.value ? NODE_TYPE_ICONS[nodeType.value] : '·'))
 const typeLabel = computed(() => (nodeType.value ? NODE_TYPE_LABELS[nodeType.value] ?? nodeType.value : '节点'))
 const summary = computed(() => nodeSummary(props.data))
+const runStatus = computed(() => props.data?.runStatus)
+const hasBatchInfo = computed(() => Boolean(props.data?.parentBatchKey || props.data?.batchMemberCount || props.data?.batchIssueCount))
+
+/** 角标文案带耗时，避免只看颜色还要点开运行详情 */
+const runLabel = computed(() => {
+  const status = runStatus.value
+  if (!status) return ''
+  const duration = status.durationMs
+    ? status.durationMs >= 1000
+      ? `${(status.durationMs / 1000).toFixed(1)}s`
+      : `${status.durationMs}ms`
+    : ''
+  return [runStatusLabel(status.status), duration].filter(Boolean).join(' · ')
+})
+
+const runTitle = computed(() => {
+  const status = runStatus.value
+  if (!status) return ''
+  const lines = [runStatusLabel(status.status)]
+  if (status.message) lines.push(status.message)
+  if (status.attempts) lines.push(`第 ${status.attempts} 次尝试`)
+  return lines.join(' · ')
+})
 </script>
 
 <style scoped>
 .wf-node-card {
+  position: relative;
   width: 200px;
   padding: 8px 10px;
   border: 2px solid var(--border);
@@ -80,6 +126,58 @@ const summary = computed(() => nodeSummary(props.data))
   font-size: 11px;
   color: var(--text-secondary);
 }
+.wf-node-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.wf-node-card__chip {
+  max-width: 100%;
+  padding: 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 4px;
+  background: var(--bg-base, #f5f7fa);
+  color: var(--text-secondary);
+  font-family: monospace;
+  font-size: 10px;
+  line-height: 16px;
+}
+.wf-node-card__chip--warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+}
+/* 运行角标：绝对定位在卡片右上角，不占用正文宽度 */
+.wf-node-card__run {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.wf-node-card__run--success {
+  background: #16a34a;
+}
+.wf-node-card__run--failed {
+  background: #dc2626;
+}
+.wf-node-card__run--skipped {
+  background: #94a3b8;
+}
+.wf-node-card__run--partial {
+  background: #f59e0b;
+}
+.wf-node-card__run--running {
+  background: #2563eb;
+}
 /* 类型色只落左侧色条，避免整卡高饱和影响读图 */
 .wf-node-card--start {
   border-left-color: #67c23a;
@@ -101,6 +199,10 @@ const summary = computed(() => nodeSummary(props.data))
 }
 .wf-node-card--branch {
   border-left-color: #f56c6c;
+}
+.wf-node-card--batch {
+  border-left-color: #0ea5e9;
+  border-style: dashed;
 }
 .wf-node-card__handle {
   width: 8px;

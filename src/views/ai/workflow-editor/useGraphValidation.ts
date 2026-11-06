@@ -1,6 +1,7 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import type { AiWorkflowEditorMeta } from '@/types'
 import { BRANCH_CONDITION_ARG_MODES, BRANCH_CONDITION_KEYS, branchConditionArgKeys } from './graphMapping'
+import { collectBatchHints, parentBatchKeyOf } from './batchConstraints'
 
 /**
  * 前端即时校验（保存前的第一道闸）
@@ -39,10 +40,12 @@ function edgeKeyOf(edge: FlowEdge): string {
   return String(edge.data?.edgeKey ?? edge.id)
 }
 
-/** 边的展示文案（Vue Flow 的 label 与 data.label 任一有值即算已命名） */
+/**
+ * 边的展示文案只认 data.label
+ * 不能读 Vue Flow 顶层 label：画布会给扇出/聚合边派生展示文案，读它会让校验误以为用户已命名。
+ */
 function edgeLabelOf(edge: FlowEdge): string {
-  const raw = edge.data?.label ?? (typeof edge.label === 'string' ? edge.label : '')
-  return String(raw ?? '').trim()
+  return String(edge.data?.label ?? '').trim()
 }
 
 /** 目标是否可达源（成环判定：加 source→target 后若 target 能回到 source 即成环） */
@@ -72,12 +75,54 @@ export function checkConnection(
   const sourceNode = nodes.find((n) => n.id === source)
   const targetNode = nodes.find((n) => n.id === target)
   if (!sourceNode || !targetNode) return { ok: false, reason: '节点不存在' }
-  if (sourceNode.data?.nodeType === 'end') return { ok: false, reason: 'end 节点不能再往外出边' }
-  if (targetNode.data?.nodeType === 'start') return { ok: false, reason: 'start 节点不能有入边' }
+  const sourceType = sourceNode.data?.nodeType
+  const targetType = targetNode.data?.nodeType
+  if (sourceType === 'end') return { ok: false, reason: 'end 节点不能再往外出边' }
+  if (targetType === 'start') return { ok: false, reason: 'start 节点不能有入边' }
+
+  const sourceParent = parentBatchKeyOf(sourceNode)
+  const targetParent = parentBatchKeyOf(targetNode)
+
+  // 批量容器：出边必须指向自己的成员（入口），这是后端 batch 的硬约束
+  if (sourceType === 'batch' && targetParent !== source) {
+    return {
+      ok: false,
+      reason: `批量容器 ${source} 的唯一出边必须指向容器内节点（${target} 的所属容器是 ${targetParent || '无'}）`,
+    }
+  }
+  // 容器内节点：只能由容器 batch 节点或同容器成员连入（单入口）
+  if (targetParent && targetParent !== source && targetParent !== sourceParent) {
+    return {
+      ok: false,
+      reason: `${target} 属于批量容器 ${targetParent}；容器只能由 batch 节点或同容器成员连入（单入口）`,
+    }
+  }
+  // 出容器：branch 不能出容器；单出口约束下先拦住第二条出容器的边
+  if (sourceParent && sourceParent !== targetParent) {
+    if (sourceType === 'branch') {
+      return { ok: false, reason: `容器 ${sourceParent} 内的分支 ${source} 不能连到容器外（分支只能在容器内分流）` }
+    }
+    const memberIds = new Set(
+      nodes.filter((node) => parentBatchKeyOf(node) === sourceParent).map((node) => node.id),
+    )
+    const existingExit = edges.find(
+      (edge) => memberIds.has(edge.source) && !memberIds.has(edge.target) && edge.source !== source,
+    )
+    if (existingExit) {
+      return {
+        ok: false,
+        reason: `容器 ${sourceParent} 已有出口 ${existingExit.source} → ${existingExit.target}；单出口约束下不能再从 ${source} 出容器`,
+      }
+    }
+  }
+
   const outgoing = outgoingOf(source, edges)
   // branch 是唯一允许多出边的节点（条件分支需要 ≥2 条）；其它节点仍保持 P0 的单出边口径
-  if (sourceNode.data?.nodeType !== 'branch' && outgoing.length >= 1) {
-    return { ok: false, reason: `${source} 已有出边（→ ${outgoing[0].target}），只有 branch 节点允许多出边` }
+  if (sourceType !== 'branch' && outgoing.length >= 1) {
+    const reason = sourceType === 'batch'
+      ? `批量容器 ${source} 只能有 1 条出边（→ ${outgoing[0].target}），请先删除多余出边`
+      : `${source} 已有出边（→ ${outgoing[0].target}），只有 branch 节点允许多出边`
+    return { ok: false, reason }
   }
   if (edges.some((e) => e.source === source && e.target === target)) {
     return { ok: false, reason: '这条边已存在' }
@@ -117,7 +162,7 @@ export function validateGraph(
     if (type === 'end' && outgoing.length > 0) push(`${node.id} 是 end，不能有出边`, node.id)
     if (type === 'start' && incoming.length > 0) push(`${node.id} 是 start，不能有入边`, node.id)
     if (type !== 'end' && outgoing.length === 0) push(`${node.id} 没有出边，执行会在此中断`, node.id)
-    if (type !== 'branch' && outgoing.length > 1) {
+    if (type !== 'branch' && type !== 'batch' && outgoing.length > 1) {
       push(`${node.id} 有 ${outgoing.length} 条出边，只有 branch 节点允许多出边`, node.id)
     }
     if (type === 'rule' && !node.data?.handlerKey) push(`${node.id} 是规则节点，必须选择 handlerKey`, node.id)
@@ -155,6 +200,9 @@ export function validateGraph(
     const unreachable = nodes.filter((n) => !visited.has(n.id)).map((n) => n.id)
     if (unreachable.length) push(`从 start 不可达：${unreachable.join('、')}`, unreachable[0])
   }
+
+  // 批量容器结构（入口/出口唯一、不可出容器、可达性）单独成组，提示更贴近 batch 语义
+  issues.push(...collectBatchHints(nodes, edges))
 
   return { ok: issues.length === 0, issues, errors: issues.map((issue) => issue.message) }
 }
