@@ -9,13 +9,14 @@
       :can-create="canWrite"
       @open-detail="handleOpenDetail"
       @open-runs="handleOpenRuns"
+      @open-audit="handleOpenAudit"
       @open-editor="handleOpenEditor"
       @create="handleOpenCreate"
     />
     <AiToolRegistryCard class="workflow-registry__tools" />
 
     <!-- 版本 / 节点结构（只读抽屉） -->
-    <WorkflowDetailDrawer v-model="detailVisible" :workflow="activeWorkflow" />
+    <WorkflowDetailDrawer v-model="detailVisible" :workflow="activeWorkflow" @open-audit="handleOpenAuditFromDetail" />
 
     <!-- 执行记录 + step trace（只读抽屉） -->
     <WorkflowRunsDrawer v-model="runsVisible" :workflow="activeWorkflow" />
@@ -59,6 +60,18 @@ function handleOpenDetail(row: AiWorkflowListItem) {
 function handleOpenRuns(row: AiWorkflowListItem) {
   activeWorkflow.value = row
   runsVisible.value = true
+}
+
+/** 跳审计查询页：带 workflowKey 预筛选，只读，不涉及画布编辑逻辑 */
+function handleOpenAudit(row: AiWorkflowListItem) {
+  router.push({ name: 'AiWorkflowAuditLogs', query: { workflowKey: row.workflowKey } })
+}
+
+/** 结构弹窗里的审计入口：先关弹窗再跳，避免返回时弹窗还挂着 */
+function handleOpenAuditFromDetail() {
+  const row = activeWorkflow.value
+  detailVisible.value = false
+  if (row) handleOpenAudit(row)
 }
 
 /** 进入画布编辑器（用 workflowKey 做路由参数，稳定且便于排障） */

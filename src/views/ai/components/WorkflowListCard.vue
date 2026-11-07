@@ -20,7 +20,7 @@
         :data="currentPageData"
         :loading="loading"
         show-actions
-        :action-width="230"
+        :action-width="285"
         :total="total"
         :page="page"
         :page-size="pageSize"
@@ -52,6 +52,7 @@
           <el-button size="small" type="success" text @click="$emit('open-editor', row)">编辑</el-button>
           <el-button size="small" type="primary" text @click="$emit('open-detail', row)">结构</el-button>
           <el-button size="small" type="info" text @click="$emit('open-runs', row)">执行记录</el-button>
+          <el-button size="small" type="warning" text @click="$emit('open-audit', row)">审计</el-button>
         </template>
       </BaseTable>
     </BaseCard>
@@ -77,6 +78,7 @@ defineProps<{
 defineEmits<{
   (e: 'open-detail', row: AiWorkflowListItem): void
   (e: 'open-runs', row: AiWorkflowListItem): void
+  (e: 'open-audit', row: AiWorkflowListItem): void
   (e: 'open-editor', row: AiWorkflowListItem): void
   (e: 'create'): void
 }>()

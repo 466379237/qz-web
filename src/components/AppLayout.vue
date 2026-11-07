@@ -62,6 +62,7 @@
             <el-menu-item index="/ai/skills"><span>skills 管理</span></el-menu-item>
             <el-menu-item index="/ai/modes"><span>AI 智能体</span></el-menu-item>
             <el-menu-item index="/ai/workflows"><span>AI 工作流</span></el-menu-item>
+            <el-menu-item index="/ai/workflows/audit-logs"><span>工作流审计</span></el-menu-item>
           </el-sub-menu>
           <!-- 功能与复盘管理之间的分隔线 -->
           <el-menu-item index="" disabled class="sidebar-divider-item" />

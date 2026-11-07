@@ -206,6 +206,8 @@ const routes: RouteRecordRaw[] = [
           { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: '智能体调试', noCache: true } },
           // AI 工作流注册表：列表 + 编辑入口（工作流/版本节点、run、step trace、工具注册）
           { path: 'workflows', name: 'AiWorkflowRegistry', component: () => import('@/views/ai/WorkflowRegistry.vue'), meta: { title: 'AI 工作流' } },
+          // AI 工作流审计查询（灰度期可观测入口，只读；支持 ?workflowKey= 预筛选）
+          { path: 'workflows/audit-logs', name: 'AiWorkflowAuditLogs', component: () => import('@/views/ai/WorkflowAuditLogs.vue'), meta: { title: 'AI 工作流审计' } },
           // AI 工作流画布编辑器（E1：草稿不影响线上，发布在 E2）
           { path: 'workflows/:idOrKey/editor', name: 'AiWorkflowEditor', component: () => import('@/views/ai/workflow-editor/WorkflowEditor.vue'), meta: { title: 'AI 工作流编辑', noCache: true } },
         ],

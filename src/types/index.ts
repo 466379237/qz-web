@@ -1978,6 +1978,27 @@ export interface AiWorkflowStepDetail extends AiWorkflowStepItem {
   outputJsonTruncated: boolean
 }
 
+/**
+ * AI 工作流审计记录（只读元数据）
+ * 后端只存元数据，不含工作流定义正文与提示词正文，前端也不要试图获取。
+ */
+export interface AiWorkflowAuditLogItem {
+  id: number
+  targetType: string
+  targetId: number | null
+  targetKey: string | null
+  action: string
+  versionId: number | null
+  versionNo: number | null
+  fromVersionId: number | null
+  fromVersionNo: number | null
+  definitionHash: string | null
+  operatorId: number
+  operatorName: string | null
+  summary: string | null
+  createdAt: string
+}
+
 /** 工具注册表列表项 */
 export interface AiToolListItem {
   toolKey: string

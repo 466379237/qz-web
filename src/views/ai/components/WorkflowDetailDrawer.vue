@@ -58,6 +58,7 @@
     </div>
 
     <template #footer>
+      <el-button size="small" type="warning" :disabled="!workflow" @click="$emit('open-audit')">审计记录</el-button>
       <el-button size="small" @click="$emit('update:modelValue', false)">关闭</el-button>
     </template>
   </el-dialog>
@@ -78,7 +79,11 @@ const props = defineProps<{
   workflow: AiWorkflowListItem | null
 }>()
 
-defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
+defineEmits<{
+  (e: 'update:modelValue', value: boolean): void
+  /** 跳转审计查询页（由父级带 workflowKey 路由跳转，本弹窗不关心路由） */
+  (e: 'open-audit'): void
+}>()
 
 const detail = ref<AiWorkflowDetail | null>(null)
 const loading = ref(false)

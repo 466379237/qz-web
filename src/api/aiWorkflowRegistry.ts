@@ -1,5 +1,6 @@
 import { get } from './request'
 import type {
+  AiWorkflowAuditLogItem,
   AiWorkflowDetail,
   AiWorkflowListItem,
   AiWorkflowRunDetail,
@@ -63,4 +64,26 @@ export function getAiTools(params?: {
 /** 工具注册详情（含 input_schema） */
 export function getAiToolDetail(toolKey: string) {
   return get<AiToolDetail>(`/ai/tools/${toolKey}`)
+}
+
+/**
+ * 审计记录列表（只读，灰度期可观测入口）
+ * 后端按 created_at, id 倒序；startTime / endTime 传 YYYY-MM-DD 时按自然日闭区间。
+ */
+export function getAiWorkflowAuditLogs(params: {
+  page?: number
+  pageSize?: number
+  workflowKey?: string
+  targetType?: string
+  action?: string
+  operatorId?: number
+  startTime?: string
+  endTime?: string
+}) {
+  return get<PaginatedData<AiWorkflowAuditLogItem>>('/ai-workflows/audit-logs', params)
+}
+
+/** 审计记录详情（只读元数据） */
+export function getAiWorkflowAuditLogDetail(id: number) {
+  return get<AiWorkflowAuditLogItem>(`/ai-workflows/audit-logs/${id}`)
 }
