@@ -19,7 +19,10 @@
       :publishing="publishing"
       :has-draft="draftVersionNo != null"
       :can-write="canWrite"
-      @validate="runValidation"
+      :validating="validating"
+      :trial-running="trialRunning"
+      @validate="handleValidate"
+      @trial-run="handleTrialRun"
       @reset="load"
       @back="handleBack"
       @save="handleSaveDraft"
@@ -64,6 +67,7 @@
       :batch-options="batchOptions"
       @apply="updateNodeConfig"
       @remove="handleRemoveNode"
+      @test="nodeTestVisible = true"
     />
 
     <EdgeConfigDialog
@@ -89,6 +93,35 @@
       :published-version-no="currentVersionNo"
       :dirty="dirty"
     />
+
+    <!-- U2：试运行确认（真实调用必须让用户明确知道成本） -->
+    <TrialRunConfirmDialog
+      v-model="confirmVisible"
+      :stats="precheck?.stats ?? null"
+      :limits="precheck?.limits ?? null"
+      :definition-source="precheck?.definitionSource ?? 'request'"
+      :warnings="precheck?.warnings ?? []"
+      @confirm="confirmTrialRun"
+    />
+
+    <!-- U2：校验/试运行结果（错误可点击定位到画布节点） -->
+    <TrialRunResultDialog
+      v-model="resultVisible"
+      :result="result"
+      :issues="resultIssues"
+      :steps="trialSteps"
+      :steps-loading="stepsLoading"
+      @focus="handleResultFocus"
+    />
+
+    <!-- U2：节点单测（只针对当前选中节点） -->
+    <NodeTestDrawer
+      v-model="nodeTestVisible"
+      :node-label="nodeTestLabel"
+      :definition-node="nodeTestDefinitionNode"
+      :edges="draftDefinition.edges"
+      :workflow-key="workflowKey"
+    />
   </div>
 </template>
 
@@ -107,6 +140,9 @@ import PublishDiffDialog from './PublishDiffDialog.vue'
 import ValidationIssueList from './ValidationIssueList.vue'
 import CanvasContextMenu from './CanvasContextMenu.vue'
 import CanvasStatusOverlay from './CanvasStatusOverlay.vue'
+import TrialRunConfirmDialog from './TrialRunConfirmDialog.vue'
+import TrialRunResultDialog from './TrialRunResultDialog.vue'
+import NodeTestDrawer from './NodeTestDrawer.vue'
 import { NODE_PALETTE, toDefinition } from './graphMapping'
 import { withBatchFrames } from './batchContainers'
 import { decorateEdges } from './edgePresentation'
@@ -120,6 +156,7 @@ import { useWorkflowHistory } from './useWorkflowHistory'
 import { useEditorGuards } from './useEditorGuards'
 import { useEditorWorkflowOps } from './useEditorWorkflowOps'
 import { useEditorIssueFocus } from './useEditorIssueFocus'
+import { useEditorDiagnostics } from './useEditorDiagnostics'
 import { useCanvasContextMenu } from './useCanvasContextMenu'
 import { useAuthStore } from '@/stores/auth'
 
@@ -139,6 +176,7 @@ const drawerVisible = ref(false)
 const versionDialogVisible = ref(false)
 const edgeDialogVisible = ref(false)
 const diffVisible = ref(false)
+const nodeTestVisible = ref(false)
 const selectedEdgeId = ref('')
 const canvasRef = ref<InstanceType<typeof EditorCanvas> | null>(null)
 
@@ -168,7 +206,7 @@ const {
 })
 
 const {
-  saving, runValidation, handleSaveDraft, handleAutoLayout, handleBack,
+  saving, handleSaveDraft, handleAutoLayout, handleBack,
 } = useEditorWorkflowOps({
   getWorkflowKey: () => workflowKey.value,
   getMeta: () => meta.value,
@@ -268,6 +306,30 @@ const { focusIssue } = useEditorIssueFocus({
   selectedKey,
   focusNode: (nodeKey) => canvasRef.value?.focusNode(nodeKey),
 })
+
+/** 结果弹窗里点错误：先关弹窗再定位，否则画布聚焦被遮罩挡住、用户看不到 */
+function handleResultFocus(issue: Parameters<typeof focusIssue>[0]) {
+  resultVisible.value = false
+  focusIssue(issue)
+}
+
+/* —— U2 诊断：服务端校验 / 试运行；错误按 nodeKey 回填到画布定位 —— */
+const {
+  validating, trialRunning, result, resultVisible, resultIssues,
+  precheck, confirmVisible, trialSteps, stepsLoading,
+  handleValidate, handleTrialRun, confirmTrialRun,
+} = useEditorDiagnostics({
+  getWorkflowKey: () => workflowKey.value,
+  getDefinition: () => draftDefinition.value,
+  validationIssues,
+})
+
+/** 节点单测的面板标题与载荷都取当前选中节点（节点已删除时为空，面板里会提示先选节点） */
+const nodeTestLabel = computed(() => selectedNode.value
+  ? `${selectedNode.value.id}（${selectedNode.value.data?.nodeType ?? '?'}）`
+  : '未选中节点')
+const nodeTestDefinitionNode = computed(() => draftDefinition.value.nodes
+  .find((node) => node.nodeKey === selectedKey.value) ?? null)
 
 onMounted(() => {
   window.addEventListener('click', closeContextMenu)

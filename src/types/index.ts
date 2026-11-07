@@ -2108,6 +2108,112 @@ export interface AiWorkflowEditorMeta {
   engineLimits: { maxSteps: number; maxLlmCalls: number; nodeTimeoutMs: number }
 }
 
+/* —— U2 编辑器诊断（草稿试运行 / 节点单测），字段与 qz-backend aiWorkflowDiagnostics.service 对齐 —— */
+
+/** 诊断错误项：validate_only 把校验失败当业务结果返回，一次拿全 */
+export interface AiWorkflowDiagnosticsError {
+  errorCode: string
+  code: number
+  message: string
+}
+
+/** validate_only 的图统计与调用估算 */
+export interface AiWorkflowTrialStats {
+  nodeCount: number
+  edgeCount: number
+  llmNodeCount: number
+  writeNodeCount: number
+  batchNodeCount: number
+  /** 预计 LLM 调用次数；null 表示无法估算 */
+  estimatedLlmCalls: number | null
+  estimateParts: string[]
+  conservative: boolean
+}
+
+/** 本次执行实际生效的引擎上限（流程级 limits 覆盖后的结果） */
+export interface AiWorkflowTrialLimits {
+  maxSteps: number
+  maxLlmCalls: number
+  maxCostYuan: number | null
+  maxBatchItems: number | null
+}
+
+/** 草稿试运行 - 只校验（不建 run、不调模型） */
+export interface AiWorkflowTrialValidateResult {
+  mode: 'validate_only'
+  valid: boolean
+  workflowId: number
+  workflowKey: string
+  definitionSource: 'request' | 'draft'
+  draftVersionId: number
+  stats: AiWorkflowTrialStats | null
+  limits: AiWorkflowTrialLimits | null
+  warnings: string[]
+  errors: AiWorkflowDiagnosticsError[]
+}
+
+/** 草稿试运行 - 真实执行（run_scene=TRIAL，业务写强制 propose） */
+export interface AiWorkflowTrialLiveResult {
+  mode: 'live'
+  trial: true
+  workflowId: number
+  workflowKey: string
+  definitionSource: 'request' | 'draft'
+  draftVersionId: number
+  outcome: {
+    runId: number
+    runNo: string
+    workflowId: number
+    versionId: number
+    status: string
+    totalSteps: number
+    llmCalls: number
+    toolCalls: number
+    promptTokens: number
+    completionTokens: number
+    costYuan: number
+    durationMs: number
+    errorCode: number | null
+    errorCodeName?: string | null
+    errorMessage: string | null
+    output: any
+    fallbackRequired: boolean
+    fallbackBlocked?: 'quota_exceeded' | 'quota_preflight' | null
+    cycleDetected: boolean
+    partial?: boolean
+    shadowBlocked?: number
+    llmAttempts?: number
+  }
+  warnings: string[]
+}
+
+export type AiWorkflowTrialRunResult = AiWorkflowTrialValidateResult | AiWorkflowTrialLiveResult
+
+/** 节点单测指标（validate_only 的 llm 节点全 0） */
+export interface AiWorkflowNodeTestMetrics {
+  llmCalls: number
+  toolCalls: number
+  promptTokens: number
+  completionTokens: number
+  costYuan: number
+}
+
+/** 节点单测结果 */
+export interface AiWorkflowNodeTestResult {
+  valid: boolean
+  mode: 'validate_only' | 'live'
+  /** 是否真的进入 handler（validate_only 的 llm 节点为 false） */
+  executed: boolean
+  /** validate_only 下 llm 节点被跳过 */
+  llmSkipped: boolean
+  output: any
+  metrics: AiWorkflowNodeTestMetrics
+  durationMs: number
+  resolvedInputs: Record<string, any>
+  warnings: string[]
+  errors: AiWorkflowDiagnosticsError[]
+}
+
 /** 草稿读取结果（无草稿时 draft=null） */
 export interface AiWorkflowDraftResponse {
   workflow: { id: number; workflowKey: string; status: string; currentVersionId: number | null }

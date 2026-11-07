@@ -2,11 +2,15 @@ import { get, post, put } from './request'
 import type {
   AiWorkflowCreateResult,
   AiWorkflowDefinition,
+  AiWorkflowDefinitionEdge,
+  AiWorkflowDefinitionNode,
   AiWorkflowDraftResponse,
   AiWorkflowDraftSaveResult,
   AiWorkflowEditorMeta,
+  AiWorkflowNodeTestResult,
   AiWorkflowPublishResult,
   AiWorkflowRollbackResult,
+  AiWorkflowTrialRunResult,
 } from '@/types'
 
 /**
@@ -59,4 +63,37 @@ export function rollbackAiWorkflow(
   data: { versionId?: number; versionNo?: number },
 ) {
   return post<AiWorkflowRollbackResult>(`/ai-workflows/workflows/${idOrKey}/rollback`, data)
+}
+
+/**
+ * 草稿试运行（U2）
+ * - mode=validate_only（默认）：只校验，不建 run、不调模型；非法时仍是 HTTP 200，结果里 valid=false + errors[]
+ * - mode=live：真实调用模型，落 run_scene=TRIAL 且强制 shadowMode，返回完整 outcome
+ * - definition 不传时后端取库里最新草稿；编辑器传当前画布内容（含未保存改动）
+ */
+export function trialRunAiWorkflow(
+  idOrKey: string | number,
+  data: {
+    mode?: 'validate_only' | 'live'
+    definition?: AiWorkflowDefinition
+    input?: Record<string, any>
+    bizKey?: string | null
+  },
+) {
+  return post<AiWorkflowTrialRunResult>(`/ai-workflows/workflows/${idOrKey}/trial-run`, data)
+}
+
+/**
+ * 单节点单测（U2）
+ * 不建 run/step；写节点强制 propose；validate_only 的 llm 节点返回 llmSkipped=true 且 metrics 全 0
+ */
+export function testAiWorkflowNode(data: {
+  node: AiWorkflowDefinitionNode
+  edges?: AiWorkflowDefinitionEdge[]
+  mode?: 'validate_only' | 'live'
+  input?: Record<string, any>
+  vars?: Record<string, any>
+  workflowKey?: string
+}) {
+  return post<AiWorkflowNodeTestResult>('/ai-workflows/nodes/test', data)
 }

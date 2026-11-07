@@ -135,6 +135,7 @@
     <template #footer>
       <div class="wf-node-config__footer">
         <el-button size="small" type="danger" text @click="$emit('remove')">删除节点</el-button>
+        <el-button size="small" type="primary" plain @click="$emit('test')">单测此节点</el-button>
         <el-button size="small" @click="$emit('update:modelValue', false)">关闭</el-button>
       </div>
     </template>
@@ -160,6 +161,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'apply', payload: NodeConfigPayload): void
   (e: 'remove'): void
+  /** U2：对当前节点做隔离单测（面板在本层之外弹出） */
+  (e: 'test'): void
 }>()
 
 const apply = (payload: NodeConfigPayload) => emit('apply', payload)
