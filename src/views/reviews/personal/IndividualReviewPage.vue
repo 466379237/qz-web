@@ -108,6 +108,7 @@
     ref="floatingTocRef"
     :items="tocItems"
     :scroll-delay="300"
+    default-collapsed
     @select="handleTocSelect"
   />
 

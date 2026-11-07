@@ -54,18 +54,6 @@
           <div class="stock-price-meta">成本价 {{ costPriceText }} · 现价 {{ lastPriceText }}</div>
         </div>
       </div>
-      <!-- 吸顶态附加：AI 测评「主力分析」「操作建议/理由」，与 AiStockAssessmentPanel 同文案同结构；
-           常态不显示（原位置下方有完整 AI 复盘卡片，避免重复） -->
-      <div v-if="isStuck" class="stock-assess-extra">
-        <div v-if="currentMainForce" class="ai-assess-panel__block">
-          <div class="ai-assess-panel__label">主力分析</div>
-          <div class="ai-assess-panel__text">{{ currentMainForce }}</div>
-        </div>
-        <div v-if="currentAdviceText" class="ai-assess-panel__block">
-          <div class="ai-assess-panel__label">操作建议 / 理由</div>
-          <div class="ai-assess-panel__text suggestion">{{ currentAdviceText }}</div>
-        </div>
-      </div>
     </div>
     <!-- 吸顶占位：撑住原位置（margin-bottom 补偿 wrap 脱离流后失效的间距），防止下方内容上移跳动 -->
     <div v-show="isStuck" class="stock-info-placeholder" :style="{ height: placeholderHeight + 'px' }"></div>
@@ -78,13 +66,12 @@
 <script setup>
 defineOptions({ name: 'HoldingInfoPanel' })
 
-import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { computed, ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { getSecurityTypeMeta } from '@/utils/securityType'
 import { getPriceDigits } from '@/utils/format'
 import { MARKET_STATUS_TAG_TYPE_MAP } from '@/constants/marketStatus'
 import HoldingMetricsGrid from './HoldingMetricsGrid.vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
-import { buildCurrentAiAssessment } from '../reviewFormatters'
 
 /** 点击「调整」按钮：由父页面打开调整最高盈利弹窗 */
 const emit = defineEmits(['adjust-profit'])
@@ -93,7 +80,7 @@ const emit = defineEmits(['adjust-profit'])
  *  costPriceText：摊入持有成本的每股成本文本（与指标网格「成本价」同口径，已按证券类型保留小数位） */
 const {
   currentHolding, currentRiskStatus, dangerReasonText, pnlInfo,
-  currentMarketStatus, aiReviewResult, officialQuote, costPriceText,
+  currentMarketStatus, officialQuote, costPriceText,
 } = usePersonalReviewContext()
 
 /** 当前持股的证券类型元信息（股票/ETF/债券，含类型标签） */
@@ -105,21 +92,6 @@ const currentSecurityTypeMeta = computed(() =>
 const marketStatusTagType = computed(() =>
   MARKET_STATUS_TAG_TYPE_MAP[currentMarketStatus.value] || 'info'
 )
-
-/** 当前股票的 AI 测评数据（与 AiReviewCard 同口径：按 code 匹配 + aiSuggestion 回退） */
-const currentAssessment = computed(() =>
-  buildCurrentAiAssessment(currentHolding.value, aiReviewResult.value, officialQuote.value)
-)
-
-/** 主力分析文本（无 AI 数据时不渲染该块） */
-const currentMainForce = computed(() => currentAssessment.value?.mainForceAnalysis || '')
-
-/** 操作建议/理由：advice 与 reason 都有且不同则换行拼接，否则取其一（与 AiStockAssessmentPanel displayAdvice 同口径） */
-const currentAdviceText = computed(() => {
-  const a = currentAssessment.value?.advice || ''
-  const r = currentAssessment.value?.reason || ''
-  return a && r && a !== r ? `${a}\n${r}` : (a || r)
-})
 
 /** 现价：权威日K收盘价（officialQuote），按证券类型保留小数位，无值显示 - */
 const lastPriceText = computed(() => {
@@ -164,8 +136,8 @@ const handleScroll = () => {
   if (shouldStuck === isStuck.value) return
   if (shouldStuck) {
     refreshStuckMetrics()          // wrap 尚未 fixed，量到流内原位尺寸（基础占位）
-    isStuck.value = true           // 渲染批次：wrap fixed + extra 两块出现 + 占位显示
-    nextTick(refreshStuckMetrics)   // extra 渲染后按实际高度修正占位，消除跳动
+    isStuck.value = true           // 渲染批次：wrap fixed + 占位显示
+    nextTick(refreshStuckMetrics)   // 渲染后按实际高度修正占位，消除跳动
   } else {
     isStuck.value = false
     clearStuckMetrics()
@@ -188,9 +160,6 @@ onUnmounted(() => {
   scrollerEl?.removeEventListener('scroll', handleScroll)
   window.removeEventListener('resize', refreshIfStuck)
 })
-
-// 「上一只/下一只」切股后 AI 测评内容变化，若正处于吸顶态需重量宽高（含占位），避免文本长短变化导致占位失真
-watch(currentHolding, () => nextTick(refreshIfStuck))
 </script>
 
 <style scoped>
@@ -270,38 +239,5 @@ watch(currentHolding, () => nextTick(refreshIfStuck))
 
 .stock-pnl.loss {
   color: var(--fall);
-}
-
-/* 吸顶态附加两块与 stock-info 的分隔 */
-.stock-assess-extra {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border, #eee);
-}
-
-/* AI 测评两块样式：复用 AiStockAssessmentPanel 的 block 视觉（scoped 不跨组件故本地重写），
-   间距压缩适配吸顶条（原 10px→6px，符合布局留白压缩规范） */
-.ai-assess-panel__block {
-  margin-bottom: 6px;
-}
-
-.ai-assess-panel__block:last-child {
-  margin-bottom: 0;
-}
-
-.ai-assess-panel__label {
-  font-size: 12px;
-  color: var(--text-secondary, #909399);
-  margin-bottom: 2px;
-}
-
-.ai-assess-panel__text {
-  font-size: 13px;
-  white-space: pre-wrap;
-  line-height: 1.5;
-}
-
-.ai-assess-panel__text.suggestion {
-  color: var(--primary, var(--el-color-primary));
 }
 </style>

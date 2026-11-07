@@ -61,20 +61,23 @@ const props = withDefaults(defineProps<{
   autoScroll?: boolean
   /** 滚动前延迟（ms），给折叠展开等动画留时间 */
   scrollDelay?: number
+  /** 初始是否收起（默认展开，长页面可按需设为收起） */
+  defaultCollapsed?: boolean
 }>(), {
   items: () => [],
   title: '目录',
   scroller: '.el-main',
   autoScroll: true,
   scrollDelay: 0,
+  defaultCollapsed: false,
 })
 
 const emit = defineEmits<{
   select: [key: string]
 }>()
 
-/** 目录收起状态 */
-const collapsed = ref(false)
+/** 目录收起状态：初始值由 defaultCollapsed 决定 */
+const collapsed = ref(props.defaultCollapsed)
 
 /** 是否存在股票级子项（决定面板是否加宽，避免名称与状态标签挤压） */
 const hasChildren = computed(() => props.items.some((i) => i.children?.length))
