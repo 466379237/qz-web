@@ -38,7 +38,7 @@
         <el-descriptions-item label="摘要">{{ log.summary || '—' }}</el-descriptions-item>
       </el-descriptions>
 
-      <el-empty v-else-if="!loading" description="未找到该条审计记录" :image-size="80" />
+      <el-empty v-else-if="!loading" :description="errorMessage || '未找到该条审计记录'" :image-size="80" />
 
       <p class="audit-detail__hint">仅元数据：后端不存工作流定义正文与提示词正文。</p>
     </div>
@@ -49,7 +49,6 @@
 defineOptions({ name: 'AuditLogDetailDrawer' })
 
 import { ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
 import { getAiWorkflowAuditLogDetail } from '@/api/aiWorkflowRegistry'
 import type { AiWorkflowAuditLogItem } from '@/types'
 import { actionLabel, actionTagType, targetTypeLabel } from '@/constants/aiWorkflowAudit'
@@ -67,6 +66,8 @@ const emit = defineEmits<{
 
 const log = ref<AiWorkflowAuditLogItem | null>(null)
 const loading = ref(false)
+/** 业务错误/未找到时的文案，交给空态展示，避免抽屉里只剩一片空白 */
+const errorMessage = ref('')
 
 watch(
   () => [props.modelValue, props.logId] as const,
@@ -79,11 +80,18 @@ watch(
 async function loadDetail(id: number) {
   loading.value = true
   log.value = null
+  errorMessage.value = ''
   try {
     const res = await getAiWorkflowAuditLogDetail(id)
+    // 记录不存在等业务错误是 HTTP 200 + code != 0，不判断会变成静默空态
+    if (res.code !== 0 || !res.data) {
+      errorMessage.value = res.message || '加载审计详情失败'
+      return
+    }
     log.value = res.data
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载审计详情失败')
+  } catch {
+    // HTTP / 网络层错误已由 request.ts 拦截器统一提示
+    errorMessage.value = '加载审计详情失败，请稍后重试'
   } finally {
     loading.value = false
   }

@@ -19,7 +19,7 @@
         :total="total"
         :page="page"
         :page-size="pageSize"
-        empty-text="暂无审计记录"
+        :empty-text="loadError ? '加载失败，请稍后重试' : '暂无审计记录'"
         @page-change="handlePageChange"
         @size-change="handleSizeChange"
       >
@@ -91,6 +91,8 @@ const filters = ref({
 
 const list = ref<AiWorkflowAuditLogItem[]>([])
 const loading = ref(false)
+/** 请求失败标记：空态文案要区分「真的没有数据」和「加载失败」，避免误导 */
+const loadError = ref(false)
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
@@ -169,10 +171,22 @@ async function loadLogs() {
       startTime: filters.value.dateRange?.[0] || undefined,
       endTime: filters.value.dateRange?.[1] || undefined,
     })
+    // 业务错误（如 5000）走 HTTP 200 返回，必须显式判断，否则会静默显示成「暂无数据」
+    if (res.code !== 0 || !res.data) {
+      list.value = []
+      total.value = 0
+      loadError.value = true
+      ElMessage.error(res.message || '加载审计记录失败')
+      return
+    }
+    loadError.value = false
     list.value = res.data.list || []
     total.value = res.data.total || 0
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载审计记录失败')
+  } catch {
+    // HTTP / 网络层错误已由 request.ts 拦截器统一提示，这里只清空数据，避免重复弹两条
+    list.value = []
+    total.value = 0
+    loadError.value = true
   } finally {
     loading.value = false
   }
