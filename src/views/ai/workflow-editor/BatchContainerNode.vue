@@ -53,7 +53,8 @@ const headTitle = computed(() => {
   font-weight: 600;
   line-height: 30px;
   white-space: nowrap;
-  pointer-events: auto;
+  /* 整框穿透：标题条也不能吃事件，否则容器上部无法右键/平移 */
+  pointer-events: none;
 }
 
 .wf-batch-frame__icon {

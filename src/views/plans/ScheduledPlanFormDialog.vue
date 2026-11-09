@@ -107,7 +107,7 @@
             <el-checkbox-group v-model="form.monthDays" class="month-day-group">
               <el-checkbox v-for="d in 31" :key="d" :value="d">{{ d }}</el-checkbox>
             </el-checkbox-group>
-            <span class="form-hint">若落在周末则顺延至下一工作日</span>
+            <span class="form-hint">按每月日期自然生成；若为周六/周日，将额外在周四、周五生成提前提醒</span>
           </el-form-item>
           <el-form-item v-if="form.recurType === 'DELIVERY'" label="说明">
             <span style="font-size: 13px; color: var(--text-secondary);">

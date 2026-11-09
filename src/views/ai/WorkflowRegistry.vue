@@ -1,6 +1,7 @@
 <!--
  * AI 工作流注册表（读 + 编辑入口）
- * 展示：工作流列表 → 版本/节点结构、run 列表 → run 详情（step trace 逐次尝试）、工具注册清单
+ * 展示：工作流列表 → 版本/节点结构、run 列表 → run 详情（step trace 逐次尝试）
+ * 工具注册清单已拆分为独立菜单页 /ai/tools
  * 编辑：新建工作流 / 进入画布编辑器（写接口仅超管，后端 403 会提示）
 -->
 <template>
@@ -13,7 +14,6 @@
       @open-editor="handleOpenEditor"
       @create="handleOpenCreate"
     />
-    <AiToolRegistryCard class="workflow-registry__tools" />
 
     <!-- 版本 / 节点结构（只读抽屉） -->
     <WorkflowDetailDrawer v-model="detailVisible" :workflow="activeWorkflow" @open-audit="handleOpenAuditFromDetail" />
@@ -36,7 +36,6 @@ import type { AiWorkflowListItem } from '@/types'
 import WorkflowListCard from './components/WorkflowListCard.vue'
 import WorkflowDetailDrawer from './components/WorkflowDetailDrawer.vue'
 import WorkflowRunsDrawer from './components/WorkflowRunsDrawer.vue'
-import AiToolRegistryCard from './components/AiToolRegistryCard.vue'
 import WorkflowCreateDialog from './workflow-editor/WorkflowCreateDialog.vue'
 
 const router = useRouter()
@@ -90,10 +89,3 @@ function handleCreated(workflowKey: string) {
   router.push(`/ai/workflows/${workflowKey}/editor`)
 }
 </script>
-
-<style scoped>
-.workflow-registry__tools {
-  margin-top: 8px;
-  display: block;
-}
-</style>

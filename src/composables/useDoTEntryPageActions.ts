@@ -165,15 +165,17 @@ export function useDoTEntryPageActions(options: DoTEntryPageActionsOptions) {
       status: row.status === 'EXPIRED' ? 'EXPIRED' : 'ACTIVE',
       hasTodayRecord: row.hasTodayRecord,
       inHolding: row.inHolding,
+      hasActiveRecord: true,
+      currentPrice: row.currentPrice ?? null,
+      priceDirection: row.priceDirection ?? null,
+      changePct: row.changePct ?? null,
+      fetchIntervalSec: row.fetchIntervalSec ?? null,
+      divergence: row.divergence ?? null,
+      quoteReason: row.quoteReason ?? 'not_applicable',
+      quoteTime: row.quoteTime ?? null,
       createdAt: null,
       updatedAt: row.updatedAt,
     }
-  }
-
-  function openWatchAdd(): void {
-    watchItem.value = null
-    watchRenew.value = false
-    watchDialogVisible.value = true
   }
 
   function openWatchEdit(row: DoTEntry): void {
@@ -262,7 +264,6 @@ export function useDoTEntryPageActions(options: DoTEntryPageActionsOptions) {
     watchDialogVisible,
     watchItem,
     watchRenew,
-    openWatchAdd,
     openWatchEdit,
     openWatchRenew,
     handleRemoveWatch,

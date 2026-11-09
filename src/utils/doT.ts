@@ -20,6 +20,21 @@ function isGenericMessage(message: string): boolean {
   return message === '服务器内部错误' || message === 'success' || message === '请求失败'
 }
 
+/**
+ * A 股连续竞价时段（本地时区；周一~周五 09:30-11:30 / 13:00-15:00）
+ *
+ * 用于前端判断是否值得发起静默轮询：非交易时段后端虽返回 non_session，
+ * 但前端先拦一层可以彻底避免无意义的列表/统计请求。
+ * 不处理法定节假日（最多一次 non_session 请求，可接受）。
+ */
+export function isTradingSession(now: Date = new Date()): boolean {
+  const day = now.getDay()
+  if (day === 0 || day === 6) return false
+  const minutes = now.getHours() * 60 + now.getMinutes()
+  return (minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30)
+    || (minutes >= 13 * 60 && minutes < 15 * 60)
+}
+
 /** 剩余未回补数量（兼容列表瘦投影缺字段的情况） */
 export function remainingQty(record: DoTRecord): number {
   const remaining = Number(record.remainingQty)

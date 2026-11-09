@@ -204,8 +204,10 @@ const routes: RouteRecordRaw[] = [
           { path: 'skills', name: 'AiSkills', component: () => import('@/views/ai/SkillsManage.vue'), meta: { title: 'skills 管理' } },
           { path: 'modes', name: 'AiModes', component: () => import('@/views/ai/AiModeList.vue'), meta: { title: 'AI 智能体' } },
           { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: '智能体调试', noCache: true } },
-          // AI 工作流注册表：列表 + 编辑入口（工作流/版本节点、run、step trace、工具注册）
+          // AI 工作流注册表：列表 + 编辑入口（工作流/版本节点、run、step trace）
           { path: 'workflows', name: 'AiWorkflowRegistry', component: () => import('@/views/ai/WorkflowRegistry.vue'), meta: { title: 'AI 工作流' } },
+          // AI 工具注册清单（只读）：与工作流并列，查看工作流节点可调用的工具能力
+          { path: 'tools', name: 'AiToolRegistry', component: () => import('@/views/ai/AiToolRegistry.vue'), meta: { title: 'AI 工具注册' } },
           // AI 执行监控：工作流 / 智能体 / 技能的执行情况、次数、token 消耗与结果（只读，30s 轮询）
           { path: 'monitor', name: 'AiExecutionMonitor', component: () => import('@/views/ai/ExecutionMonitor.vue'), meta: { title: '执行监控' } },
           // AI 工作流审计查询（灰度期可观测入口，只读；支持 ?workflowKey= 预筛选）

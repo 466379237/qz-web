@@ -12,13 +12,11 @@ import type { DoTEntryStatus, DoTEntryType, DoTEntryTypeFilter } from '@/types/d
 export interface DoTEntryTypeMeta {
   label: string
   tagType: 'primary' | 'info'
-  /** 空态文案（按当前筛选说明「没有做T记录」还是「没有监听股票」） */
-  emptyText: string
 }
 
 export const DOT_ENTRY_TYPE_META: Record<DoTEntryType, DoTEntryTypeMeta> = {
-  RECORD: { label: '做T记录', tagType: 'primary', emptyText: '没有做T记录' },
-  WATCH: { label: '监听股票', tagType: 'info', emptyText: '没有监听股票' },
+  RECORD: { label: '做T记录', tagType: 'primary' },
+  WATCH: { label: '监听股票', tagType: 'info' },
 }
 
 export interface DoTEntryStatusMeta {
@@ -69,16 +67,14 @@ export function entryStatusTagType(status: DoTEntryStatus): DoTEntryStatusMeta['
   return DOT_ENTRY_STATUS_META[status]?.tagType ?? 'info'
 }
 
-/** 统一列表列配置（排序仅开放「最近活动」；其余列由单元格插槽渲染） */
+/** 统一列表列配置（不开放列排序，顺序由服务端按 updatedAt 倒序返回；单元格由插槽渲染） */
 export const DOT_ENTRY_COLUMNS: ColumnConfig[] = [
-  { prop: 'entryType', label: '类型', width: 96 },
-  { prop: 'stockName', label: '股票', minWidth: 150 },
-  { prop: 'status', label: '状态', width: 100 },
-  { prop: 'direction', label: '方向/时长', width: 100 },
-  { prop: 'price', label: '关键价格', minWidth: 150 },
-  { prop: 'realtime', label: '实时行情', minWidth: 160 },
-  { prop: 'monitor', label: '监听时段', width: 170 },
-  { prop: 'conditionOrder', label: '条件单', width: 90 },
-  { prop: 'note', label: '备注', minWidth: 120 },
-  { prop: 'updatedAt', label: '最近活动', width: 150, sortable: 'custom' },
+  { prop: 'entryType', label: '类型', width: 84, fixed: 'left' },
+  { prop: 'stockName', label: '股票', minWidth: 160, fixed: 'left' },
+  { prop: 'status', label: '状态', width: 96 },
+  { prop: 'price', label: '关键价格', minWidth: 170 },
+  { prop: 'realtime', label: '实时行情', minWidth: 170 },
+  { prop: 'monitor', label: '监听时段', width: 156 },
+  { prop: 'conditionOrder', label: '条件单', width: 84 },
+  { prop: 'note', label: '备注', minWidth: 140 },
 ]

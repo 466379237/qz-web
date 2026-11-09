@@ -205,7 +205,7 @@ import PlanListDialog from './PlanListDialog.vue'
 import ReviewPlanDialog from './ReviewPlanDialog.vue'
 // @ts-ignore - holidays.js 无类型声明
 import { getHolidayMap } from '@/utils/holidays'
-import { formatPrice } from '@/utils/format'
+import { formatPrice, formatDate } from '@/utils/format'
 
 const store = useWeeklyPlanStore()
 const eventStore = useCalendarEventStore()
@@ -244,9 +244,9 @@ const planMap = computed<Record<string, WeeklyPlan[]>>(() => {
   const map: Record<string, WeeklyPlan[]> = {}
   for (const plan of store.plans) {
     if (plan.planDate) {
-      // 标准化日期 key：后端返回的 planDate 可能是 ISO 格式 "2026-07-20T00:00:00.000Z"
-      // 需截取前 10 位变为 "2026-07-20" 以匹配 el-calendar 的 data.day 格式
-      const dateKey = plan.planDate.slice(0, 10)
+      // 标准化日期 key：后端 date 列序列化为 UTC ISO（如 "2026-11-14T16:00:00.000Z"），
+      // 直接截前 10 位会得到前一天；统一用 formatDate 按本地时区还原为 YYYY-MM-DD
+      const dateKey = formatDate(plan.planDate)
       if (!map[dateKey]) map[dateKey] = []
       map[dateKey].push(plan)
     }
@@ -290,7 +290,7 @@ const deliveryWarnings = computed(() => {
     .map((p) => {
       const isT1 = /70%/.test(p.content || '')
       return {
-        date: (p.planDate || '').slice(5, 10).replace('-', '/'),
+        date: p.planDate ? formatDate(p.planDate).slice(5, 10).replace('-', '/') : '',
         dayOffset: isT1 ? -1 : -2,
         label: isT1 ? '减仓至70%以下' : '减仓至80%以下',
       }

@@ -78,9 +78,26 @@
             </div>
           </div>
 
-          <ChatMessageItem v-for="m in store.messages" :key="m.uuid" :message="m" />
+          <ChatMessageItem
+            v-for="(m, i) in store.messages"
+            :key="m.uuid"
+            :message="m"
+            :question="previousQuestion(i)"
+          />
         </template>
       </div>
+
+      <!-- 通用确认卡片（非做T 工作流挂起） -->
+      <section v-if="genericConfirmation" class="chat-generic-confirm">
+        <div class="chat-generic-confirm__title">
+          需要确认：{{ genericConfirmationTitle }}
+        </div>
+        <pre class="chat-generic-confirm__body">{{ genericSummaryText }}</pre>
+        <div class="chat-generic-confirm__actions">
+          <el-button size="small" :loading="genericBusy" @click="onGenericReject">取消</el-button>
+          <el-button size="small" type="primary" :loading="genericBusy" @click="onGenericConfirm">确认</el-button>
+        </div>
+      </section>
 
       <!-- 做T 登记卡片区（确认前不落库） -->
       <DoTChatCard
@@ -195,6 +212,51 @@ watch(() => store.visible, (visible) => {
 /* ---------- 做T 聊天登记（P1：意图分流 + 确认卡片，确认前不落库） ---------- */
 const dotChat = useDoTChat()
 
+/** 非做T 的工作流确认卡片 */
+const WORKFLOW_CONFIRM_LABELS: Record<string, string> = {
+  channel_manage_v1: '渠道商操作确认',
+}
+const genericConfirmation = computed(() => {
+  const confirmation = store.confirmationRef
+  if (!confirmation || confirmation.workflowKey === 'dot_register_v1') return null
+  return confirmation
+})
+const genericConfirmationTitle = computed(
+  () => WORKFLOW_CONFIRM_LABELS[genericConfirmation.value?.workflowKey || ''] || genericConfirmation.value?.workflowKey || '',
+)
+const genericSummaryText = computed(() => {
+  const summary = genericConfirmation.value?.summary
+  if (!summary) return '请确认是否继续执行'
+  // 工作流可直接给字符串摘要（如渠道商操作预览），不必再包一层 JSON 引号
+  if (typeof summary === 'string') return summary.slice(0, 2000)
+  try {
+    return JSON.stringify(summary, null, 2).slice(0, 2000)
+  } catch {
+    return String(summary)
+  }
+})
+const genericBusy = ref(false)
+async function onGenericConfirm() {
+  genericBusy.value = true
+  try {
+    await store.confirmAction('approve')
+  } catch (e: any) {
+    ElMessage.error(e?.message || '确认失败')
+  } finally {
+    genericBusy.value = false
+  }
+}
+async function onGenericReject() {
+  genericBusy.value = true
+  try {
+    await store.confirmAction('reject')
+  } catch (e: any) {
+    ElMessage.error(e?.message || '取消失败')
+  } finally {
+    genericBusy.value = false
+  }
+}
+
 /** 卡片上改价格/数量/时间后重算预览 */
 function onDotDraftChange(patch: Partial<DoTChatDraft>) {
   dotChat.updateDraft(patch)
@@ -247,6 +309,15 @@ function scrollToBottom() {
   })
 }
 
+/** 分享时带上该回答对应的提问：向前找最近一条用户消息 */
+function previousQuestion(index: number): string | undefined {
+  for (let i = index - 1; i >= 0; i--) {
+    const item = store.messages[i]
+    if (item?.role === 'user') return item.content
+  }
+  return undefined
+}
+
 /**
  * textarea 随内容长高（1~5 行）
  * 先置 auto 再读 scrollHeight，读数才准；不足一行时兜底到最小高度，避免出现滚动条
@@ -269,13 +340,7 @@ async function onSend() {
   sending.value = true
   scrollToBottom()
   try {
-    // 做T 意图分流：命中则由确认卡片接管（不走闲聊 SSE）
-    const dotHandled = await dotChat.handleMessage(text)
-    if (dotHandled) {
-      // 指令在会话里留一条气泡；卡片承载追问与确认
-      store.appendLocalMessage(text)
-      return
-    }
+    // 意图路由与做T 分流已在后端编排服务完成，这里只负责发消息
     await store.send(text)
   } finally {
     sending.value = false
@@ -598,6 +663,37 @@ onMounted(() => {
   color: #a6aebd;
   font-size: 12px;
   padding: 30px 0;
+}
+
+/* ---------- 通用确认卡片 ---------- */
+.chat-generic-confirm {
+  margin: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid #f3d19e;
+  border-radius: 10px;
+  background: #fdf6ec;
+  flex-shrink: 0;
+}
+.chat-generic-confirm__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #b88230;
+  margin-bottom: 6px;
+}
+.chat-generic-confirm__body {
+  margin: 0 0 8px;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #7a5b24;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chat-generic-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 /* ---------- 动画 ---------- */

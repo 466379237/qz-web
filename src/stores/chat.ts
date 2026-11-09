@@ -7,9 +7,13 @@ import {
   updateConversation,
   deleteConversation,
   askStream,
+  confirmChat,
   type ChatConversation,
   type ChatMessage,
   type ChatContextSummary,
+  type ChatRouteDecision,
+  type ChatExecutionStep,
+  type ChatConfirmation,
 } from '@/api/chat'
 
 /**
@@ -27,6 +31,10 @@ export const useChatStore = defineStore('chat', () => {
   /** 本次回答注入的数据摘要（折叠展示「这次用了什么数据」） */
   const currentContext = ref<ChatContextSummary | null>(null)
   const errorMsg = ref('')
+  /** 本轮路由决策 / 执行步骤 / 待确认卡片 */
+  const routeRef = ref<ChatRouteDecision | null>(null)
+  const stepsRef = ref<ChatExecutionStep[]>([])
+  const confirmationRef = ref<ChatConfirmation | null>(null)
 
   let controller: AbortController | null = null
 
@@ -75,6 +83,9 @@ export const useChatStore = defineStore('chat', () => {
       messages.value = []
       currentContext.value = null
       errorMsg.value = ''
+      routeRef.value = null
+      stepsRef.value = []
+      confirmationRef.value = null
       return res.data
     }
     throw new Error(res.message || '新建会话失败')
@@ -84,11 +95,21 @@ export const useChatStore = defineStore('chat', () => {
     currentUuid.value = uuid
     currentContext.value = null
     errorMsg.value = ''
+    routeRef.value = null
+    stepsRef.value = []
+    confirmationRef.value = null
     loading.value = true
     try {
       const res = await getConversation(uuid, 50)
       if (res.code === 0 && res.data) {
         messages.value = res.data.messages || []
+        // 刷新/重进会话：恢复未处理的确认卡片
+        const waitingMessage = [...messages.value]
+          .reverse()
+          .find((item) => item.status === 'waiting_approval' && item.orchestration?.confirmation?.approvalId)
+        confirmationRef.value = waitingMessage?.orchestration?.confirmation ?? null
+        routeRef.value = waitingMessage?.orchestration?.route ?? null
+        stepsRef.value = waitingMessage?.orchestration?.executions ?? []
       }
     } finally {
       loading.value = false
@@ -123,6 +144,10 @@ export const useChatStore = defineStore('chat', () => {
     if (!currentUuid.value) await createNew()
     const uuid = currentUuid.value
     if (!uuid) return
+
+    routeRef.value = null
+    stepsRef.value = []
+    confirmationRef.value = null
 
     // 本地先落两条消息，用户能立刻看到自己的问题和「正在思考」
     messages.value.push({
@@ -176,6 +201,28 @@ export const useChatStore = defineStore('chat', () => {
             const m = messages.value[aiIndex]
             if (m) m.contextSummary = ctx
           },
+          onRoute: (route) => {
+            routeRef.value = route
+            const m = messages.value[aiIndex]
+            if (m) m.orchestration = { ...(m.orchestration || {}), route }
+          },
+          onStep: (step) => {
+            stepsRef.value.push(step)
+            const m = messages.value[aiIndex]
+            if (m) {
+              m.orchestration = {
+                ...(m.orchestration || {}),
+                executions: [...stepsRef.value],
+              }
+            }
+          },
+          onConfirm: (payload) => {
+            confirmationRef.value = payload
+            const m = messages.value[aiIndex]
+            if (m) {
+              m.orchestration = { ...(m.orchestration || {}), confirmation: payload }
+            }
+          },
           onDelta: (chunk) => {
             const m = messages.value[aiIndex]
             if (m) m.content += chunk
@@ -183,7 +230,14 @@ export const useChatStore = defineStore('chat', () => {
           onDone: (result) => {
             const m = messages.value[aiIndex]
             if (m) {
-              m.status = result?.status === 'aborted' ? 'aborted' : 'success'
+              const status = String(result?.status || 'success')
+              m.status = status === 'aborted'
+                ? 'aborted'
+                : status === 'waiting_approval'
+                  ? 'waiting_approval'
+                  : status === 'cancelled'
+                    ? 'cancelled'
+                    : 'success'
               m.durationMs = result?.durationMs ?? null
               m.pending = false
             }
@@ -226,6 +280,44 @@ export const useChatStore = defineStore('chat', () => {
     streaming.value = false
   }
 
+  /** 关闭确认卡片（不改变后端状态） */
+  function clearConfirmation() {
+    confirmationRef.value = null
+  }
+
+  /**
+   * 确认/取消挂起的工作流
+   * payload 仅做T 需要：用户可能改过价格/数量，提交最终草稿由后端再校验一次
+   */
+  async function confirmAction(action: 'approve' | 'reject', payload?: any) {
+    const conf = confirmationRef.value
+    const uuid = currentUuid.value
+    if (!conf || !conf.approvalId || !uuid) throw new Error('当前没有待确认的操作')
+
+    const messageUuid = conf.messageUuid
+      || [...messages.value].reverse().find((item) => item.role === 'assistant')?.uuid
+      || ''
+    const res = await confirmChat(uuid, conf.approvalId, {
+      action,
+      messageUuid,
+      payload,
+    })
+    if (res.code !== 0) throw new Error(res.message || '确认失败')
+
+    const message = messages.value.find((item) => item.uuid === messageUuid)
+    if (message) {
+      message.content = res.data?.content || (action === 'reject' ? '已取消' : '已执行完成')
+      message.status = action === 'reject' ? 'cancelled' : 'success'
+      message.orchestration = {
+        ...(message.orchestration || {}),
+        confirmation: { ...(message.orchestration?.confirmation || conf), status: action === 'reject' ? 'cancelled' : 'approved' },
+      }
+    }
+    // 保留 confirmation 供卡片展示「已完成/已取消」，用户点完成后由 dismissCard 清理
+    confirmationRef.value = { ...conf, status: action === 'reject' ? 'cancelled' : 'approved' }
+    return res
+  }
+
   /**
    * 追加一条本地用户消息（不做任何请求）
    * 为什么：做T 卡片流程不走 SSE，但用户的指令仍要在会话里留一条气泡。
@@ -258,6 +350,9 @@ export const useChatStore = defineStore('chat', () => {
     streaming,
     currentContext,
     errorMsg,
+    routeRef,
+    stepsRef,
+    confirmationRef,
     toggle,
     close,
     loadConversations,
@@ -267,6 +362,8 @@ export const useChatStore = defineStore('chat', () => {
     renameConversation,
     send,
     stop,
+    confirmAction,
+    clearConfirmation,
     appendLocalMessage,
   }
 })

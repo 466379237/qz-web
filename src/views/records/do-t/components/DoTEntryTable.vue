@@ -17,6 +17,7 @@
     :row-key="doTEntryRowKey"
     :tree-props="{ children: 'children' }"
     :expand-row-keys="expandedKeysRef"
+    :row-class-name="rowClassName"
     stripe
     show-selection
     show-actions
@@ -25,7 +26,6 @@
     @selection-change="(rows) => emit('selection-change', rows)"
     @page-change="(p) => emit('page-change', p)"
     @size-change="(s) => emit('size-change', s)"
-    @sort-change="(sort) => emit('sort-change', sort)"
     @expand-change="handleExpandChange"
   >
     <template #col-entryType="{ row }">
@@ -48,13 +48,6 @@
     <template #col-status="{ row }">
       <el-tag size="small" :type="entryStatusTagType(row.status)">{{ entryStatusLabel(row.status) }}</el-tag>
       <div v-if="row.isGroup && row.statusSummary" class="dot-entry__sub">{{ row.statusSummary }}</div>
-    </template>
-
-    <template #col-direction="{ row }">
-      <span v-if="row.entryType === 'RECORD'" class="dot-entry__direction">
-        {{ row.directionSummary || directionShortLabel(row.direction) }}
-      </span>
-      <span v-else class="dot-entry__duration">{{ durationLabel(row.monitorDuration) }}</span>
     </template>
 
     <template #col-price="{ row }">
@@ -89,7 +82,9 @@
 
     <template #col-note="{ row }">{{ row.note || '-' }}</template>
 
-    <template #col-updatedAt="{ row }">{{ row.updatedAt || '-' }}</template>
+    <template #empty>
+      <slot name="empty">{{ emptyText }}</slot>
+    </template>
 
     <template #action="{ row }">
       <DoTEntryActionCell
@@ -125,8 +120,6 @@ import {
   conditionLabel,
   conditionSummaryTagType,
   conditionTagType,
-  directionShortLabel,
-  durationLabel,
   remainingClass,
   typeLabelOf,
   typeMetaOf,
@@ -160,7 +153,6 @@ const emit = defineEmits<{
   'selection-change': [rows: DoTEntry[]]
   'page-change': [page: number]
   'size-change': [size: number]
-  'sort-change': [sort: { prop: string; order: string | null }]
   'open-detail': [row: DoTEntry]
   'open-drawer': [row: DoTEntry]
   'mark-condition': [row: DoTEntry]
@@ -177,6 +169,13 @@ const { expandedKeysRef, handleExpandChange, canExpandAll, expandAll, collapseAl
 /** 父行与子行均可勾选：父行选中会级联选中全部子行，半选态交给 el-table */
 function selectable(row: DoTEntry): boolean {
   return Boolean(row.id)
+}
+
+/** 行级视觉区分：未完成做T（需盯盘）与做T中的监听行加左侧色条 */
+function rowClassName(row: DoTEntry): string {
+  if (row.entryType === 'WATCH') return row.status === 'MONITORING' ? 'dot-entry-row--watch' : ''
+  if (row.status === 'PENDING_BUY' || row.status === 'PENDING_SELL') return 'dot-entry-row--pending'
+  return ''
 }
 
 /** 点股票名：做T 打开详情，监听打开编辑；父行点名称等同于「打开该股」 */
@@ -231,5 +230,17 @@ defineExpose({
 .dot-entry__hint {
   font-size: 11px;
   color: var(--text-tertiary);
+}
+
+/*
+ * 行级色条：BaseTable 渲染的 tr 不在本组件模板内，必须用 :deep 才能命中；
+ * 只加左侧 inset 阴影，不覆盖斑马纹背景，避免使用 !important。
+ */
+:deep(.el-table__body tr.dot-entry-row--pending > td:first-child) {
+  box-shadow: inset 3px 0 0 var(--el-color-warning);
+}
+
+:deep(.el-table__body tr.dot-entry-row--watch > td:first-child) {
+  box-shadow: inset 3px 0 0 var(--el-color-primary);
 }
 </style>

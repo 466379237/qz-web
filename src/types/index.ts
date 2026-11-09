@@ -811,8 +811,26 @@ export interface WatchlistItem {
   watchLevel?: string | null
   /** 该股「符合」的评估条件（关注/持有原因）：value 为字典值、label 为字典标签 */
   assessmentMet?: Array<{ value: string; label: string }>
+  /* ---------- 实时行情（仅 GET /watchlist?withQuote=1 时返回，与做T列表同源） ---------- */
+  currentPrice?: number | null
+  priceDirection?: 'up' | 'down' | 'flat' | null
+  changePct?: number | null
+  fetchIntervalSec?: number | null
+  divergence?: 'top' | 'bottom' | null
+  quoteReason?: string | null
+  quoteTime?: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** 通用实时行情快照（关注股票页关注/监听行共用，与做T列表同源） */
+export interface StockQuoteSnapshot {
+  currentPrice?: number | null
+  priceDirection?: 'up' | 'down' | 'flat' | null
+  changePct?: number | null
+  divergence?: 'top' | 'bottom' | null
+  quoteReason?: string | null
+  quoteTime?: string | null
 }
 
 // ---------- 股池轮次记录 ----------
@@ -2117,8 +2135,8 @@ export interface AiToolDetail extends AiToolListItem {
 // AI 工作流编辑器（E1：画布 + 草稿）
 // ============================================================
 
-/** 工作流节点类型（P0 闭集 + C-B branch 多路分支 + C-C batch 批量容器） */
-export type AiWorkflowNodeType = 'start' | 'llm' | 'rule' | 'tool' | 'validate' | 'branch' | 'batch' | 'end'
+/** 工作流节点类型（P0 闭集 + branch 分支 + batch 批量容器 + workflow 子工作流） */
+export type AiWorkflowNodeType = 'start' | 'llm' | 'rule' | 'tool' | 'validate' | 'branch' | 'batch' | 'approval' | 'workflow' | 'end'
 
 /** 节点失败策略（inherit = 继承全局，等价于 C-A 之前的默认行为） */
 export type AiWorkflowNodeOnErrorPolicy = 'inherit' | 'fail' | 'skip' | 'continue' | 'fallback'
@@ -2201,6 +2219,12 @@ export interface AiWorkflowEditorMeta {
   forbiddenConfigKeys: string[]
   ruleHandlers: AiWorkflowRuleHandlerMeta[]
   toolKeys: Array<{ toolKey: string; toolName: string; toolGroup: string; aiEnabled: boolean; readOnly: boolean }>
+  /** llm 节点下拉可选的智能体（ai_modes，含停用项用于提示） */
+  aiModes: Array<{ id: number; modeName: string; enabled: boolean; runMode: string }>
+  /** llm 节点下拉可选的大模型（ai_models，含停用项用于提示） */
+  aiModels: Array<{ id: number; modelName: string; model: string; enabled: boolean; isDefault: boolean }>
+  /** workflow 节点下拉可选的子工作流（仅已发布且有当前版本） */
+  workflowKeys: Array<{ workflowKey: string; workflowName: string; description: string | null; bizScene: string }>
   engineLimits: { maxSteps: number; maxLlmCalls: number; nodeTimeoutMs: number }
 }
 

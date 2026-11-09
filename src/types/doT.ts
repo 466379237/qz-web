@@ -356,6 +356,16 @@ export interface DoTWatchItem {
   hasTodayRecord: boolean
   /** 是否在当前持仓（用于「非持仓」标签） */
   inHolding: boolean
+  /** 是否存在未完成做T 记录：true 归「日内做T」页，false 归「关注股票」页 */
+  hasActiveRecord: boolean
+  /* ---------- 实时行情（仅 withQuote=1 时回填，与做T列表同源） ---------- */
+  currentPrice: number | null
+  priceDirection: 'up' | 'down' | 'flat' | null
+  changePct: number | null
+  fetchIntervalSec: number | null
+  divergence: 'top' | 'bottom' | null
+  quoteReason: DoTQuoteReason
+  quoteTime: string | null
   createdAt: string | null
   updatedAt: string | null
 }
@@ -591,6 +601,8 @@ export interface DoTAlertItem {
   read: boolean
   mutedUntil: string | null
   triggeredAt: string
+  /** 监听类提醒：该股当前是否仍有未完成做T记录（决定「前往处理」跳做T页还是关注股票页） */
+  hasActiveRecord: boolean
 }
 
 /** 提醒列表查询（since 默认今日 00:00；limit 默认 50、上限 200） */

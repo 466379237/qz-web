@@ -88,6 +88,9 @@ export function buildBatchFrames(nodes: FlowNode[], edges: FlowEdge[]): FlowNode
       style: {
         width: `${Math.max(FRAME_MIN_WIDTH, maxX - minX + FRAME_PAD_X * 2)}px`,
         height: `${maxY - minY + FRAME_PAD_TOP + FRAME_PAD_BOTTOM}px`,
+        // Vue Flow 默认给 .vue-flow__node 设了 pointer-events:all，派生框会吃掉整块容器的
+        // 右键菜单/平移/空白点击；内联 none 让容器区域的事件穿透到画布
+        pointerEvents: 'none',
       },
       // 派生节点不参与任何编辑动作
       draggable: false,
@@ -136,6 +139,27 @@ export function batchFrameSummary(data: BatchFrameData | null | undefined): stri
   if (data.sourceVar) parts.push(data.sourceVar)
   if (data.aggregateType) parts.push(`聚合 ${data.aggregateType}`)
   return parts.join(' · ')
+}
+
+/**
+ * 落点是否落在某个批量容器框内（新增节点自动归属容器）
+ *
+ * 包围盒算法与 buildBatchFrames 保持一致，否则会出现「看着在框里、实际没归属」的错位。
+ * 返回 null 表示落在容器外，由调用方决定是否清空 parentBatchKey。
+ */
+export function findBatchKeyAt(nodes: FlowNode[], position: { x: number; y: number }): string | null {
+  for (const batch of nodes.filter((node) => node.data?.nodeType === 'batch')) {
+    const members = batchMembersOf(nodes, batch.id).filter(
+      (node) => node.position && Number.isFinite(node.position.x) && Number.isFinite(node.position.y),
+    )
+    if (!members.length) continue
+    const minX = Math.min(...members.map((node) => node.position.x)) - FRAME_PAD_X
+    const minY = Math.min(...members.map((node) => node.position.y)) - FRAME_PAD_TOP
+    const maxX = Math.max(...members.map((node) => node.position.x + NODE_WIDTH)) + FRAME_PAD_X
+    const maxY = Math.max(...members.map((node) => node.position.y + NODE_HEIGHT)) + FRAME_PAD_BOTTOM
+    if (position.x >= minX && position.x <= maxX && position.y >= minY && position.y <= maxY) return batch.id
+  }
+  return null
 }
 
 /** 判断一个节点是否属于某个容器（供交互提示使用） */

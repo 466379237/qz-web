@@ -167,6 +167,7 @@ export function validateGraph(
     }
     if (type === 'rule' && !node.data?.handlerKey) push(`${node.id} 是规则节点，必须选择 handlerKey`, node.id)
     if (type === 'tool' && !node.data?.handlerKey) push(`${node.id} 是工具节点，必须选择 tool_key`, node.id)
+    if (type === 'llm') checkLlmNode(node, meta, push)
     if (type === 'branch') checkBranchNode(node, outgoing, push)
     for (const message of checkConfigKeys(node, meta)) push(message, node.id)
   }
@@ -311,6 +312,50 @@ function checkConditionArgs(
   if ((conditionKey === 'var.gte' || conditionKey === 'var.lte') && args.value !== undefined
     && !Number.isFinite(Number(args.value))) {
     push(`branch 节点 ${node.id} 的边 ${key} 的 value 必须是数值（${conditionKey}）`, node.id, key)
+  }
+}
+
+/**
+ * llm 节点静态引用校验（与后端 assertLlmNodeReferences 同口径）
+ *
+ * 只检查写死的 modeId/modelId：按入参/批次项取模式的节点在定义期无法知道实际 id，
+ * 不在这里拦截；未指定智能体的历史定义也保持可保存。
+ */
+function checkLlmNode(
+  node: FlowNode,
+  meta: AiWorkflowEditorMeta | null,
+  push: (message: string, nodeKey?: string, edgeKey?: string) => void,
+): void {
+  const config = (node.data?.config ?? {}) as Record<string, any>
+  const directModel = config.directModel === true || String(config.directModel ?? '') === 'true'
+  const modeFromInput = String(config.modeFromInput ?? '').trim()
+  const modeFromItem = String(config.modeFromItem ?? '').trim()
+
+  const modeId = Number(config.modeId)
+  const hasModeId = Number.isFinite(modeId) && modeId > 0
+  if (hasModeId && Array.isArray(meta?.aiModes)) {
+    const mode = meta.aiModes.find((item) => Number(item.id) === Math.floor(modeId))
+    if (!mode) push(`llm 节点 ${node.id} 引用的智能体 #${modeId} 不存在`, node.id)
+    else if (!mode.enabled) push(`llm 节点 ${node.id} 引用的智能体「${mode.modeName}」已停用`, node.id)
+  }
+  if (hasModeId && (modeFromInput || modeFromItem)) {
+    push(`llm 节点 ${node.id} 同时配置了静态智能体与按入参/批次项取模式，只能二选一`, node.id)
+  }
+
+  const modelId = Number(config.modelId)
+  const hasModelId = Number.isFinite(modelId) && modelId > 0
+  if (hasModelId && Array.isArray(meta?.aiModels)) {
+    const model = meta.aiModels.find((item) => Number(item.id) === Math.floor(modelId))
+    if (!model) push(`llm 节点 ${node.id} 引用的大模型 #${modelId} 不存在`, node.id)
+    else if (!model.enabled) push(`llm 节点 ${node.id} 引用的大模型「${model.modelName}」已停用`, node.id)
+  }
+
+  if (directModel) {
+    const modelFromInput = String(config.modelFromInput ?? '').trim()
+    const modelFromItem = String(config.modelFromItem ?? '').trim()
+    if (!hasModelId && !modelFromInput && !modelFromItem) {
+      push(`llm 节点 ${node.id} 为直连模型，但缺少 modelId（或 modelFromInput/modelFromItem）`, node.id)
+    }
   }
 }
 

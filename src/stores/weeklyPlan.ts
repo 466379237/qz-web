@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getWeeklyPlans, createWeeklyPlan as createPlanApi, updatePlanStatus as updateStatusApi, reviewWeeklyPlan as reviewPlanApi, deleteWeeklyPlan as deletePlanApi, updateWeeklyPlan as updatePlanApi, generateReminderPlans as generateReminderPlansApi, getCalendarOverview } from '@/api/weeklyPlan'
 import type { WeeklyPlan, WeeklyPlanDto, ReviewPlanDto, PaginatedData, DeliveryDateInfo } from '@/types'
+import { formatDate } from '@/utils/format'
 
 export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
   const plans = ref<WeeklyPlan[]>([])
@@ -111,9 +112,9 @@ export const useWeeklyPlanStore = defineStore('weeklyPlan', () => {
     await fetchOverview()
   }
 
-  /** 根据日期获取计划列表（标准化日期 key，兼容 ISO 格式） */
+  /** 根据日期获取计划列表（用 formatDate 归一化，兼容 Date/ISO 与本地时区） */
   function getPlansByDate(dateStr: string) {
-    return plans.value.filter(p => p.planDate?.slice(0, 10) === dateStr)
+    return plans.value.filter(p => p.planDate && formatDate(p.planDate) === dateStr)
   }
 
   return {

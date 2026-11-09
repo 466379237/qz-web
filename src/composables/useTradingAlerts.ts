@@ -97,17 +97,21 @@ export function useTradingAlerts() {
     }
   }
 
-  /** 「前往处理」：记录类带 recordId + 方向自动开抽屉；监听类只带代码筛选 */
+  /** 「前往处理」：记录类带 recordId + 方向自动开抽屉；监听类按是否做T中分流到做T页 / 关注股票页 */
   function buildTarget(alert: DoTAlertItem): { path: string; query: Record<string, string> } {
     const query: Record<string, string> = { stockCode: alert.stockCode }
     if (alert.stockName) query.stockName = alert.stockName
     if (alert.recordId) {
       query.recordId = String(alert.recordId)
       if (alert.direction) query.direction = alert.direction
-    } else {
-      query.entryType = 'WATCH'
+      return { path: '/records/do-t', query }
     }
-    return { path: '/records/do-t', query }
+    // 监听类：仍在做T中的留在做T页；非做T监听已并入关注股票页
+    if (alert.watchId && alert.hasActiveRecord) {
+      query.entryType = 'WATCH'
+      return { path: '/records/do-t', query }
+    }
+    return { path: '/investment/stocks', query: { rowType: 'DOT_WATCH', stockCode: alert.stockCode } }
   }
 
   /** 展示队首；关闭后延迟 300ms 再展示下一条，避免动画重叠 */

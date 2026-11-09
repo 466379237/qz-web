@@ -109,8 +109,13 @@ export function useDoTEntryFilters() {
   function applyRouteQuery(): void {
     const dateFrom = typeof route.query.dateFrom === 'string' ? route.query.dateFrom : ''
     const dateTo = typeof route.query.dateTo === 'string' ? route.query.dateTo : ''
+    const isWatchAlert = route.query.entryType === 'WATCH'
+    // 外部跳转未带筛选时不改动当前筛选（保留用户在页内的筛选习惯）
+    if (!dateFrom && !isWatchAlert) return
+    // 带筛选跳转时先重置，避免 keep-alive 页面沿用旧日期/关键词把目标行藏起来
+    Object.assign(filters, emptyFilters())
     if (dateFrom) filters.dateRange = [dateFrom, dateTo || dateFrom]
-    if (route.query.entryType === 'WATCH') {
+    if (isWatchAlert) {
       filters.entryType = 'WATCH'
       const stockCode = typeof route.query.stockCode === 'string' ? route.query.stockCode.trim() : ''
       if (stockCode) filters.stockCode = stockCode

@@ -17,6 +17,20 @@
 
         <div v-if="message.status === 'error'" class="chat-msg__error">生成失败：{{ message.content || '请重试' }}</div>
         <div v-else-if="message.status === 'aborted'" class="chat-msg__aborted">已停止生成</div>
+        <div v-else-if="message.status === 'cancelled'" class="chat-msg__aborted">已取消</div>
+        <div v-else-if="message.status === 'waiting_approval'" class="chat-msg__waiting">等待你确认后继续</div>
+
+        <!-- 工作流编排：识别成什么、调了哪个能力、执行是否成功 -->
+        <el-collapse v-if="orchestrationLines.length" class="chat-msg__ctx">
+          <el-collapse-item name="orchestration">
+            <template #title>
+              <span class="chat-msg__ctx-title">{{ orchestrationTitle }}</span>
+            </template>
+            <div class="chat-msg__ctx-list">
+              <div v-for="(item, i) in orchestrationLines" :key="i">{{ item }}</div>
+            </div>
+          </el-collapse-item>
+        </el-collapse>
 
         <!-- 这次用了什么数据：可折叠，方便核查 AI 有没有瞎编 -->
         <el-collapse v-if="contextLines.length" class="chat-msg__ctx">
@@ -37,12 +51,20 @@
           <span v-if="message.durationMs" class="chat-msg__meta">{{ (message.durationMs / 1000).toFixed(1) }}s</span>
           <span class="chat-msg__disclaimer">仅供参考，不构成投资建议</span>
           <el-button
-            v-if="message.role === 'assistant' && message.status === 'success' && message.content"
+            v-if="canCopy"
             link
             size="small"
             class="chat-msg__copy"
             @click="copy"
           >复制</el-button>
+          <!-- 分享：把提问、调用方法、入参出参与回答一起复制，仅白名单账号可用 -->
+          <el-button
+            v-if="canShare"
+            link
+            size="small"
+            class="chat-msg__copy"
+            @click="share"
+          >分享</el-button>
         </div>
       </template>
     </div>
@@ -55,10 +77,19 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { ElMessage } from 'element-plus'
 import type { ChatMessage } from '@/api/chat'
+import { useAuthStore } from '@/stores/auth'
+import { buildChatShareText } from '@/utils/chatShare'
 
-const props = defineProps<{ message: ChatMessage }>()
+const props = defineProps<{ message: ChatMessage; question?: string }>()
+
+const authStore = useAuthStore()
 
 const isUser = computed(() => props.message.role === 'user')
+
+/** 生成结束后即可复制（含停止/取消的回答），流式中不显示 */
+const canCopy = computed(() => !isUser.value && !!props.message.content && props.message.status !== 'streaming')
+/** 分享额外要求回答成功，并且当前账号具备 chat:share 能力位 */
+const canShare = computed(() => canCopy.value && props.message.status === 'success' && authStore.canShareChat)
 
 /** AI 输出走 markdown → 必须过 DOMPurify，防止模型被诱导输出脚本 */
 const rendered = computed(() => {
@@ -70,6 +101,31 @@ const rendered = computed(() => {
   } catch {
     return DOMPurify.sanitize(raw.replace(/\n/g, '<br/>'))
   }
+})
+
+/** 编排信息转成人话列表 */
+const orchestrationLines = computed(() => {
+  const orchestration = props.message.orchestration
+  if (!orchestration) return []
+  const out: string[] = []
+  if (orchestration.route) {
+    const route = orchestration.route
+    const typeLabel = route.type === 'workflow' ? '工作流' : route.type === 'tool' ? '工具' : '闲聊'
+    out.push(`识别为：${typeLabel}${route.targetKey ? ` · ${route.targetKey}` : ''}`)
+  }
+  for (const step of orchestration.executions ?? []) {
+    const status = step.status === 'SUCCESS' ? '成功' : step.status === 'FAILED' ? '失败' : String(step.status ?? '')
+    out.push(`${step.targetKey}：${status}${step.runId ? `（run ${step.runId}）` : ''}`)
+  }
+  if (orchestration.confirmation) out.push(`待确认：${orchestration.confirmation.workflowKey}`)
+  return out
+})
+
+const orchestrationTitle = computed(() => {
+  const route = props.message.orchestration?.route
+  if (route?.type === 'workflow') return `本次处理：工作流 · ${route.targetKey}`
+  if (route?.type === 'tool') return `本次处理：工具 · ${route.targetKey}`
+  return '本次处理过程'
 })
 
 /** 数据摘要转成人话列表 */
@@ -98,6 +154,16 @@ async function copy() {
   try {
     await navigator.clipboard.writeText(props.message.content)
     ElMessage.success('已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择文本')
+  }
+}
+
+/** 分享：完整复制提问、调用详情与回答 */
+async function share() {
+  try {
+    await navigator.clipboard.writeText(buildChatShareText(props.message, props.question))
+    ElMessage.success('已复制分享内容（含调用详情）')
   } catch {
     ElMessage.warning('复制失败，请手动选择文本')
   }
@@ -233,6 +299,11 @@ async function copy() {
   margin-top: 6px;
   font-size: 12px;
   color: #8a93a6;
+}
+.chat-msg__waiting {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #d48806;
 }
 .chat-msg__ctx {
   margin-top: 6px;

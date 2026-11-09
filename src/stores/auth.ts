@@ -17,6 +17,8 @@ export const useAuthStore = defineStore('auth', () => {
    * 只看后端下发的能力位，不在前端硬编码用户名/角色——白名单统一在 qz-backend/.env
    */
   const canViewAnalytics = computed(() => (user.value?.permissions ?? []).includes('analytics:view'))
+  /** 是否可分享带调用详情的 AI 回答（能力位 chat:share，白名单见后端 .env） */
+  const canShareChat = computed(() => (user.value?.permissions ?? []).includes('chat:share'))
 
   /**
    * 登录态校验结果的有效期
@@ -163,5 +165,5 @@ export const useAuthStore = defineStore('auth', () => {
     return changePasswordApi(dto)
   }
 
-  return { token, user, isAuthenticated, isSuperAdmin, canViewAnalytics, initAuth, verifyToken, login, logout, changePassword }
+  return { token, user, isAuthenticated, isSuperAdmin, canViewAnalytics, canShareChat, initAuth, verifyToken, login, logout, changePassword }
 })

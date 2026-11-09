@@ -59,6 +59,21 @@
             default-first-option
             :placeholder="field.placeholder"
           />
+          <el-select
+            v-else-if="field.kind === 'select'"
+            v-model="form.config[field.key]"
+            filterable
+            clearable
+            :placeholder="field.placeholder"
+          >
+            <el-option
+              v-for="option in field.options ?? []"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+              :disabled="option.disabled"
+            />
+          </el-select>
           <el-input
             v-else-if="field.kind === 'textarea'"
             v-model="form.config[field.key]"
@@ -116,6 +131,22 @@
       </el-form>
 
       <el-alert v-if="jsonError" type="error" :closable="false" :title="`${jsonError}（该项未写入画布）`" />
+      <!-- 选了固定智能体：模型/温度/提示词都由智能体配置决定，节点侧不再重复配置 -->
+      <el-alert
+        v-if="nodeType === 'llm' && llmUsesStaticAgent"
+        type="info"
+        :closable="false"
+        show-icon
+        title="已选智能体：大模型 / 温度 / 最大 token / 系统提示词由智能体配置决定，节点不再单独覆盖"
+      />
+      <!-- LLM 节点：说明当前会调用哪个智能体（静态/入参/批次项/回退/直连） -->
+      <el-alert
+        v-if="llmModeSource"
+        :type="llmModeSource.level"
+        :closable="false"
+        show-icon
+        :title="llmModeSource.text"
+      />
       <el-alert
         v-if="nodeType === 'tool'"
         type="info"
@@ -182,7 +213,7 @@ const emit = defineEmits<{
 
 const apply = (payload: NodeConfigPayload) => emit('apply', payload)
 
-const { form, nodeType, drawerTitle, handlerOptions, ruleHandlerDescription, fields, jsonError } = useNodeConfigForm({
+const { form, nodeType, drawerTitle, handlerOptions, ruleHandlerDescription, fields, llmUsesStaticAgent, llmModeSource, jsonError } = useNodeConfigForm({
   getNode: () => props.node,
   getMeta: () => props.meta,
   apply,

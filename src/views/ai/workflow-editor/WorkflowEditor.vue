@@ -82,6 +82,7 @@
       :edge="selectedEdge"
       :source-node="selectedEdgeSource"
       @save="updateEdgeConfig"
+      @delete="handleRemoveEdge"
     />
 
     <WorkflowVersionDialog
@@ -202,7 +203,7 @@ const history = useWorkflowHistory({
 })
 
 const {
-  addNode, updateNodeConfig, removeNode, connectEdge, updateEdgeConfig,
+  addNode, updateNodeConfig, removeNode, connectEdge, removeEdge, updateEdgeConfig,
   applyNodesChange, applyEdgesChange, updateNodePositions, autoLayout,
 } = useWorkflowGraphActions({
   nodes,
@@ -301,6 +302,13 @@ function handleSelectNode(nodeKey: string) {
 function handleSelectEdge(edgeId: string) {
   selectedEdgeId.value = edgeId
   edgeDialogVisible.value = true
+}
+
+/** 删除当前连线：改链路（如容器内插分支）时先拆旧边，弹窗由本层关闭 */
+function handleRemoveEdge() {
+  if (selectedEdge.value) removeEdge(selectedEdge.value.id)
+  edgeDialogVisible.value = false
+  selectedEdgeId.value = ''
 }
 
 /** 删除当前选中节点：图操作走 500 行拆分后的 graphActions，抽屉关闭在本层 */

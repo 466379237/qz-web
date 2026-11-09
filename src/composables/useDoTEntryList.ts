@@ -1,24 +1,23 @@
 import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { batchDeleteDoTEntries, getDoTEntries, getDoTStats } from '@/api/doT'
+import { batchDeleteDoTEntries, getDoTEntries } from '@/api/doT'
 import { useDoTRecords } from '@/composables/useDoTRecords'
-import { doTErrorMessage } from '@/utils/doT'
-import type { DoTBatchDeleteItem, DoTEntry, DoTEntryQuery, DoTStats } from '@/types/doT'
+import { doTErrorMessage, isTradingSession } from '@/utils/doT'
+import type { DoTBatchDeleteItem, DoTEntry, DoTEntryQuery } from '@/types/doT'
 
 /**
- * 统一列表的分页/排序/统计/选择逻辑（index.vue 只接线）
+ * 统一列表的分页/统计/选择逻辑（index.vue 只接线）
  *
  * 关键口径：
  *   - 列表走 /do-t/entries（服务端分页，两类归并后再分页）；
- *   - 统计走 /do-t/stats，且**剔除 entryType/status**（统计条始终展示两类合计），
- *     其余筛选（日期/代码/关键词/条件单）与列表共用，保证口径一致；
+ *   - 统计汇总条已下线，本页不再请求 /do-t/stats；
  *   - 批量条件单只允许勾选 RECORD 行（WATCH 行由表格 selectable 禁用）。
  */
 
 export const ENTRY_PAGE_SIZES = [20, 50, 100]
 const DEFAULT_PAGE_SIZE = 20
-
-const SORT_FIELDS: NonNullable<DoTEntryQuery['sortField']>[] = ['updatedAt', 'stockCode', 'status', 'openPrice']
+/** 自动静默刷新间隔（仅交易时段生效） */
+const AUTO_REFRESH_MS = 30_000
 
 export function useDoTEntryList(
   buildFilterQuery: () => DoTEntryQuery,
@@ -29,76 +28,56 @@ export function useDoTEntryList(
   const loadingRef = ref(false)
   const entriesRef = ref<DoTEntry[]>([])
   const totalRef = ref(0)
-  const statsRef = ref<DoTStats | null>(null)
-  const statsLoadingRef = ref(false)
   const page = ref(1)
   const pageSize = ref(DEFAULT_PAGE_SIZE)
-  const sortField = ref<NonNullable<DoTEntryQuery['sortField']>>('updatedAt')
-  const sortOrder = ref<'asc' | 'desc'>('desc')
   const selectedRows = ref<DoTEntry[]>([])
   const tableRef = ref<{ clearSelection: () => void } | null>(null)
 
-  /** 列表查询 = 筛选 + 分页 + 排序 */
+  /** 列表查询 = 筛选 + 分页 + 排序（无列排序，固定最近活动倒序，与后端默认一致） */
   function buildListQuery(): DoTEntryQuery {
     return {
       ...buildFilterQuery(),
       page: page.value,
       pageSize: pageSize.value,
-      sortField: sortField.value,
-      sortOrder: sortOrder.value,
+      sortField: 'updatedAt',
+      sortOrder: 'desc',
     }
   }
 
-  /** 统计查询：去掉类型/状态/分页/排序（统计条始终两类合计） */
-  function buildStatsQuery(): DoTEntryQuery {
-    const query = { ...buildFilterQuery() }
-    delete query.entryType
-    delete query.status
-    delete query.sortField
-    delete query.sortOrder
-    delete query.page
-    delete query.pageSize
-    return query
-  }
+  /** 请求序号：只接受最后一次请求的响应，避免静默刷新覆盖用户刚触发的新筛选结果 */
+  let entriesSeq = 0
 
-  async function loadEntries(): Promise<boolean> {
-    loadingRef.value = true
+  async function loadEntries(silent = false): Promise<boolean> {
+    const seq = ++entriesSeq
+    if (!silent) loadingRef.value = true
     try {
       const res = await getDoTEntries(buildListQuery())
+      if (seq !== entriesSeq) return false
       if (res.code !== 0) {
-        entriesRef.value = []
-        ElMessage.error(doTErrorMessage(res.code, res.message))
+        // 静默刷新失败保留上一帧数据，避免交易时段网络抖动导致列表被清空
+        if (!silent) {
+          entriesRef.value = []
+          ElMessage.error(doTErrorMessage(res.code, res.message))
+        }
         return false
       }
       entriesRef.value = res.data?.list ?? []
       totalRef.value = res.data?.total ?? 0
       return true
     } catch {
-      entriesRef.value = []
-      ElMessage.error('网络异常，列表加载失败')
+      if (seq === entriesSeq && !silent) {
+        entriesRef.value = []
+        ElMessage.error('网络异常，列表加载失败')
+      }
       return false
     } finally {
-      loadingRef.value = false
+      if (!silent && seq === entriesSeq) loadingRef.value = false
     }
   }
 
-  async function loadStats(): Promise<void> {
-    statsLoadingRef.value = true
-    try {
-      const res = await getDoTStats(buildStatsQuery())
-      statsRef.value = res.code === 0 ? (res.data ?? null) : null
-    } catch {
-      statsRef.value = null
-    } finally {
-      statsLoadingRef.value = false
-    }
-  }
-
-  /** 加载列表；withStats=true 时同步刷新统计（翻页/排序不重算统计） */
-  async function loadData(withStats = true): Promise<void> {
-    const ok = await loadEntries()
-    if (!ok || !withStats) return
-    await loadStats()
+  /** 加载数据：silent=true 用于自动轮询，不显示 loading、失败不清空数据 */
+  function loadData(silent = false): Promise<boolean> {
+    return loadEntries(silent)
   }
 
   function clearSelection(): void {
@@ -109,43 +88,27 @@ export function useDoTEntryList(
   function handleSearch(): void {
     page.value = 1
     clearSelection()
-    void loadData(true)
+    void loadData()
   }
 
   function handleReset(): void {
     resetFilters()
     page.value = 1
-    sortField.value = 'updatedAt'
-    sortOrder.value = 'desc'
     clearSelection()
-    void loadData(true)
+    void loadData()
   }
 
   function handlePageChange(value: number): void {
     page.value = value
     clearSelection()
-    void loadData(false)
+    void loadData()
   }
 
   function handleSizeChange(value: number): void {
     pageSize.value = value
     page.value = 1
     clearSelection()
-    void loadData(false)
-  }
-
-  /** el-table 排序事件 → 后端白名单字段；取消排序回到「最近活动倒序」 */
-  function handleSortChange(sort: { prop: string; order: string | null }): void {
-    if (!sort.order) {
-      sortField.value = 'updatedAt'
-      sortOrder.value = 'desc'
-    } else {
-      sortField.value = SORT_FIELDS.includes(sort.prop as any) ? (sort.prop as any) : 'updatedAt'
-      sortOrder.value = sort.order === 'ascending' ? 'asc' : 'desc'
-    }
-    page.value = 1
-    clearSelection()
-    void loadData(false)
+    void loadData()
   }
 
   /**
@@ -240,7 +203,7 @@ export function useDoTEntryList(
         `已删除 ${deleted?.total ?? rows.length} 条（做T记录 ${deleted?.deleted.records ?? 0} / 监听股票 ${deleted?.deleted.watches ?? 0}）`,
       )
       clearSelection()
-      await loadData(true)
+      await loadData()
       return true
     } catch {
       ElMessage.error('网络异常，批量删除失败')
@@ -248,24 +211,61 @@ export function useDoTEntryList(
     }
   }
 
+  /* ---------- 自动静默轮询（交易时段 + 页面可见 + 无勾选 + 无弹窗） ---------- */
+  let autoTimer: ReturnType<typeof setInterval> | null = null
+  let silentRunning = false
+  const autoPausedRef = ref(false)
+
+  /** 页面在弹窗/抽屉打开时调用，暂停自动轮询，避免表格在遮罩下重渲染 */
+  function setAutoRefreshPaused(paused: boolean): void {
+    autoPausedRef.value = paused
+  }
+
+  /** 静默刷新一轮：不显示 loading，失败保留旧数据 */
+  async function refreshSilently(): Promise<void> {
+    if (silentRunning || loadingRef.value) return
+    silentRunning = true
+    try {
+      await loadData(true)
+    } finally {
+      silentRunning = false
+    }
+  }
+
+  function startAutoRefresh(): void {
+    if (autoTimer) return
+    autoTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      if (autoPausedRef.value || selectedRows.value.length > 0) return
+      if (!isTradingSession()) return
+      void refreshSilently()
+    }, AUTO_REFRESH_MS)
+  }
+
+  function stopAutoRefresh(): void {
+    if (!autoTimer) return
+    clearInterval(autoTimer)
+    autoTimer = null
+  }
+
   return {
     loadingRef,
     entriesRef,
     totalRef,
-    statsRef,
-    statsLoadingRef,
     page,
     pageSize,
     selectedRows,
     tableRef,
     ENTRY_PAGE_SIZES,
     loadData,
+    startAutoRefresh,
+    stopAutoRefresh,
+    setAutoRefreshPaused,
     clearSelection,
     handleSearch,
     handleReset,
     handlePageChange,
     handleSizeChange,
-    handleSortChange,
     handleSelectionChange,
     closeRow,
     removeRows,

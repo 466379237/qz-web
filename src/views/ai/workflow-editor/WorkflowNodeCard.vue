@@ -23,10 +23,13 @@
     >{{ runLabel }}</span>
     <div class="wf-node-card__head">
       <span class="wf-node-card__icon">{{ icon }}</span>
-      <span class="wf-node-card__type">{{ typeLabel }}</span>
+      <span class="wf-node-card__name" :title="nodeName">{{ nodeName }}</span>
       <span class="wf-node-card__key">{{ id }}</span>
     </div>
-    <div class="wf-node-card__summary" :title="summary">{{ summary }}</div>
+    <div class="wf-node-card__summary">
+      <span class="wf-node-card__type">{{ typeLabel }}</span>
+      <span class="wf-node-card__text" :title="summary">{{ summary }}</span>
+    </div>
     <div v-if="hasBatchInfo" class="wf-node-card__chips">
       <span v-if="data.parentBatchKey" class="wf-node-card__chip">⧉ {{ data.parentBatchKey }}</span>
       <span v-if="data.batchMemberCount" class="wf-node-card__chip">成员 {{ data.batchMemberCount }}</span>
@@ -50,6 +53,8 @@ const props = defineProps<{
   id: string
   data: {
     nodeType?: AiWorkflowNodeType
+    /** 展示用节点名称（definition.nodeName），缺失时回退 nodeKey */
+    nodeName?: string
     handlerKey?: string | null
     config?: Record<string, any> | null
     parentBatchKey?: string | null
@@ -71,6 +76,8 @@ const HANDLE_POSITIONS = [
 ] as const
 const icon = computed(() => (nodeType.value ? NODE_TYPE_ICONS[nodeType.value] : '·'))
 const typeLabel = computed(() => (nodeType.value ? NODE_TYPE_LABELS[nodeType.value] ?? nodeType.value : '节点'))
+/** 节点名称：优先 data.nodeName，老数据缺失时回退 nodeKey，避免卡片只剩类型 */
+const nodeName = computed(() => String(props.data?.nodeName ?? '').trim() || props.id)
 const summary = computed(() => nodeSummary(props.data))
 const runStatus = computed(() => props.data?.runStatus)
 const hasBatchInfo = computed(() => Boolean(props.data?.parentBatchKey || props.data?.batchMemberCount || props.data?.batchIssueCount))
@@ -121,12 +128,27 @@ const runTitle = computed(() => {
   font-size: 12px;
   color: var(--text-secondary);
 }
-.wf-node-card__type {
-  font-weight: 600;
+/* 节点名称是卡片的标题：加粗 + 省略号，类型降级成摘要行的小标签 */
+.wf-node-card__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
+}
+.wf-node-card__type {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-base, #f5f7fa);
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 15px;
 }
 .wf-node-card__key {
-  margin-left: auto;
+  flex: none;
+  max-width: 88px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -135,12 +157,20 @@ const runTitle = computed(() => {
   color: var(--text-secondary);
 }
 .wf-node-card__summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 4px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.wf-node-card__text {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-secondary);
 }
 .wf-node-card__chips {
   display: flex;

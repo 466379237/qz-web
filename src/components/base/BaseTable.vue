@@ -18,11 +18,19 @@
       :row-key="rowKey"
       :tree-props="treeProps"
       :expand-row-keys="expandRowKeys"
+      :row-class-name="rowClassName"
       @row-click="handleRowClick"
       @selection-change="handleSelectionChange"
       @sort-change="handleSortChange"
       @expand-change="handleExpandChange"
     >
+      <!-- 自定义空态：页面可通过 #empty 插槽放操作按钮，默认回退 emptyText -->
+      <template #empty>
+        <slot name="empty">
+          <span>{{ emptyText }}</span>
+        </slot>
+      </template>
+
       <!-- 多选列 -->
       <el-table-column
         v-if="showSelection"
@@ -189,6 +197,9 @@ defineExpose({
  * @prop showIndex - 是否显示序号列，默认 false
  * @prop showColumnSettings - 是否启用列配置功能（显示/隐藏/排序），默认 false
  * @prop columnSettingsStorageKey - 列配置 localStorage 存储 key
+ * @prop expandRowKeys - 受控展开行 key 列表（树形行用）
+ * @prop rowClassName - 行 class 回调（行高亮）
+ * @slot empty - 自定义空态（默认展示 emptyText）
  * @emit page-change - 分页切换事件
  * @emit size-change - 每页条数变化事件
  * @emit selection-change - 选择项变化事件
@@ -223,6 +234,8 @@ const props = withDefaults(defineProps<{
   treeProps?: { children?: string; hasChildren?: string }
   /** 受控展开行 key 列表（树形行用，便于翻页/刷新后记住展开状态） */
   expandRowKeys?: string[]
+  /** 行 class 回调（如待办/监控行高亮；不传保持默认） */
+  rowClassName?: (row: any) => string
 }>(), {
   loading: false,
   stripe: true,

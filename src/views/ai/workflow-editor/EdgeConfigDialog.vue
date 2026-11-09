@@ -81,8 +81,11 @@
 
     <template #footer>
       <div class="wf-edge-config__footer">
-        <el-button size="small" @click="$emit('update:modelValue', false)">取消</el-button>
-        <el-button size="small" type="primary" @click="handleSave">保存</el-button>
+        <el-button size="small" type="danger" text @click="handleDelete">删除连线</el-button>
+        <div class="wf-edge-config__actions">
+          <el-button size="small" @click="$emit('update:modelValue', false)">取消</el-button>
+          <el-button size="small" type="primary" @click="handleSave">保存</el-button>
+        </div>
       </div>
     </template>
   </el-dialog>
@@ -92,7 +95,7 @@
 defineOptions({ name: 'WorkflowEdgeConfigDialog' })
 
 import { computed, reactive, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import {
   BRANCH_CONDITION_ARG_MODES,
@@ -111,6 +114,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'save', payload: EdgeConfigPayload): void
+  /** 删除这条连线（改链路时先拆旧边，非 branch 节点只能单出边） */
+  (e: 'delete'): void
 }>()
 
 const form = reactive({
@@ -264,6 +269,22 @@ function handleSave() {
   })
   emit('update:modelValue', false)
 }
+
+/** 删除连线：二次确认，避免误点后整条链路断开 */
+async function handleDelete() {
+  const edge = props.edge
+  if (!edge) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除连线 ${edge.source} → ${edge.target}？删除后需要重新连线才能连通。`,
+      '删除连线',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  emit('delete')
+}
 </script>
 
 <style scoped>
@@ -287,7 +308,12 @@ function handleSave() {
 }
 .wf-edge-config__footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wf-edge-config__actions {
+  display: flex;
   gap: 8px;
 }
 </style>

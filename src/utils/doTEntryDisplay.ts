@@ -6,7 +6,7 @@ import {
   dotConditionTagType,
 } from '@/constants/doT'
 import { DOT_ENTRY_TYPE_META } from '@/constants/doTEntry'
-import { monitorDurationLabel, remainingHours } from '@/utils/doTWatchWindow'
+import { remainingHours } from '@/utils/doTWatchWindow'
 import type {
   DoTConditionOrderStatus,
   DoTDetailQuote,
@@ -38,16 +38,8 @@ export function isPendingStatus(status: DoTEntryStatus): boolean {
   return status === 'PENDING_BUY' || status === 'PENDING_SELL'
 }
 
-export function directionShortLabel(direction: DoTDirection | null): string {
-  return direction ? DOT_DIRECTION_META[direction].shortLabel : '-'
-}
-
 export function closeSideLabel(direction: DoTDirection | null): string {
   return direction ? DOT_DIRECTION_META[direction].closeSideLabel : '登记第二腿'
-}
-
-export function durationLabel(duration: DoTEntry['monitorDuration']): string {
-  return duration ? monitorDurationLabel(duration) : '-'
 }
 
 /** 涨红跌绿（A股惯例）；平盘沿用默认文本色 */

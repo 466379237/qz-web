@@ -158,11 +158,15 @@ export function markDoTConditionOrder(
 
 /* ==================== 做T 监听名单（「准备做T」股票，P0 只落数据） ==================== */
 
-/** 监听名单（含上限与过期统计；status 默认 active） */
+/** 监听名单（含上限与过期统计；status 默认 active；withQuote=true 时回填实时行情） */
 export function getDoTWatchlist(
   status: DoTWatchStatusFilter = 'active',
+  withQuote = false,
 ): Promise<ApiResponse<DoTWatchListResult>> {
-  return get<DoTWatchListResult>(`${BASE}/watchlist`, { status })
+  return get<DoTWatchListResult>(`${BASE}/watchlist`, {
+    status,
+    ...(withQuote ? { withQuote: 1 } : {}),
+  })
 }
 
 /** 添加监听（时长必填；重复代码后端幂等返回 duplicated=true） */

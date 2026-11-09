@@ -28,8 +28,12 @@ export interface ChatMessage {
   uuid: string
   role: 'user' | 'assistant' | 'system'
   content: string
-  status: 'streaming' | 'success' | 'error' | 'aborted'
+  status: 'streaming' | 'success' | 'error' | 'aborted' | 'waiting_approval' | 'cancelled'
   contextSummary: ChatContextSummary | null
+  /** 工作流编排信息：路由决策 / 执行摘要 / 待补全状态 */
+  orchestration?: ChatOrchestration | null
+  routeType?: string | null
+  routeKey?: string | null
   agentName: string | null
   modelName: string | null
   durationMs: number | null
@@ -37,6 +41,50 @@ export interface ChatMessage {
   createdAt: string
   /** 前端流式中标记（后端不返回） */
   pending?: boolean
+}
+
+/** 编排信息 */
+export interface ChatOrchestration {
+  route?: ChatRouteDecision
+  executions?: ChatExecutionStep[]
+  confirmation?: ChatConfirmation
+  pending?: any
+  error?: string
+  [key: string]: any
+}
+
+/** 路由决策 */
+export interface ChatRouteDecision {
+  type: 'chat' | 'workflow' | 'tool'
+  targetKey: string | null
+  args?: Record<string, any>
+  calls?: Array<{ toolKey: string; args: Record<string, any> }>
+  reason?: string
+  confidence?: number
+}
+
+/** 执行步骤 */
+export interface ChatExecutionStep {
+  targetKey: string
+  runId?: number
+  status: string
+  output?: any
+  error?: string
+  /** 流式事件附带的阶段与耗时（历史消息可能没有） */
+  phase?: string
+  durationMs?: number
+}
+
+/** 待确认信息（approval 挂起） */
+export interface ChatConfirmation {
+  approvalId: number | null
+  runId: number
+  workflowKey: string
+  summary: any
+  expiresAt?: string | null
+  messageUuid?: string
+  /** 前端本地状态：approved / cancelled */
+  status?: string
 }
 
 /** 会话列表 */
@@ -73,9 +121,29 @@ export function feedbackMessage(uuid: string, value: number) {
 export interface ChatStreamHandlers {
   onMeta?: (meta: { conversationUuid: string; messageUuid: string; agentName?: string; modelName?: string }) => void
   onContext?: (ctx: ChatContextSummary) => void
+  onRoute?: (route: ChatRouteDecision) => void
+  onStep?: (step: ChatExecutionStep & { phase?: string; durationMs?: number }) => void
+  onConfirm?: (payload: ChatConfirmation) => void
   onDelta?: (text: string) => void
   onDone?: (result: any) => void
   onError?: (message: string) => void
+}
+
+/** 确认/取消挂起的工作流（做T 卡片与通用确认卡片共用） */
+export function confirmChat(
+  conversationUuid: string,
+  approvalId: number,
+  data: {
+    action: 'approve' | 'reject'
+    messageUuid: string
+    comment?: string
+    payload?: any
+  },
+) {
+  return post<{ status: string; content: string; output?: any }>(
+    `/chat/conversations/${conversationUuid}/confirmations/${approvalId}`,
+    data,
+  )
 }
 
 /** 取登录 token（与 request.ts 保持一致的 storage 兜底逻辑） */
@@ -142,6 +210,15 @@ export async function askStream(
         break
       case 'context':
         handlers.onContext?.(payload)
+        break
+      case 'route':
+        handlers.onRoute?.(payload)
+        break
+      case 'step':
+        handlers.onStep?.(payload)
+        break
+      case 'confirm':
+        handlers.onConfirm?.(payload)
         break
       case 'delta':
         handlers.onDelta?.(String(payload?.text ?? ''))

@@ -11,7 +11,22 @@ import type { AiWorkflowEditorMeta, AiWorkflowNodeType } from '@/types'
  * JSON 字段解析失败时不写回，避免把非法文本塞进图里。
  */
 
-type FieldKind = 'text' | 'number' | 'textarea' | 'json' | 'tags'
+type FieldKind = 'text' | 'number' | 'textarea' | 'json' | 'tags' | 'select'
+
+/**
+ * 选了固定智能体（modeId）后节点不再需要的模型级覆盖键
+ * 这些值由 ai_modes 的配置决定，节点侧保留只会造成「字段已隐藏但旧值仍生效」
+ */
+const STATIC_AGENT_OVERRIDE_KEYS = [
+  'modeFromItem', 'modeFromInput',
+  'modelId', 'modelFromItem', 'modelFromInput',
+  'temperature', 'maxTokens', 'systemPrompt', 'systemPromptFromInput',
+] as const
+
+/** 直连模型模式（不经过智能体）：仍需要节点自己的 modelId，不能按「选了智能体」清理 */
+function isDirectModel(config: Record<string, any>): boolean {
+  return config.directModel === true || String(config.directModel ?? '') === 'true'
+}
 
 export interface ConfigField {
   key: string
@@ -20,6 +35,8 @@ export interface ConfigField {
   placeholder?: string
   min?: number
   max?: number
+  /** select 类字段的可选项（智能体/大模型由 meta 下发） */
+  options?: Array<{ value: number | string; label: string; disabled?: boolean }>
 }
 
 export interface NodeConfigPayload {
@@ -75,18 +92,49 @@ export function useNodeConfigForm(options: {
     return options.getMeta()?.ruleHandlers.find((handler) => handler.key === form.handlerKey)?.description ?? ''
   })
 
+  /**
+   * llm 节点是否选了「固定智能体」（modeId）
+   *
+   * 选了固定智能体时，模型/温度/最大 token/系统提示词都由智能体配置决定，
+   * 节点不再暴露这些覆盖项；只有未选时才需要「按批次项/按入参取」与模型级覆盖。
+   */
+  const llmUsesStaticAgent = computed(() => {
+    if (nodeType.value !== 'llm') return false
+    const id = Number(form.config.modeId)
+    return Number.isFinite(id) && id > 0
+  })
+
   /** 按节点类型给出字段；config 键必须在后端白名单内 */
   const fields = computed<ConfigField[]>(() => {
     const type = nodeType.value
     if (type === 'llm') {
-      return [
-        { key: 'modeId', label: 'AI 模式 ID', kind: 'text', placeholder: 'ai_modes.id' },
-        { key: 'modelId', label: '模型 ID', kind: 'text', placeholder: '可选，覆盖模式默认模型' },
-        { key: 'temperature', label: '温度', kind: 'number', min: 0, max: 2 },
-        { key: 'maxTokens', label: '最大 token', kind: 'number', min: 1, max: 20000 },
-        { key: 'systemPrompt', label: '系统提示词', kind: 'textarea' },
-        { key: 'input', label: '输入 JSON', kind: 'json', placeholder: '可选，节点级输入覆盖' },
+      // 智能体/大模型从 meta 下拉选择，避免手填 id 后「存得进、跑不动」
+      const modeOptions = (options.getMeta()?.aiModes ?? []).map((mode) => ({
+        value: mode.id,
+        label: `${mode.modeName}（#${mode.id} · ${mode.runMode === 'multi_agent' ? '多角色' : '单角色'}${mode.enabled ? '' : ' · 已停用'}）`,
+        disabled: !mode.enabled,
+      }))
+      const modelOptions = (options.getMeta()?.aiModels ?? []).map((model) => ({
+        value: model.id,
+        label: `${model.modelName}（${model.model}${model.isDefault ? ' · 默认' : ''}${model.enabled ? '' : ' · 已停用'}）`,
+        disabled: !model.enabled,
+      }))
+      const agentFields: ConfigField[] = [
+        { key: 'modeId', label: '智能体', kind: 'select', placeholder: '选择要调用的智能体（ai_modes）', options: modeOptions },
       ]
+      // 未选固定智能体时，才需要显式声明来源与节点级模型覆盖
+      if (!llmUsesStaticAgent.value) {
+        agentFields.push(
+          { key: 'modeFromItem', label: '按批次项取智能体', kind: 'text', placeholder: '字段名，如 modeId（批量容器内逐项读取）' },
+          { key: 'modeFromInput', label: '按入参取智能体', kind: 'text', placeholder: '字段名，如 modeId' },
+          { key: 'modelId', label: '大模型', kind: 'select', placeholder: '不选=跟随智能体/全局默认', options: modelOptions },
+          { key: 'temperature', label: '温度', kind: 'number', min: 0, max: 2 },
+          { key: 'maxTokens', label: '最大 token', kind: 'number', min: 1, max: 20000 },
+          { key: 'systemPrompt', label: '系统提示词', kind: 'textarea' },
+        )
+      }
+      agentFields.push({ key: 'input', label: '输入 JSON', kind: 'json', placeholder: '可选，节点级输入覆盖' })
+      return agentFields
     }
     if (type === 'tool') {
       return [{ key: 'params', label: '参数 params', kind: 'json', placeholder: '{"stockCode":"600519"}' }]
@@ -117,7 +165,73 @@ export function useNodeConfigForm(options: {
         { key: 'maxItems', label: '最大项数', kind: 'number', min: 1, max: 10000 },
       ]
     }
+    if (type === 'approval') {
+      return [
+        { key: 'prompt', label: '确认提示', kind: 'textarea', placeholder: '展示给确认人的提示文案' },
+        {
+          key: 'allowSelfApprove',
+          label: '本人确认',
+          kind: 'select',
+          options: [
+            { label: '否（走审批人范围）', value: '' },
+            { label: '是（仅发起人本人可确认）', value: 'true' },
+          ],
+        },
+        { key: 'approverUserIds', label: '审批人 ID（tags）', kind: 'tags', placeholder: '可留空' },
+        { key: 'approverRoles', label: '审批角色（tags）', kind: 'tags', placeholder: 'SUPER_ADMIN / ADMIN' },
+        { key: 'timeoutSeconds', label: '超时秒数', kind: 'number', min: 1, max: 604800 },
+        { key: 'onTimeout', label: '超时策略', kind: 'text', placeholder: 'reject | continue' },
+        { key: 'summarySource', label: '摘要来源', kind: 'text', placeholder: 'upstream / would_write / vars.x' },
+      ]
+    }
+    if (type === 'workflow') {
+      const workflowOptions = (options.getMeta()?.workflowKeys ?? []).map((item) => ({
+        label: `${item.workflowKey} · ${item.workflowName}`,
+        value: item.workflowKey,
+      }))
+      return [
+        { key: 'workflowKey', label: '目标工作流', kind: 'select', options: workflowOptions, placeholder: '选择已发布工作流' },
+        { key: 'workflowKeyFrom', label: '或从变量取 key', kind: 'text', placeholder: 'vars.route.targetKey / input.targetKey' },
+        { key: 'versionId', label: '指定版本 ID', kind: 'number', min: 1 },
+        { key: 'input', label: '入参映射 JSON', kind: 'json', placeholder: '{"stockCode":{"path":"input.code"}}' },
+        { key: 'passThrough', label: '透传父入参', kind: 'text', placeholder: 'true / false（默认 false）' },
+      ]
+    }
     return []
+  })
+
+  /**
+   * LLM 节点当前会调用哪里的智能体：
+   * 静态 modeId / 按入参 / 按批次项 / 回退常用设置 / 直连模型，直接在抽屉里说清楚。
+   */
+  const llmModeSource = computed<{ level: 'success' | 'info' | 'warning' | 'error'; text: string } | null>(() => {
+    if (nodeType.value !== 'llm') return null
+    const config = form.config ?? {}
+    const directModel = config.directModel === true || String(config.directModel ?? '') === 'true'
+    if (directModel) {
+      return { level: 'warning', text: '直连大模型：不经过智能体（仅定时盯盘等特殊链路使用）' }
+    }
+
+    const modeId = Number(config.modeId)
+    if (Number.isFinite(modeId) && modeId > 0) {
+      const modes = options.getMeta()?.aiModes ?? []
+      const mode = modes.find((item) => Number(item.id) === modeId)
+      if (!mode) return { level: 'error', text: `智能体 #${modeId} 不存在或已删除` }
+      if (!mode.enabled) return { level: 'error', text: `智能体：${mode.modeName}（#${mode.id}）已停用` }
+      const runMode = mode.runMode === 'multi_agent' ? '多角色' : '单角色'
+      const override = config.modeFromInput || config.modeFromItem
+        ? '；静态指定会覆盖按入参/批次项取模式'
+        : ''
+      return { level: 'success', text: `智能体：${mode.modeName}（#${mode.id} · ${runMode}）${override}` }
+    }
+
+    if (config.modeFromItem) {
+      return { level: 'info', text: `运行时按批次项字段「${config.modeFromItem}」取智能体（如逐股复盘按证券类型分流）` }
+    }
+    if (config.modeFromInput) {
+      return { level: 'info', text: `运行时按入参字段「${config.modeFromInput}」取智能体` }
+    }
+    return { level: 'warning', text: '未显式指定：运行时回退常用设置（stock_eval_ai_mode_id → stock_ai_mode_id）' }
   })
 
   function isPlainObject(value: unknown): boolean {
@@ -134,6 +248,13 @@ export function useNodeConfigForm(options: {
     form.maxRetry = node.data?.maxRetry ?? null
     form.parentBatchKey = String(node.data?.parentBatchKey ?? '')
     form.config = { ...(node.data?.config ?? {}) }
+    // 历史定义里 modeId/modelId 可能是字符串，el-select 只认 number，这里统一归一
+    for (const key of ['modeId', 'modelId']) {
+      const value = form.config[key]
+      if (value == null || value === '') continue
+      const num = Number(value)
+      if (Number.isFinite(num) && num > 0) form.config[key] = Math.floor(num)
+    }
     syncJsonText()
   }
 
@@ -154,23 +275,42 @@ export function useNodeConfigForm(options: {
 
   /** 组装载荷；JSON 解析失败返回 error（调用方不写回） */
   function buildPayload(node: FlowNode): { payload?: NodeConfigPayload; error?: string } {
-    const config: Record<string, any> = {}
+    // 以现有 config 为基底，只按 fields 覆盖/删除：未渲染的白名单键
+    //（modeFromItem / modelFromItem / skipSnapshotEnrich / skillIds / promptAsset*）
+    // 必须原样保留，否则「改一个字段」会静默删掉智能体来源与技能配置
+    const config: Record<string, any> = { ...(form.config ?? {}) }
     for (const field of fields.value) {
       if (field.kind === 'json') {
         const text = (form.jsonText[field.key] ?? '').trim()
-        if (!text) continue
+        if (!text) {
+          delete config[field.key]
+          continue
+        }
         try {
           config[field.key] = JSON.parse(text)
         } catch {
           return { error: `${field.label} 不是合法 JSON` }
         }
-      } else {
-        const value = form.config[field.key]
-        if (value === '' || value === undefined || value === null) continue
-        if (Array.isArray(value) && value.length === 0) continue
-        config[field.key] = value
+        continue
       }
+      const value = form.config[field.key]
+      if (value === '' || value === undefined || value === null) {
+        delete config[field.key]
+        continue
+      }
+      if (Array.isArray(value) && value.length === 0) {
+        delete config[field.key]
+        continue
+      }
+      config[field.key] = value
     }
+
+    // 已选固定智能体且非直连：模型/温度/提示词由智能体决定，清掉节点级覆盖，
+    // 避免「字段已隐藏但旧值仍在生效」
+    if (nodeType.value === 'llm' && llmUsesStaticAgent.value && !isDirectModel(config)) {
+      for (const key of STATIC_AGENT_OVERRIDE_KEYS) delete config[key]
+    }
+
     return {
       payload: {
         nodeName: form.nodeName.trim() || node.id,
@@ -238,5 +378,5 @@ export function useNodeConfigForm(options: {
   // 切换 handler 时字段集合会变，需要重新同步 JSON 文本
   watch(() => form.handlerKey, () => syncJsonText())
 
-  return { form, nodeType, drawerTitle, handlerOptions, ruleHandlerDescription, fields, jsonError, reset }
+  return { form, nodeType, drawerTitle, handlerOptions, ruleHandlerDescription, fields, llmUsesStaticAgent, llmModeSource, jsonError, reset }
 }

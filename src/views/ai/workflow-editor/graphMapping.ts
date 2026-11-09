@@ -20,6 +20,8 @@ export const NODE_TYPE_LABELS: Record<AiWorkflowNodeType, string> = {
   validate: '校验',
   branch: '分支',
   batch: '批量',
+  approval: '确认',
+  workflow: '子工作流',
   end: '结束',
 }
 
@@ -32,6 +34,8 @@ export const NODE_PALETTE: Array<{ type: AiWorkflowNodeType; label: string; hint
   { type: 'validate', label: '校验', hint: '输出契约' },
   { type: 'branch', label: '分支', hint: '多路条件（≥2 出边）' },
   { type: 'batch', label: '批量', hint: '按数组逐项跑子图' },
+  { type: 'approval', label: '确认', hint: '人工确认 / 本人确认' },
+  { type: 'workflow', label: '子工作流', hint: '调用已发布工作流' },
   { type: 'end', label: '结束', hint: '唯一出口' },
 ]
 
@@ -270,6 +274,8 @@ export const NODE_TYPE_ICONS: Record<AiWorkflowNodeType, string> = {
   validate: '✓',
   branch: '⑂',
   batch: '⧉',
+  approval: '✋',
+  workflow: '⇄',
   end: '■',
 }
 
@@ -282,6 +288,8 @@ export const NODE_TYPE_COLORS: Record<AiWorkflowNodeType, string> = {
   validate: '#14b8a6',
   branch: '#f56c6c',
   batch: '#0ea5e9',
+  approval: '#d97706',
+  workflow: '#7c3aed',
   end: '#909399',
 }
 
@@ -308,18 +316,31 @@ export function nodeSummary(data: {
     return `逐项子图 · ${source}${aggregate ? ` · 聚合=${aggregate}` : ''}${members}`
   }
   if (type === 'tool') return data?.handlerKey ? `tool: ${data.handlerKey}` : '未选 tool_key'
+  if (type === 'approval') {
+    if (config.allowSelfApprove === true) return `本人确认 · ${config.prompt || '请确认后继续'}`
+    const users = Array.isArray(config.approverUserIds) ? config.approverUserIds.length : 0
+    const roles = Array.isArray(config.approverRoles) ? config.approverRoles.length : 0
+    return `人工确认 · 审批人 ${users} / 角色 ${roles}`
+  }
+  if (type === 'workflow') {
+    const key = String(config.workflowKey || config.workflowKeyFrom || '').trim()
+    return key ? `调用子工作流 · ${key}` : '未选择目标工作流'
+  }
   if (type === 'rule') return data?.handlerKey ? `handler: ${data.handlerKey}` : '未选 handler'
   if (type === 'validate') {
     const required = Array.isArray(config.requiredKeys) ? config.requiredKeys : []
     return required.length ? `必填: ${required.join(', ')}` : '校验输出契约'
   }
-  // llm：优先展示模型，其次模式，再退温度
-  const parts: string[] = []
-  if (config.modelId) parts.push(`model: ${config.modelId}`)
-  else if (config.modeId) parts.push(`mode: ${config.modeId}`)
-  else parts.push('未选 AI 模式')
-  if (config.temperature != null) parts.push(`T=${config.temperature}`)
-  return parts.join(' · ')
+  // llm：按「直连模型 / 静态智能体 / 按批次项 / 按入参 / 回退常用设置」展示，避免误导成裸调大模型
+  const directModel = config.directModel === true || String(config.directModel ?? '') === 'true'
+  const tempSuffix = config.temperature != null ? ` · T=${config.temperature}` : ''
+  if (directModel) {
+    return `${config.modelId ? `直连模型 #${config.modelId}` : '直连模型（未配 modelId）'}${tempSuffix}`
+  }
+  if (config.modeId) return `智能体 #${config.modeId}${tempSuffix}`
+  if (config.modeFromItem) return `智能体：按批次项 ${String(config.modeFromItem)}${tempSuffix}`
+  if (config.modeFromInput) return `智能体：按入参 ${String(config.modeFromInput)}${tempSuffix}`
+  return `智能体：回退常用设置${tempSuffix}`
 }
 
 /** 生成不与现有节点冲突的 nodeKey（如 tool_1、rule_2） */

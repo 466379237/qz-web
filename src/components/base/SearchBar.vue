@@ -108,13 +108,17 @@
 
       <!-- 查询/重置按钮 -->
       <el-form-item v-if="showSearch || showReset">
-        <el-button v-if="showSearch" type="primary" @click="$emit('search')">查询</el-button>
-        <el-button v-if="showReset" @click="$emit('reset')">重置</el-button>
+        <div class="search-bar__actions">
+          <el-button v-if="showSearch" type="primary" @click="$emit('search')">查询</el-button>
+          <el-button v-if="showReset" @click="$emit('reset')">重置</el-button>
+        </div>
       </el-form-item>
 
       <!-- 右侧操作区 -->
-      <el-form-item v-if="$slots.extra" style="margin-left: auto;">
-        <slot name="extra" />
+      <el-form-item v-if="$slots.extra" class="search-bar__extra">
+        <div class="search-bar__actions">
+          <slot name="extra" />
+        </div>
       </el-form-item>
     </el-form>
 
@@ -152,3 +156,25 @@ defineEmits<{
   reset: []
 }>()
 </script>
+
+<style scoped>
+/*
+ * 按钮组统一 8px 间距（布局级留白标准）。
+ * 为什么用容器 gap 而不靠 EP 默认外边距：右侧操作按钮常被 el-tooltip 包成 <span>，
+ * 相邻兄弟选择器失效会贴在一起；容器 gap 对「直连按钮」和「被包裹按钮」都生效。
+ */
+.search-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-bar__extra {
+  margin-left: auto;
+}
+
+/* 直连按钮的间距交给 gap，覆盖 EP 默认的 12px，避免叠加成双层间距 */
+.search-bar__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+</style>

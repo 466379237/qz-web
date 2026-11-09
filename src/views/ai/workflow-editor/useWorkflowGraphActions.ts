@@ -5,7 +5,7 @@ import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import { MarkerType } from '@vue-flow/core'
 import { NODE_TYPE_LABELS, nextNodeKey } from './graphMapping'
 import { computeAutoLayout } from './useAutoLayout'
-import { isBatchFrameNode } from './batchContainers'
+import { findBatchKeyAt, isBatchFrameNode } from './batchContainers'
 import type { ValidationIssue } from './useGraphValidation'
 import type { AiWorkflowNodeType } from '@/types'
 
@@ -13,6 +13,9 @@ import type { AiWorkflowNodeType } from '@/types'
  * 画布图操作（E1 画布逻辑从 WorkflowEditor 抽出，保证组件 ≤300 行）
  * 所有操作只改本地 nodes/edges 并置 dirty；落库永远走草稿保存接口。
  */
+
+/** 不能进批量容器的节点类型（与后端 validateBatchContainers 同口径） */
+const NON_BATCH_MEMBER_TYPES: AiWorkflowNodeType[] = ['start', 'end', 'batch', 'approval']
 
 export interface NodeConfigPayload {
   nodeName: string
@@ -60,6 +63,10 @@ export function useWorkflowGraphActions(options: {
       return false
     }
     const nodeKey = nextNodeKey(nodes.value, type)
+    // 落点在某个批量容器框内且类型允许进容器时自动归属，省掉「先建再进抽屉选所属容器」一步
+    const parentBatchKey = NON_BATCH_MEMBER_TYPES.includes(type)
+      ? null
+      : findBatchKeyAt(nodes.value, position)
     recordHistory()
     nodes.value = [...nodes.value, {
       id: nodeKey,
@@ -74,6 +81,7 @@ export function useWorkflowGraphActions(options: {
         config: {},
         timeoutMs: null,
         maxRetry: null,
+        ...(parentBatchKey ? { parentBatchKey } : {}),
       },
     }]
     markDirty()
@@ -127,6 +135,17 @@ export function useWorkflowGraphActions(options: {
         isDefault: false,
       },
     }]
+    markDirty()
+  }
+
+  /**
+   * 删除连线：非 branch 节点只能单出边，改链路（例如在容器里插分支）必须先拆旧边，
+   * 所以边配置弹窗需要一个显式的删除入口，不能只依赖键盘 Delete。
+   */
+  function removeEdge(edgeId: string) {
+    if (!edgeId || !edges.value.some((edge) => edge.id === edgeId)) return
+    recordHistory()
+    edges.value = edges.value.filter((edge) => edge.id !== edgeId)
     markDirty()
   }
 
@@ -233,6 +252,7 @@ export function useWorkflowGraphActions(options: {
     updateNodeConfig,
     removeNode,
     connectEdge,
+    removeEdge,
     updateEdgeConfig,
     applyNodesChange,
     applyEdgesChange,
