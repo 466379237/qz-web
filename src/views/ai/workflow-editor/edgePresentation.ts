@@ -80,6 +80,25 @@ function edgeStroke(tone: EdgeTone) {
   return { stroke: COLOR_PLAIN, strokeWidth: 1.5 }
 }
 
+/**
+ * 按源/目标节点的相对方位选边锚点：纵向相邻下出上入、横向相邻右出左入。
+ * 节点是四向连接点（id：top/right/bottom/left），边不落库存锚点，每次渲染按当前布局重算，
+ * 用户拖动节点后边的出入侧会跟着布局自然切换。
+ */
+function pickEdgeHandles(source?: FlowNode, target?: FlowNode): { sourceHandle: string; targetHandle: string } {
+  if (!source || !target) return { sourceHandle: 'bottom', targetHandle: 'top' }
+  const dx = (target.position?.x ?? 0) - (source.position?.x ?? 0)
+  const dy = (target.position?.y ?? 0) - (source.position?.y ?? 0)
+  if (Math.abs(dy) >= Math.abs(dx)) {
+    return dy >= 0
+      ? { sourceHandle: 'bottom', targetHandle: 'top' }
+      : { sourceHandle: 'top', targetHandle: 'bottom' }
+  }
+  return dx >= 0
+    ? { sourceHandle: 'right', targetHandle: 'left' }
+    : { sourceHandle: 'left', targetHandle: 'right' }
+}
+
 export function decorateEdges(nodes: FlowNode[], edges: FlowEdge[]): FlowEdge[] {
   const nodeMap = new Map(nodes.map((node) => [node.id, node]))
 
@@ -94,6 +113,7 @@ export function decorateEdges(nodes: FlowNode[], edges: FlowEdge[]): FlowEdge[] 
       label: edgeCanvasLabel(edge, tone),
       class: `wf-edge wf-edge--${tone}`,
       style: edgeStroke(tone),
+      ...pickEdgeHandles(source, target),
     }
   })
 }

@@ -1335,6 +1335,100 @@ export interface AiModeUsageStats {
   }>
 }
 
+// ---------- AI 执行监控（/ai/monitor） ----------
+
+/** 单来源用量聚合（工作流 / 智能体共用结构） */
+export interface AiMonitorUsageSummary {
+  /** 执行次数 */
+  runs: number
+  /** 成功次数 */
+  successRuns: number
+  /** 输入 tokens 合计 */
+  promptTokens: number
+  /** 输出 tokens 合计 */
+  completionTokens: number
+  /** 成本合计（元），全部记录未配单价时为 null */
+  costYuan: number | null
+  /** 平均耗时（毫秒），无记录时为 null */
+  avgDurationMs: number | null
+}
+
+/** 执行监控总览统计 */
+export interface AiMonitorOverview {
+  workflow: AiMonitorUsageSummary
+  mode: AiMonitorUsageSummary
+  total: {
+    runs: number
+    successRuns: number
+    /** 成功率（0~1），无记录时为 null */
+    successRate: number | null
+    /** 输入+输出 tokens 合计 */
+    totalTokens: number
+    /** 两来源成本合计，均未配单价时为 null */
+    costYuan: number | null
+    /** 平均耗时（毫秒），无记录时为 null */
+    avgDurationMs: number | null
+  }
+}
+
+/** 执行监控：工作流执行列表项 */
+export interface AiMonitorWorkflowRunItem {
+  id: number
+  workflowId: number
+  workflowName: string | null
+  workflowKey: string | null
+  runNo: string
+  triggerType: string
+  bizKey: string | null
+  status: string
+  totalSteps: number
+  llmCalls: number
+  toolCalls: number
+  promptTokens: number
+  completionTokens: number
+  costYuan: string
+  durationMs: number
+  errorCodeName: string | null
+  errorMessage: string | null
+  startedAt: string
+  finishedAt: string | null
+}
+
+/** 执行监控：智能体执行列表项 */
+export interface AiMonitorModeRunItem {
+  id: number
+  modeId: number
+  modeName: string | null
+  modelName: string
+  inputDigest: string | null
+  status: string
+  parseStatus: string
+  promptTokens: number | null
+  completionTokens: number | null
+  costYuan: string | null
+  durationMs: number | null
+  errorMessage: string | null
+  createdAt: string
+}
+
+/** 执行监控：技能使用统计项（间接推导：绑定智能体运行次数合计） */
+export interface AiMonitorSkillUsageItem {
+  skillId: number
+  skillKey: string
+  skillName: string
+  category: string
+  enabled: boolean
+  /** 绑定该技能的智能体数 */
+  modeCount: number
+  /** 使用次数 = 绑定智能体在时间范围内的运行次数合计 */
+  runCount: number
+  successRuns: number
+  promptTokens: number
+  completionTokens: number
+  costYuan: number | null
+  avgDurationMs: number | null
+}
+
 // ---------- 操作记录（券商成交明细存档） ----------
 
 /** 操作记录项 */
@@ -2096,6 +2190,8 @@ export interface AiWorkflowDefinition {
 export interface AiWorkflowRuleHandlerMeta {
   key: string
   configKeys: string[]
+  /** handler 官方说明（后端 rule.handlers.ts 注释下发，只读展示） */
+  description?: string
 }
 
 /** 编辑器元数据：节点闭集、config 白名单、禁用字段、可用工具（全部以后端为准） */

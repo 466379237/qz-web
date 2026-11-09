@@ -45,6 +45,7 @@
         @drop-node="addNode"
         @node-position-change="updateNodePositions"
         @pane-context-menu="openContextMenu"
+        @node-context-menu="openNodeContextMenu"
       />
       <CanvasStatusOverlay
         :hints="liveHints"
@@ -57,8 +58,14 @@
 
     <ValidationIssueList v-if="validationIssues.length" :issues="validationIssues" @focus="focusIssue" />
 
-    <!-- 右键空白添加节点：落点用 flow 坐标，菜单用屏幕坐标 -->
-    <CanvasContextMenu :menu="contextMenu" :items="paletteItems" @select="handleContextAdd" />
+    <!-- 右键空白添加节点 / 右键节点删除：落点用 flow 坐标，菜单用屏幕坐标 -->
+    <CanvasContextMenu
+      :menu="contextMenu"
+      :items="paletteItems"
+      :node-menu="nodeContextMenu"
+      @select="handleContextAdd"
+      @remove-node="handleContextRemoveNode"
+    />
 
     <NodeConfigDrawer
       v-model="drawerVisible"
@@ -229,7 +236,7 @@ useEditorGuards({
 /** 发布前对比的草稿侧：画布实时内容（含未保存改动） */
 const draftDefinition = computed(() => toDefinition(nodes.value, edges.value))
 
-const { contextMenu, openContextMenu, handleContextAdd, closeContextMenu } = useCanvasContextMenu(addNode)
+const { contextMenu, nodeContextMenu, openContextMenu, openNodeContextMenu, handleContextAdd, closeContextMenu } = useCanvasContextMenu(addNode)
 
 const selectedNode = computed<FlowNode | null>(() => nodes.value.find((node) => node.id === selectedKey.value) ?? null)
 /** 当前被点击的边（边配置弹窗的数据源） */
@@ -298,6 +305,16 @@ function handleSelectEdge(edgeId: string) {
 
 /** 删除当前选中节点：图操作走 500 行拆分后的 graphActions，抽屉关闭在本层 */
 function handleRemoveNode() {
+  removeNode()
+  drawerVisible.value = false
+}
+
+/** 右键菜单删除节点：复用 removeNode（级联删边 + 摘 batch 成员归属 + 记撤销） */
+function handleContextRemoveNode() {
+  const menu = nodeContextMenu.value
+  nodeContextMenu.value = null
+  if (!menu) return
+  selectedKey.value = menu.nodeKey
   removeNode()
   drawerVisible.value = false
 }

@@ -2,6 +2,7 @@
  * 工作流画布：Vue Flow 承载拖拽/连线/删除
  * - 画布只负责交互，图的真值由 WorkflowEditor 持有（受控模式：props nodes/edges + change 事件回写）
  * - 连线即时校验（单出边/自连/成环）在前端先拦，后端保存时仍会权威校验
+ * - connection-mode=loose：四向连接点统一 source 类型，任意方向拖拽连线都合法，方向由拖拽起止决定
  * - 视图能力：MiniMap、连线箭头、多选框选、右键空白加节点、容器尺寸变化后 fitView
 -->
 <template>
@@ -19,6 +20,7 @@
       :selection-key-code="'Shift'"
       :multi-selection-key-code="'Shift'"
       :delete-key-code="DELETE_KEYS"
+      :connection-mode="ConnectionMode.Loose"
       fit-view-on-init
       @nodes-change="handleNodesChange"
       @edges-change="handleEdgesChange"
@@ -27,6 +29,7 @@
       @node-click="handleNodeClick"
       @node-drag-stop="handleNodeDragStop"
       @pane-context-menu="handlePaneContextMenu"
+      @node-context-menu="handleNodeContextMenu"
     >
       <Background pattern-color="#d0d4dc" :gap="18" />
       <Controls />
@@ -40,7 +43,7 @@
 defineOptions({ name: 'WorkflowEditorCanvas' })
 
 import { onMounted, onUnmounted, ref } from 'vue'
-import { VueFlow, useVueFlow, applyNodeChanges, applyEdgeChanges, MarkerType } from '@vue-flow/core'
+import { VueFlow, useVueFlow, applyNodeChanges, applyEdgeChanges, ConnectionMode, MarkerType } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import { MiniMap } from '@vue-flow/minimap'
@@ -49,7 +52,7 @@ import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
 import '@vue-flow/minimap/dist/style.css'
 import { ElMessage } from 'element-plus'
-import type { Edge as FlowEdge, EdgeTypesObject, Node as FlowNode, NodeTypesObject } from '@vue-flow/core'
+import type { Edge as FlowEdge, EdgeTypesObject, Node as FlowNode, NodeMouseEvent, NodeTypesObject } from '@vue-flow/core'
 import WorkflowNodeCard from './WorkflowNodeCard.vue'
 import WorkflowEdge from './WorkflowEdge.vue'
 import BatchContainerNode from './BatchContainerNode.vue'
@@ -68,15 +71,18 @@ const props = defineProps<{
   edges: FlowEdge[]
 }>()
 
+// 用元组式声明 emit 参数：多参数重载写法会让 vue-tsc 推导父组件 onXxx 为 any[]|unknown[]，
+// 导致父层绑定的强类型处理函数全部报 TS2322
 const emit = defineEmits<{
-  (e: 'graph-nodes-change', nodes: FlowNode[], meaningful: boolean): void
-  (e: 'graph-edges-change', edges: FlowEdge[], meaningful: boolean): void
-  (e: 'connect-edge', payload: { source: string; target: string }): void
-  (e: 'select-node', nodeKey: string): void
-  (e: 'select-edge', edgeId: string): void
-  (e: 'drop-node', type: AiWorkflowNodeType, position: { x: number; y: number }): void
-  (e: 'pane-context-menu', payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }): void
-  (e: 'node-position-change', positions: Array<{ id: string; x: number; y: number }>): void
+  'graph-nodes-change': [nodes: FlowNode[], meaningful: boolean]
+  'graph-edges-change': [edges: FlowEdge[], meaningful: boolean]
+  'connect-edge': [payload: { source: string; target: string }]
+  'select-node': [nodeKey: string]
+  'select-edge': [edgeId: string]
+  'drop-node': [type: AiWorkflowNodeType, position: { x: number; y: number }]
+  'pane-context-menu': [payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }]
+  'node-context-menu': [payload: { nodeKey: string; screenX: number; screenY: number }]
+  'node-position-change': [positions: Array<{ id: string; x: number; y: number }>]
 }>()
 
 const rootRef = ref<HTMLElement | null>(null)
@@ -108,24 +114,26 @@ const { screenToFlowCoordinate, fitView, addSelectedNodes, removeSelectedNodes, 
 /**
  * 只有真实编辑才置 dirty：VueFlow 在挂载/测量时会发 dimensions/select 变更，
  * 若一并算作改动，刚打开编辑器就会显示「有未保存改动」，发布按钮被 false-positive 拦住。
+ * position 同理不回写：受控数组一变，Vue Flow 的 props watcher 就会 setNodes，
+ * 把拖动中的坐标重置回旧值（表现为节点完全拖不动），坐标统一在 node-drag-stop 时同步。
  */
-// position 不在其中：拖动中若把坐标写回 props 会与 Vue Flow 内部状态形成回写竞争（画面抖动），
-// 坐标统一在 node-drag-stop 时一次性同步
 const MEANINGFUL_NODE_CHANGES = new Set(['add', 'remove', 'replace'])
 const MEANINGFUL_EDGE_CHANGES = new Set(['add', 'remove', 'replace'])
 
 /**
- * Vue Flow 内部节点是 props 节点的克隆（带 computedPosition），官方 applyNodeChanges
- * 对受控数组会跳过 position 变更；因此这里只合并 add/remove/select，坐标由 drag-stop 同步。
+ * 只回写结构性变更（add/remove/replace）。
+ * 坐标 / 选中 / 尺寸都是 Vue Flow 的内部状态，本身不需要上层感知；
+ * 一旦回写，父级 props 换成新数组会触发 setNodes，把拖动中的节点位置覆盖回旧坐标。
  */
 function handleNodesChange(changes: any[]) {
-  const list = changes ?? []
-  const meaningful = list.some((c) => MEANINGFUL_NODE_CHANGES.has(c?.type))
-  const structural = list.filter((c) => c?.type !== 'position')
-  const next = structural.length
-    ? (applyNodeChanges(structural, props.nodes as any) as unknown as FlowNode[])
-    : props.nodes
-  emit('graph-nodes-change', next, meaningful)
+  const structural = (changes ?? []).filter((c) => MEANINGFUL_NODE_CHANGES.has(c?.type))
+  if (!structural.length) return
+  // 结构性变更一定不是「只点不拖」的场景，直接按真实改动处理
+  emit(
+    'graph-nodes-change',
+    applyNodeChanges(structural, props.nodes as any) as unknown as FlowNode[],
+    true,
+  )
 }
 
 /** 拖拽结束：一次性把最终坐标同步给受控图（含多选拖动） */
@@ -174,6 +182,21 @@ function handlePaneContextMenu(event: MouseEvent) {
     flowPosition: { x: position.x, y: position.y },
     screenX: event.clientX,
     screenY: event.clientY,
+  })
+}
+
+/** 右键节点：抛给上层弹出节点菜单（删除等操作），并拦掉浏览器默认菜单 */
+function handleNodeContextMenu(payload: NodeMouseEvent) {
+  const event = payload.event
+  event.preventDefault()
+  if (!payload?.node?.id) return
+  // 触屏设备没有 clientX，取第一个触点坐标；取不到就放弃定位，避免抛错
+  const point = event instanceof MouseEvent ? event : (event.touches[0] ?? event.changedTouches[0])
+  if (!point) return
+  emit('node-context-menu', {
+    nodeKey: payload.node.id,
+    screenX: point.clientX,
+    screenY: point.clientY,
   })
 }
 

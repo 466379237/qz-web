@@ -5,10 +5,14 @@
  * - 改动即回写到画布节点（防抖 250ms），不再需要「点应用」；落库仍走「保存草稿」
 -->
 <template>
+  <!-- 非模态：配置时画布仍可点击/拖动，否则遮罩会吃掉画布上的所有拖拽操作 -->
   <el-drawer
     :model-value="modelValue"
     :title="drawerTitle"
     size="440px"
+    :modal="false"
+    :lock-scroll="false"
+    modal-class="wf-drawer-float"
     destroy-on-close
     @update:model-value="(v: boolean) => $emit('update:modelValue', v)"
   >
@@ -98,6 +102,17 @@
         <el-form-item label="重试次数">
           <el-input-number v-model="form.maxRetry" :min="0" :max="5" :controls="false" class="wf-node-config__number" />
         </el-form-item>
+
+        <!-- 规则说明：后端下发的 handler 官方说明，只读展示（不进 payload、不写回 config） -->
+        <el-form-item v-if="nodeType === 'rule'" label="规则说明">
+          <el-input
+            :model-value="ruleHandlerDescription"
+            type="textarea"
+            :rows="2"
+            readonly
+            :placeholder="form.handlerKey ? '该 handler 暂无说明' : '请先选择 handlerKey'"
+          />
+        </el-form-item>
       </el-form>
 
       <el-alert v-if="jsonError" type="error" :closable="false" :title="`${jsonError}（该项未写入画布）`" />
@@ -167,7 +182,7 @@ const emit = defineEmits<{
 
 const apply = (payload: NodeConfigPayload) => emit('apply', payload)
 
-const { form, nodeType, drawerTitle, handlerOptions, fields, jsonError } = useNodeConfigForm({
+const { form, nodeType, drawerTitle, handlerOptions, ruleHandlerDescription, fields, jsonError } = useNodeConfigForm({
   getNode: () => props.node,
   getMeta: () => props.meta,
   apply,
@@ -194,5 +209,16 @@ const { form, nodeType, drawerTitle, handlerOptions, fields, jsonError } = useNo
 .wf-node-config__tip {
   font-size: 12px;
   color: var(--text-secondary);
+}
+</style>
+
+<!-- 非模态抽屉的容器仍铺满全屏（Element Plus 用固定定位的透明层承载抽屉），
+     必须整层放行鼠标事件，只让抽屉本体接收，否则画布上的点击/拖拽全被吃掉 -->
+<style>
+.wf-drawer-float {
+  pointer-events: none;
+}
+.wf-drawer-float .el-drawer {
+  pointer-events: auto;
 }
 </style>

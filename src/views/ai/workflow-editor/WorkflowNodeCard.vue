@@ -5,7 +5,16 @@
 -->
 <template>
   <div class="wf-node-card" :class="[`wf-node-card--${nodeType}`, { 'wf-node-card--selected': selected }]">
-    <Handle v-if="nodeType !== 'start'" type="target" :position="Position.Left" class="wf-node-card__handle" />
+    <!-- 四向连接点：loose 连接模式下统一 source 类型，拖拽起点=边 source、落点=边 target；
+         start 不能有入边 / end 不能有出边由 checkConnection 在连线时拦截并给出提示 -->
+    <Handle
+      v-for="item in HANDLE_POSITIONS"
+      :key="item.id"
+      type="source"
+      :position="item.position"
+      :id="item.id"
+      class="wf-node-card__handle"
+    />
     <span
       v-if="runStatus"
       class="wf-node-card__run"
@@ -25,7 +34,6 @@
         {{ data.batchIssueCount }} 项约束问题
       </span>
     </div>
-    <Handle v-if="nodeType !== 'end'" type="source" :position="Position.Right" class="wf-node-card__handle" />
   </div>
 </template>
 
@@ -53,6 +61,14 @@ const props = defineProps<{
 }>()
 
 const nodeType = computed(() => props.data?.nodeType)
+
+/** 四向连接点：id 与 edgePresentation.pickEdgeHandles 选出的锚点 id 一一对应 */
+const HANDLE_POSITIONS = [
+  { id: 'top', position: Position.Top },
+  { id: 'right', position: Position.Right },
+  { id: 'bottom', position: Position.Bottom },
+  { id: 'left', position: Position.Left },
+] as const
 const icon = computed(() => (nodeType.value ? NODE_TYPE_ICONS[nodeType.value] : '·'))
 const typeLabel = computed(() => (nodeType.value ? NODE_TYPE_LABELS[nodeType.value] ?? nodeType.value : '节点'))
 const summary = computed(() => nodeSummary(props.data))
@@ -204,9 +220,17 @@ const runTitle = computed(() => {
   border-left-color: #0ea5e9;
   border-style: dashed;
 }
+/* 连接点：放大 + 白描边提升可见性；hover 用 box-shadow 光环（不能用 transform，会覆盖 Vue Flow 的 handle 定位） */
 .wf-node-card__handle {
-  width: 8px;
-  height: 8px;
+  width: 12px;
+  height: 12px;
   background: var(--primary, #409eff);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 12%);
+  transition: box-shadow 0.15s ease;
+}
+.wf-node-card__handle:hover {
+  box-shadow: 0 0 0 5px rgb(64 158 255 / 25%);
+  cursor: crosshair;
 }
 </style>

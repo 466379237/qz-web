@@ -69,6 +69,12 @@ export function useNodeConfigForm(options: {
     return []
   })
 
+  /** 规则节点当前所选 handler 的官方说明（无 handler 或后端未下发时为空串，抽屉只读展示） */
+  const ruleHandlerDescription = computed(() => {
+    if (nodeType.value !== 'rule' || !form.handlerKey) return ''
+    return options.getMeta()?.ruleHandlers.find((handler) => handler.key === form.handlerKey)?.description ?? ''
+  })
+
   /** 按节点类型给出字段；config 键必须在后端白名单内 */
   const fields = computed<ConfigField[]>(() => {
     const type = nodeType.value
@@ -232,5 +238,5 @@ export function useNodeConfigForm(options: {
   // 切换 handler 时字段集合会变，需要重新同步 JSON 文本
   watch(() => form.handlerKey, () => syncJsonText())
 
-  return { form, nodeType, drawerTitle, handlerOptions, fields, jsonError, reset }
+  return { form, nodeType, drawerTitle, handlerOptions, ruleHandlerDescription, fields, jsonError, reset }
 }
