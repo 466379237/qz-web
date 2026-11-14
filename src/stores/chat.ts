@@ -302,7 +302,23 @@ export const useChatStore = defineStore('chat', () => {
       messageUuid,
       payload,
     })
-    if (res.code !== 0) throw new Error(res.message || '确认失败')
+    if (res.code !== 0) {
+      const message = String(res.message || '确认失败')
+      // 待办已被其他窗口/入口处理：不再报错，直接关闭卡片并同步最新消息
+      if (/待办已被处理|已超时|APPROVAL_ALREADY_DECIDED|APPROVAL_EXPIRED/.test(message)) {
+        confirmationRef.value = null
+        if (uuid) {
+          await selectConversation(uuid)
+          confirmationRef.value = null
+        }
+        return {
+          ...res,
+          code: 0,
+          data: { status: 'already_decided', content: '该操作已处理，已为你刷新最新结果' },
+        } as any
+      }
+      throw new Error(message)
+    }
 
     const message = messages.value.find((item) => item.uuid === messageUuid)
     if (message) {
@@ -313,8 +329,11 @@ export const useChatStore = defineStore('chat', () => {
         confirmation: { ...(message.orchestration?.confirmation || conf), status: action === 'reject' ? 'cancelled' : 'approved' },
       }
     }
-    // 保留 confirmation 供卡片展示「已完成/已取消」，用户点完成后由 dismissCard 清理
-    confirmationRef.value = { ...conf, status: action === 'reject' ? 'cancelled' : 'approved' }
+    // 已执行/已取消：通用确认卡片立即关闭，避免残留「需要确认」按钮被重复点击；
+    // 做T 卡片保留已完成态（含登记明细），由用户手动关闭
+    confirmationRef.value = conf.workflowKey === 'dot_register_v1'
+      ? { ...conf, status: action === 'reject' ? 'cancelled' : 'approved' }
+      : null
     return res
   }
 

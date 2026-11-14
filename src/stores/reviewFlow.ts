@@ -578,8 +578,11 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
         // 股票来源为空时，对比渠道商自动填充（来源 + 调入区间/止损区间/仓位）
         await autoFillChannelSourcesForAll()
 
-        // 股票指标：打开即清空（不展示历史/股池旧值），用户保存后回填（表单同步由环节 2 页负责）
+        // 股票指标：仅对本次复盘「尚未开始」的持股清空（新复盘打开即空，要求当天重填）；
+        // 已保存过（DRAFT/COMPLETED）的持股保留 review_holdings 已存值，
+        // 避免重新进入复盘页/切回该股时把当天已填的 DK/BOLL 显示成空（用户反馈“被清空”）
         holdings.value.forEach((h: any) => {
+          if (h.personalReviewStatus === 'DRAFT' || h.personalReviewStatus === 'COMPLETED') return
           h.dkStatus = null
           h.bollStatus = null
           h.skdjStatus = null

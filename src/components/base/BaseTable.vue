@@ -39,6 +39,13 @@
         :selectable="selectable"
       />
 
+      <!-- 展开列：仅 showExpand 时渲染，展开内容由 #expand 插槽提供（如执行记录展开步骤明细） -->
+      <el-table-column v-if="showExpand" type="expand" width="40">
+        <template #default="{ row }">
+          <slot name="expand" :row="row" />
+        </template>
+      </el-table-column>
+
       <!-- 序号列 -->
       <el-table-column v-if="showIndex" type="index" width="50" label="序号" align="center" />
 
@@ -197,9 +204,11 @@ defineExpose({
  * @prop showIndex - 是否显示序号列，默认 false
  * @prop showColumnSettings - 是否启用列配置功能（显示/隐藏/排序），默认 false
  * @prop columnSettingsStorageKey - 列配置 localStorage 存储 key
+ * @prop showExpand - 是否显示展开列（展开内容由 #expand 插槽提供），默认 false
  * @prop expandRowKeys - 受控展开行 key 列表（树形行用）
  * @prop rowClassName - 行 class 回调（行高亮）
  * @slot empty - 自定义空态（默认展示 emptyText）
+ * @slot expand - 展开行内容（仅在 showExpand 时生效）
  * @emit page-change - 分页切换事件
  * @emit size-change - 每页条数变化事件
  * @emit selection-change - 选择项变化事件
@@ -226,6 +235,8 @@ const props = withDefaults(defineProps<{
   showIndex?: boolean
   showColumnSettings?: boolean
   columnSettingsStorageKey?: string
+  /** 是否显示展开列（展开内容用 #expand 插槽），默认 false */
+  showExpand?: boolean
   /** 空数据文案（默认「暂无数据」；页面可按筛选条件自定义） */
   emptyText?: string
   /** 树形行主键（字段名或取键函数，父子聚合列表用；不传则保持普通表格） */
@@ -250,6 +261,7 @@ const props = withDefaults(defineProps<{
   showIndex: false,
   showColumnSettings: false,
   columnSettingsStorageKey: 'base-table-columns-visibility',
+  showExpand: false,
   emptyText: '暂无数据',
 })
 

@@ -35,13 +35,17 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, onMounted, onBeforeUnmount } from 'vue'
+import { computed, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useTabsStore, type VisitedTab } from '@/stores/tabs'
+import { useTabsStore, getActiveTabName, type VisitedTab } from '@/stores/tabs'
 
 const route = useRoute()
 const router = useRouter()
 const tabsStore = useTabsStore()
+
+/* 当前路由命中的页签名：走与页签登记一致的解析口径，
+   否则「具名父 + 无名子」路由（如个人复盘各环节）route.name 为 undefined，页签与页面会不同步 */
+const activeTabName = computed(() => getActiveTabName(route))
 
 const contextMenu = reactive({
   visible: false,
@@ -51,7 +55,7 @@ const contextMenu = reactive({
 })
 
 function isActive(tab: VisitedTab) {
-  return String(route.name) === tab.name
+  return activeTabName.value === tab.name
 }
 
 function goTab(tab: VisitedTab) {
@@ -61,7 +65,7 @@ function goTab(tab: VisitedTab) {
 
 /** 关闭页签；若关闭的是当前页则跳转到相邻页签或首页 */
 async function closeTab(name: string) {
-  const wasActive = String(route.name) === name
+  const wasActive = activeTabName.value === name
   const next = tabsStore.removeTab(name)
   contextMenu.visible = false
   if (!wasActive) return
@@ -85,12 +89,12 @@ async function onCloseCurrent() {
 }
 
 async function onCloseOthers() {
-  const name = contextMenu.tabName || String(route.name)
+  const name = contextMenu.tabName || activeTabName.value
   if (!name) return
   tabsStore.closeOthers(name)
   contextMenu.visible = false
   const keep = tabsStore.visitedTabs[0]
-  if (keep && String(route.name) !== keep.name) {
+  if (keep && activeTabName.value !== keep.name) {
     await router.push(keep.fullPath)
   }
 }

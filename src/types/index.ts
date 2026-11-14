@@ -1982,6 +1982,14 @@ export interface AiWorkflowListItem {
   updatedAt: string
 }
 
+/** AI 工作流灰度/执行参数项（GET /ai-workflows/configs） */
+export interface AiWorkflowConfigItem {
+  key: string
+  value: string
+  defaultValue: string
+  description: string
+}
+
 /** 工作流版本项 */
 export interface AiWorkflowVersionItem {
   id: number
@@ -2068,6 +2076,8 @@ export interface AiWorkflowStepItem {
   startedAt: string
   finishedAt: string | null
   createdAt: string
+  /** 失败原因（瘦投影中已返回，展开步骤明细直接展示） */
+  errorMessage?: string | null
   /** batch 容器子步骤才有值：迭代序号（从 0 递增），主链步骤为 null */
   iterationNo?: number | null
   /** batch 容器子步骤的迭代键（如 b#0），主链步骤为 null */

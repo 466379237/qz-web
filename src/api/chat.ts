@@ -83,6 +83,8 @@ export interface ChatConfirmation {
   summary: any
   expiresAt?: string | null
   messageUuid?: string
+  /** 关注事件等工作流下发的初始草稿（可编辑卡片用） */
+  draft?: Record<string, any>
   /** 前端本地状态：approved / cancelled */
   status?: string
 }

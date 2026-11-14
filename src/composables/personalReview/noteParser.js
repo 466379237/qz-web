@@ -50,6 +50,13 @@ export function parseStockPlan(note = '') {
   return m[1].trim().split(/[（(]/)[0].trim()
 }
 
+/** 从笔记文本中解析【综合评分】分数的数值（无则返回 null）
+ *  历史回看要用「当天记录下来的评分」重算扇形，不能拿当前表单的实时评分 */
+export function parseScore(note = '') {
+  const m = String(note).match(new RegExp(`${SCORE_TAG}\\s*(\\d+(?:\\.\\d+)?)\\s*分`))
+  return m ? Number(m[1]) : null
+}
+
 /** 去除笔记中的【股票方案】行（含行尾换行），返回剩余内容 */
 export function stripStockPlanLine(note = '') {
   return String(note).replace(new RegExp(`${STOCK_PLAN_TAG}[^\n]*\n?`), '').trim()

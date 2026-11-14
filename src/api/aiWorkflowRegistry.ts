@@ -1,6 +1,7 @@
 import { get } from './request'
 import type {
   AiWorkflowAuditLogItem,
+  AiWorkflowConfigItem,
   AiWorkflowDetail,
   AiWorkflowListItem,
   AiWorkflowRunDetail,
@@ -21,6 +22,11 @@ import type {
 /** 工作流列表（后端瘦投影：不含 definition / config） */
 export function getAiWorkflows() {
   return get<AiWorkflowListItem[]>('/ai-workflows/workflows')
+}
+
+/** 工作流灰度/执行参数（总开关、白名单、各链路开关；读接口登录可见） */
+export function getAiWorkflowConfigs() {
+  return get<AiWorkflowConfigItem[]>('/ai-workflows/configs')
 }
 
 /** 工作流详情：版本清单 + 指定版本（默认当前生效版本）的节点与边 */

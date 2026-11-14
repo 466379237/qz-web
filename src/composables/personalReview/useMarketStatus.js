@@ -99,6 +99,24 @@ export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResu
     })
   )
 
+  /**
+   * 双模式推荐档位预览：同一基准档位 × 当前市场状态，分别按平衡木/跷跷板系数表计算，
+   * 供网格推荐条同时展示两种模式的结果并高亮当前生效项（切换前即可对比差异）。
+   * 只做展示口径，不写任何表单/后端字段；无基准或无状态时两种模式结果相同（等于基准）。
+   */
+  const strategyModePreviews = computed(() => {
+    const basis = currentBasisTier.value
+    const status = currentMarketStatus.value
+    const build = (mode, factors) => {
+      const tier = resolveGridTierForStatus({ basisTier: basis, status, factors, strategy: mode })
+      return { mode, up: tier?.up ?? null, down: tier?.down ?? null }
+    }
+    return [
+      build(STRATEGY_MODES.BALANCE_BEAM, gridStatusFactors.value),
+      build(STRATEGY_MODES.SEESAW, gridSeesawFactors.value),
+    ]
+  })
+
   /** 当前股 AI 单股分析项（与 buildCurrentAiAssessment 同口径按 code 匹配） */
   const currentAiStock = computed(() => {
     const stocks = aiReviewResult.value?.stocks
@@ -165,6 +183,8 @@ export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResu
     const holding = currentHolding.value
     const code = holding?.stockCode
     if (!code || stockPoolLoading.value) return
+    // 已完成复盘的股票不再打扰（复盘完成后重新进入查看时不弹）
+    if (holding?.personalReviewStatus === 'COMPLETED') return
     if (marketStatusPromptedCodes.has(code)) return
     const data = stockPoolDataMap.value[code]
     if (!data) return
@@ -190,6 +210,9 @@ export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResu
         selected: aiStatus,
         strategyMode: currentStrategyMode.value,
       },
+      // 去重键随提醒入队；若弹窗被直接关闭/页面卸载（未处理）由收集器回滚，下次仍能提示
+      dedupeSet: marketStatusPromptedCodes,
+      dedupeKey: code,
     })
   }
 
@@ -240,7 +263,11 @@ export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResu
     // 记录已处理的 AI 建议（与所选状态无关）：即使用户选择与 AI 建议不同，同一建议也不再重复提醒
     data.marketStatusAck = aiStatus
     // 网格已启动才改写涨/跌档位（基准回退链与预览文案同口径，策略模式同口径选系数表）
-    if (inferActiveTypesFromData(data).includes('gridTrading')) {
+    // 且只允许改写「当前展示股票」的表单：提醒可能因页面操作滞后而在切股后才处理，
+    // 直接写 strategyForm 会把 A 股的档位写进 B 股（串股），故非当前股仅落库状态
+    const gridActive = inferActiveTypesFromData(data).includes('gridTrading')
+    const isCurrentStock = currentHolding.value?.stockCode === code
+    if (gridActive && isCurrentStock) {
       const basis = splitGridTradingValue(data.gridTier)
         || splitGridTradingValue(data.gridTrading)
         || { ...DEFAULT_BASIS_TIER }
@@ -264,7 +291,11 @@ export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResu
           ? buildConversionAdvice(reminder.payload.savedStatus, status)
           : ''
         ElMessage.success(`市场状态已保存为【${status}】。${tip}，保存后生效${advice ? `。${advice}` : ''}`)
+      } else {
+        ElMessage.success(`市场状态已保存为【${status}】`)
       }
+    } else if (gridActive) {
+      ElMessage.success(`市场状态已保存为【${status}】；该股当前未展示，网格档位未调整`)
     } else {
       ElMessage.success(`市场状态已保存为【${status}】`)
     }
@@ -296,6 +327,7 @@ export function useMarketStatus({ currentHolding, currentStockCode, aiReviewResu
     currentStrategyMode,
     currentBasisTier,
     currentAdjustedTier,
+    strategyModePreviews,
     loadGridStatusFactors,
     // 供环节2 页初始化末尾显式补评估（首屏定位到持仓首只时 watch 无变化场景）
     evaluateMarketStatus,

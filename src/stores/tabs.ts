@@ -22,6 +22,22 @@ const LAYOUT_PATH_PREFIX: Record<string, string> = {
 }
 
 
+/** 解析叶子路由（matched 中最后一个带 name 的记录） */
+function resolveLeaf(route: RouteLocationNormalizedLoaded) {
+  const leaf = [...route.matched].reverse().find((r) => r.name)
+  return leaf ?? null
+}
+
+/**
+ * 当前路由应命中的页签名：取 matched 中最后一个具名记录
+ * （无名子路由回退到具名父路由），与 addTab 登记页签的口径保持一致，
+ * 避免直接用 route.name 在「具名父 + 无名子」路由下拿到 undefined 导致页签判定失效
+ */
+export function getActiveTabName(route: RouteLocationNormalizedLoaded): string | null {
+  const leaf = resolveLeaf(route)
+  return leaf?.name ? String(leaf.name) : null
+}
+
 /**
  * 多页签 + keep-alive 缓存状态
  * visitedTabs 驱动顶栏页签；cachedNames 供 keep-alive include 使用
@@ -29,12 +45,6 @@ const LAYOUT_PATH_PREFIX: Record<string, string> = {
 export const useTabsStore = defineStore('tabs', () => {
   const visitedTabs = ref<VisitedTab[]>([])
   const cachedNames = ref<string[]>([])
-
-  /** 解析叶子路由（matched 中最后一个带 name 的记录） */
-  function resolveLeaf(route: RouteLocationNormalizedLoaded) {
-    const leaf = [...route.matched].reverse().find((r) => r.name)
-    return leaf ?? null
-  }
 
   /** 将 name 加入缓存列表（去重） */
   function ensureCached(name: string) {

@@ -142,7 +142,7 @@
                 <span class="condition-trading__next-buy-price">{{ gridNextBuyInfo.nextBuy }}</span>
                 <template v-if="gridNextBuyInfo.stop > 0">
                   <span class="condition-trading__next-buy-label">止损价：</span>
-                  <span class="condition-trading__next-buy-stop">{{ gridNextBuyInfo.stop }}</span>
+                  <span class="condition-trading__next-buy-stop">{{ formatGridStop(gridNextBuyInfo.stop) }}</span>
                 </template>
               </div>
               <el-alert
@@ -327,6 +327,8 @@ const gridLowerLimitWarning = computed(() => {
  */
 // 涨档未设置时安全线比对/低于止损间距判定退化的最小间距（%），与提交硬门禁（usePersonalReview GRID_NEXT_BUY_STOP_MIN_GAP_PCT）同口径
 const NEXT_BUY_STOP_MIN_GAP_PCT = 1
+/** 网格交易-止损价展示：固定保留 3 位小数，避免浮点计算尾差（如 37.379999999999995） */
+const formatGridStop = (value) => Number(value).toFixed(3)
 const gridNextBuyInfo = computed(() => {
   const base = Number(strategyForm.gridBasePrice)
   const down = Number(strategyForm.gridTradingDown)
@@ -367,9 +369,9 @@ const gridNextBuyInfo = computed(() => {
 const nextBuyCompareDesc = computed(() => {
   const info = gridNextBuyInfo.value
   if (!info || info.near === null) return ''
-  const head = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，距止损价 ${info.stop}`
+  const head = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，距止损价 ${formatGridStop(info.stop)}`
   // 低于止损价场景文案带方向（低于），避免「距止损价 X%」绝对距离的方向歧义
-  const belowHead = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，低于止损价 ${info.stop}`
+  const belowHead = `下跌 ${info.down}%（跌档）后买入价 ${info.nextBuy}，低于止损价 ${formatGridStop(info.stop)}`
   // 1) 买入价低于止损价且间距不足一个涨档：止损卖出后很快会再次买入（刚卖就买）风险，请拉开间距
   if (info.belowStopClose) {
     return info.up !== null

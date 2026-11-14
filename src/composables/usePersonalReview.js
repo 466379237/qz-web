@@ -76,6 +76,10 @@ export function usePersonalReview() {
   const purchaseCheckLoaded = toRef(store, 'purchaseCheckLoaded')
   const purchaseCheckReady = toRef(store, 'purchaseCheckReady')
   const channelHoldingCheckLoaded = toRef(store, 'channelHoldingCheckLoaded')
+  // 完成复盘前的「未完成项」检测：两类检查数据 + 环节3 人工确认标记
+  const watchlistPurchaseCheck = toRef(store, 'watchlistPurchaseCheck')
+  const channelHoldingCheck = toRef(store, 'channelHoldingCheck')
+  const watchlistCheckConfirmed = toRef(store, 'watchlistCheckConfirmed')
   // 事件域（数据由 store 全量预载，此处仅转发当前股视图）
   const eventsLoading = toRef(store, 'eventsLoading')
   const currentStockEvents = toRef(store, 'currentStockEvents')
@@ -85,6 +89,13 @@ export function usePersonalReview() {
   /* ========== 环节2 页本地状态 ========== */
 
   const submitting = ref(false)
+
+  /** 完成复盘流程防重入标记（非响应式）：
+   *  「完成个人复盘」在弹确认框前有兜底保存/门禁/检查项加载等多段异步，
+   *  这段时间 submitting 仍为 false（按钮不禁用），连点会并发跑完整流程，
+   *  每个流程各弹一个「确认完成」，出现多个弹窗叠在一起（用户反馈）
+   */
+  let completingInFlight = false
 
   /** 各折叠卡片展开/收起状态
    *  默认展开「必须填写」的卡片（策略配置 / 条件交易 / 股票指标 / 复盘笔记）与 AI 复盘、指标图；
@@ -186,6 +197,7 @@ export function usePersonalReview() {
     pendingReminders, remindersDialogVisible,
     collectReminder, registerReminderHandler,
     handleReminderAction, closeRemindersDialog,
+    discardRemindersForOtherStocks,
   } = useReviewReminders()
 
   /** 已提醒过的股票（会话级去重，store 级 Set：环节页来回切换不重置、切回同一股票不重复弹框） */
@@ -230,6 +242,8 @@ export function usePersonalReview() {
    */
   function checkMultiModeReminder(holding) {
     if (!holding?.stockCode) return
+    // 已完成复盘的股票不再打扰
+    if (holding.personalReviewStatus === 'COMPLETED') return
     const code = holding.stockCode
     const pool = stockPoolDataMap.value[code]
     if (!pool) return
@@ -250,6 +264,9 @@ export function usePersonalReview() {
           level: 'warning',
           title: '盈利创新高',
           message: `「${holding.stockName}（${code}）」盈利创新高：当前盈亏 ${pnl} 元（${ratio}%），最高盈利 ${highest} 元。原警戒线按历史高点计算已过时，建议在「策略配置」中更新警戒线（当前 ${pool.warningLine}%）。`,
+          payload: { stockCode: code },
+          dedupeSet: remindedKeys,
+          dedupeKey: key,
         })
       }
       return
@@ -268,6 +285,9 @@ export function usePersonalReview() {
           level: 'error',
           title: '亏损创新低',
           message: `「${holding.stockName}（${code}）」亏损创新低：当前盈亏 ${pnl} 元（${ratio}%），历史最大亏损 ${lowest} 元，已达最新低点，请注意风险。`,
+          payload: { stockCode: code },
+          dedupeSet: remindedKeys,
+          dedupeKey: lowKey,
         })
       }
     }
@@ -294,6 +314,9 @@ export function usePersonalReview() {
         level: 'warning',
         title: '接近警戒线',
         message: `「${holding.stockName}（${code}）」接近警戒线：当前价 ${currentPrice.toFixed(digits)} 元，距警戒价 ${warningPrice.toFixed(digits)} 元仅 ${((currentPrice / warningPrice - 1) * 100).toFixed(2)}% 以内，请注意控制风险。`,
+        payload: { stockCode: code },
+        dedupeSet: remindedKeys,
+        dedupeKey: warnKey,
       })
     }
   }
@@ -331,6 +354,7 @@ export function usePersonalReview() {
   const {
     marketStatusTierTip,
     currentMarketStatus, currentBasisTier, currentAdjustedTier, currentStrategyMode,
+    strategyModePreviews,
     // 首屏补评估入口：初始化定位到持仓首只时 watch 检测不到变化，需显式调一次
     evaluateMarketStatus,
   } = useMarketStatus({
@@ -385,7 +409,7 @@ export function usePersonalReview() {
     const items = [
       { key: 'strategyConfig', label: '股票来源', done: !!String(strategyForm.stockSource || '').trim() },
       { key: 'indicator', label: 'DK/BOLL', done: !!String(indicatorForm.dkStatus || '').trim() && !!String(indicatorForm.bollStatus || '').trim() },
-      { key: 'reviewNotes', label: '复盘笔记', done: !!note && !isTemplateOnlyNote(note) },
+      { key: 'reviewNotes', label: '复盘轨迹', done: !!note && !isTemplateOnlyNote(note) },
     ]
     return { items, done: items.filter(i => i.done).length, total: items.length }
   })
@@ -514,6 +538,9 @@ export function usePersonalReview() {
     // 等待被 preparingStockData 挂起的 watch(currentIndex) 回调排空，防止与下方手动预载重复请求
     await nextTick()
     const code = currentHolding.value?.stockCode
+    // 兜底清场：初始化定位可能直接换股（watch(currentIndex) 在 preparingStockData 期间挂起），
+    // 残留的上一只股票提醒不能带进当前股
+    discardRemindersForOtherStocks(code)
     // --- 2. 表单同步：策略表单从股池 map（含渠道商自动填充），指标表单从本次复盘行 ---
     if (code && stockPoolDataMap.value[code]) {
       await store.autoFillChannelSource(code)
@@ -576,6 +603,9 @@ export function usePersonalReview() {
   watch(currentIndex, async () => {
     if (preparingStockData) return
     const code = currentHolding.value?.stockCode
+    // 切股清场：移除上一只股票尚未处理的提醒（回滚其去重键），
+    // 避免提醒迟到弹在新股票上，同时保证切回原股票时还能再次提示
+    discardRemindersForOtherStocks(code)
     if (code) {
       holdingStore.fetchSnapshotHistory(code)
       loadOfficialQuote(code)
@@ -619,7 +649,8 @@ export function usePersonalReview() {
     // 冻结股票已上涨：收盘价加载完成后，若持仓已全部冻结且现价涨过网格基准价，
     // 一次性提醒更新基准价（用 Set 记录已提示过的股票，切换后再回来不重复弹窗）
     const code = currentHolding.value?.stockCode
-    if (code && gridFrozenRisen.value && !frozenRisenPromptedCodes.has(code)) {
+    const holdingStatus = currentHolding.value?.personalReviewStatus
+    if (code && holdingStatus !== 'COMPLETED' && gridFrozenRisen.value && !frozenRisenPromptedCodes.has(code)) {
       frozenRisenPromptedCodes.add(code)
       promptUpdateGridFrozenBase()
     }
@@ -1190,11 +1221,14 @@ export function usePersonalReview() {
   // 确认 → 基准价更新为现价，并清空旧冻结点（旧冻结点基于旧基准价，价格上移后失效）
   const promptUpdateGridFrozenBase = () => {
     const holding = currentHolding.value
+    const code = holding?.stockCode || ''
     const close = Number(officialQuote.value?.close)
     const base = Number(strategyForm.gridBasePrice) || 0
-    // 注册动作处理器：确认时更新基准价并清空旧冻结点；跳过不动
+    // 注册动作处理器：确认时更新基准价并清空旧冻结点；跳过不动。
+    // 弹窗可能因页面操作滞后于切股，必须校验当前展示股票，避免把 A 股的现价写进 B 股表单
     registerReminderHandler('frozenRisen', async (reminder, action) => {
       if (action !== 'confirm') return
+      if (currentHolding.value?.stockCode !== reminder.payload?.stockCode) return
       const price = Number(reminder.payload?.close)
       strategyForm.gridBasePrice = Number(price.toFixed(3))
       strategyForm.gridFreezePoints = []
@@ -1203,8 +1237,10 @@ export function usePersonalReview() {
       kind: 'frozenRisen',
       level: 'warning',
       title: '冻结股票已上涨',
-      message: `股票「${holding?.stockName}（${holding?.stockCode}）」已全部冻结，且价格已上涨至 ${close}（基准价 ${base}），建议更新网格基准价以跟进获利。\n是否将基准价更新为现价 ${close}，并清除旧冻结点？`,
-      payload: { close, base },
+      message: `股票「${holding?.stockName}（${code}）」已全部冻结，且价格已上涨至 ${close}（基准价 ${base}），建议更新网格基准价以跟进获利。\n是否将基准价更新为现价 ${close}，并清除旧冻结点？`,
+      payload: { stockCode: code, close, base },
+      dedupeSet: frozenRisenPromptedCodes,
+      dedupeKey: code,
     })
   }
 
@@ -1244,9 +1280,11 @@ export function usePersonalReview() {
       info.belowLimit ? '「网格基准价」' : null,
       info.belowStop ? '「止损价」' : null,
     ].filter(Boolean).join('与')
-    // 注册动作处理器：确认时仅置空被跌破侧对应的字段（跌破下限清基准价、跌破止损清止损价）
+    // 注册动作处理器：确认时仅置空被跌破侧对应的字段（跌破下限清基准价、跌破止损清止损价）。
+    // 弹窗可能因页面操作滞后于切股，必须校验当前展示股票，避免把 A 股的价格线置空到 B 股表单
     registerReminderHandler('priceBroken', async (reminder, action) => {
       if (action !== 'confirm') return
+      if (currentHolding.value?.stockCode !== reminder.payload?.stockCode) return
       const detail = reminder.payload
       if (detail.belowLimit) strategyForm.gridBasePrice = undefined
       if (detail.belowStop) strategyForm.stopLossPrice = undefined
@@ -1257,7 +1295,9 @@ export function usePersonalReview() {
       level: 'warning',
       title: '股价已跌破价格线',
       message: `股票「${holding.stockName}（${code}）」现价 ${formatPrice(info.close, code)} 已跌破${brokenText}，旧价格线已失效。\n是否置空${clearText}？置空后请在「条件交易」中重新设定。`,
-      payload: { ...info },
+      payload: { ...info, stockCode: code },
+      dedupeSet: priceBrokenPromptedCodes,
+      dedupeKey: code,
     })
   }
 
@@ -1268,6 +1308,8 @@ export function usePersonalReview() {
     () => {
       const code = currentHolding.value?.stockCode
       if (!code || priceBrokenPromptedCodes.has(code)) return
+      // 已完成复盘的股票不再打扰
+      if (currentHolding.value?.personalReviewStatus === 'COMPLETED') return
       if (!gridPriceBrokenInfo.value) return
       priceBrokenPromptedCodes.add(code)
       promptResetBrokenPrices()
@@ -1478,12 +1520,31 @@ export function usePersonalReview() {
   /* 兜底保存「已填写但尚未落库」的持股笔记（persistPendingNotes）
      已上收 reviewFlow store（环节2 的 handleComplete 与 autoComplete 链共用） */
 
+  /**
+   * 完成个人复盘（入口，全程单飞 + 全程 loading）
+   * 弹确认框前有兜底保存/门禁/检查项加载等多段异步，原先这段窗口按钮未禁用，
+   * 连点会并发跑多份流程、各弹一个「确认完成」，出现弹窗叠加（用户反馈）
+   */
   const handleComplete = async () => {
+    // 并发触发只保留第一个流程（autoComplete 自动链与手动点击共用此闸）
+    if (completingInFlight) return
     if (holdings.value.length === 0) {
       ElMessage.warning('没有需要复盘的股票')
       return
     }
+    completingInFlight = true
+    // 全程置 loading：门禁/保存期间按钮即进入禁用态，不必依赖用户自觉不点
+    submitting.value = true
+    try {
+      await doCompleteReview()
+    } finally {
+      completingInFlight = false
+      submitting.value = false
+    }
+  }
 
+  /** 「完成个人复盘」实际流程（门禁 → 保存当前股 → 检查项门禁 → 确认弹窗 → 批量完成） */
+  const doCompleteReview = async () => {
     // 兜底保存已填写但未落库的持股笔记（页签切换漏存场景），保存后 unedited 检查只拦截真正未写的股票
     await store.persistPendingNotes()
 
@@ -1501,7 +1562,6 @@ export function usePersonalReview() {
 
     // 先保存当前股票（评估条件 + 笔记 + 策略）：确保即使后续被关注股门禁拦截，
     // 当前股票笔记也已落库，不再因「完成」被拦截而丢失（历史 bug：门禁先于保存导致最后一只笔记丢失）
-    submitting.value = true
     try {
       // 1. 保存当前股票的评估条件（确保在完成前持久化）
       await saveCurrentAssessment()
@@ -1515,8 +1575,6 @@ export function usePersonalReview() {
       console.error('保存当前股票失败(完成复盘前):', error)
       ElMessage.error(`当前股票数据保存失败，请重试：${error?.message || '未知错误'}`)
       return
-    } finally {
-      submitting.value = false
     }
 
     // 关注股购入检查：仅确保候选已加载且已确认（AI 自动确认 / 无候选），未确认时拦截
@@ -1534,22 +1592,38 @@ export function usePersonalReview() {
       await store.loadChannelHoldingCheck()
     }
 
-    // 弹窗确认是否完成所有复盘
-    try {
-      await ElMessageBox.confirm(
-        '确定要完成所有股票的本次复查吗？提交后将批量标记为"已完成"，不可再编辑。',
-        '确认完成',
-        {
-          confirmButtonText: '确认完成',
-          cancelButtonText: '返回检查',
-          type: 'info',
-        }
-      )
-    } catch {
-      return
+    // 收集未完成项：仅在存在未完成项时才弹「确认完成」并列出；全部完成则直接批量完成
+    const unfinishedItems = []
+    // 关注股检查：AI 已就绪但用户尚未在环节3 点击「确认」（确认仅写前端标记，后端 status 仍为 AI_DONE）
+    const watchlistCheck = watchlistPurchaseCheck.value
+    if (watchlistCheck?.items?.length && !watchlistCheckConfirmed.value) {
+      unfinishedItems.push('关注股票检查：AI 分析已就绪，尚未确认')
+    }
+    // 渠道商检查：未开始或 AI 仍在运行（渠道商检查不设完成门禁，仅在此提示）
+    const channelCheck = channelHoldingCheck.value
+    if (channelCheck?.items?.length && (channelCheck.status === 'PENDING' || channelCheck.status === 'AI_RUNNING')) {
+      unfinishedItems.push('渠道商股票检查：AI 分析未完成')
     }
 
-    submitting.value = true
+    if (unfinishedItems.length > 0) {
+      // 未完成项文案为固定中文常量（非用户输入），使用 HTML 拼接仅为分行展示
+      const listHtml = unfinishedItems.map((it) => `<div>· ${it}</div>`).join('')
+      try {
+        await ElMessageBox.confirm(
+          `以下内容尚未完成：<div style="margin-top:8px;">${listHtml}</div>提交后将批量标记为"已完成"，不可再编辑。`,
+          '确认完成',
+          {
+            confirmButtonText: '确认完成',
+            cancelButtonText: '返回检查',
+            type: 'warning',
+            dangerouslyUseHTMLString: true,
+          }
+        )
+      } catch {
+        return
+      }
+    }
+
     try {
       // 保存所有股票的策略到 stock_pool
       // 注意：保存对象需套用 applyConditionTypeClearing，未启动的条件交易类型字段以 null/'' 置空；
@@ -1620,8 +1694,6 @@ export function usePersonalReview() {
     } catch (error) {
       console.error('保存失败:', error)
       ElMessage.error(error?.message || '保存失败，请重试')
-    } finally {
-      submitting.value = false
     }
   }
 
@@ -1778,6 +1850,7 @@ export function usePersonalReview() {
     // 市场状态域（AI 推断 → 切股对比收集到汇总弹窗 → 确认保存 + 网格档位状态联动）
     marketStatusTierTip,
     currentMarketStatus, currentBasisTier, currentAdjustedTier, currentStrategyMode,
+    strategyModePreviews,
     // 复盘提醒汇总弹窗（多类自动提醒合并展示 + 各区块动作处理）——仅环节2 页挂载
     pendingReminders, remindersDialogVisible, handleReminderAction, closeRemindersDialog,
     // 方法

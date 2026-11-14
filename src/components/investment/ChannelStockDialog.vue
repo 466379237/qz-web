@@ -8,12 +8,14 @@
     :title="dialogTitle"
     width="480px"
     destroy-on-close
+    @opened="handleDialogOpened"
     @close="handleClose"
   >
     <!-- 单行输入框监听回车键：回车即触发确定（textarea 备注保持回车换行不提交） -->
     <el-form label-width="90px" @submit.prevent="handleSubmit">
       <el-form-item label="股票代码">
         <el-input
+          ref="stockCodeInputRef"
           v-model="formData.stockCode"
           placeholder="如：600519（代码/名称填其一即可）"
           maxlength="10"
@@ -65,7 +67,7 @@ export interface ChannelStockFormData {
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type InputInstance } from 'element-plus'
 import { resolveStock } from '@/api/stockPool'
 
 /**
@@ -97,6 +99,18 @@ const emit = defineEmits<{
 
 const visible = ref(false)
 const internalSaving = ref(false)
+
+/** 股票代码输入框实例：弹窗打开后用于自动聚焦 */
+const stockCodeInputRef = ref<InputInstance>()
+
+/**
+ * 弹窗打开动画结束后聚焦「股票代码」
+ * 使用 @opened 而非 @open/watch：destroy-on-close 下输入框此时已完成挂载，
+ * 且晚于弹窗自身的初始聚焦，避免焦点被抢回
+ */
+function handleDialogOpened() {
+  stockCodeInputRef.value?.focus()
+}
 
 /** 表单数据 */
 const formData = reactive<ChannelStockFormData>({

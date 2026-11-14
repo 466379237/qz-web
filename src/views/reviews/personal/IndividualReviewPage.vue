@@ -55,9 +55,10 @@
       <StrategyConfigCard />
       <KlineChartCard />
       <AiReviewCard />
-      <IndicatorCard />
       <ConditionTradingCard />
-      <ReviewNotesCard />
+      <IndicatorCard />
+     
+      <ReviewTrajectoryCard />
 
       <div class="wizard-actions">
         <el-button @click="handlePrev" :disabled="currentIndex === 0">
@@ -176,6 +177,7 @@ import { useReviewFlowStore } from '@/stores/reviewFlow'
 import { usePersonalReview } from '@/composables/usePersonalReview'
 // @ts-ignore - holidays.js 无类型声明
 import { getNextWorkingDay } from '@/utils/holidays'
+import { isForceLogoutInProgress } from '@/utils/forceLogout'
 // 环节2 逐股复盘子卡片（provide/inject 共享上下文，避免逐层透传 props）
 import AiReviewCard from '../components/AiReviewCard.vue'
 import HoldingInfoPanel from '../components/HoldingInfoPanel.vue'
@@ -184,7 +186,7 @@ import StockAssessmentCard from '../components/StockAssessmentCard.vue'
 import StrategyConfigCard from '../components/StrategyConfigCard.vue'
 import ConditionTradingCard from '../components/ConditionTradingCard.vue'
 import IndicatorCard from '../components/IndicatorCard.vue'
-import ReviewNotesCard from '../components/ReviewNotesCard.vue'
+import ReviewTrajectoryCard from '../components/ReviewTrajectoryCard.vue'
 import PlanReviewCard from '../components/PlanReviewCard.vue'
 import EventReviewCard from '../components/EventReviewCard.vue'
 import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
@@ -238,7 +240,8 @@ function focusRequiredField(key: string) {
 /* ===== 未保存改动保护：路由离开 + 关闭/刷新浏览器都拦一道 =====
  * 原先切侧边栏或关页签，没点「暂存/下一只」的笔记直接丢，用户毫无感知。 */
 onBeforeRouteLeave(async () => {
-  if (!noteDirty.value) return true
+  // 11:30 强制退出是系统行为，不能弹「未保存」把人留在页面上
+  if (!noteDirty.value || isForceLogoutInProgress()) return true
   try {
     await ElMessageBox.confirm(
       '这一只的复盘笔记有改动还没保存，离开后会丢失。',
@@ -252,7 +255,7 @@ onBeforeRouteLeave(async () => {
 })
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
-  if (!noteDirty.value) return
+  if (!noteDirty.value || isForceLogoutInProgress()) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -274,7 +277,7 @@ const tocItems = computed(() => [
   { key: 'stockAiReview', label: 'AI 复盘' },
   { key: 'indicator', label: '股票指标' },
   { key: 'conditionTrading', label: '条件交易' },
-  { key: 'reviewNotes', label: '复盘笔记' },
+  { key: 'reviewNotes', label: '复盘轨迹' },
 ])
 const floatingTocRef = ref()
 

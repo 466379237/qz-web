@@ -165,6 +165,7 @@ const routes: RouteRecordRaw[] = [
         redirect: '/settings/common',
         children: [
           { path: 'common', name: 'SettingsCommon', component: () => import('@/views/settings/CommonSetting.vue'), meta: { title: '常用设置' } },
+          { path: 'pre-trade-review', name: 'SettingsPreTradeReview', component: () => import('@/views/settings/PreTradeReviewSetting.vue'), meta: { title: '交易前复习' } },
           { path: 'data-dict', name: 'SettingsDataDict', component: () => import('@/views/settings/DataDict.vue'), meta: { title: '数据字典' } },
           { path: 'data-dict/detail', name: 'SettingsDataDictDetail', component: () => import('@/views/settings/DataDictDetail.vue'), meta: { title: '字典值管理', noCache: true } },
           {

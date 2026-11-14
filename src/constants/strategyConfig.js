@@ -152,6 +152,8 @@ const STOCK_SOURCE_ALIASES = {
   北向大师: 'NORTH_MASTER',
   乘风而上: 'RIDE_THE_WIND',
   早盘之星: 'MORNING_STAR',
+  // 渠道商名称历史误写（心/星同音）：仍归一到 MORNING_STAR，避免复盘自动回填告警
+  早盘之心: 'MORNING_STAR',
   可转债池: 'CB_POOL',
   ETF池: 'ETF_POOL',
 }

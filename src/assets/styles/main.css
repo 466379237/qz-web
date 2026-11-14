@@ -69,6 +69,12 @@
   /* ========== 阴影 - 源力 shadow-1 ========== */
   --shadow: 0 1px 2px rgba(12, 13, 14, 0.05);
 
+  /* ========== 浮层层级 ==========
+   * Element Plus 弹窗基数 2000、TagsView 右键菜单 3000、ChatWidget 2000；
+   * 交易前复习遮罩需要盖住全站浮层，统一用 token 管理避免魔法数字散落
+   */
+  --z-index-pre-trade-review: 4000;
+
   /* ========== 字体 - 源力 font-family-base ========== */
   --font: 'PingFang SC', 'Microsoft YaHei', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
 }

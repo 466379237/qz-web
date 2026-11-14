@@ -92,10 +92,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { WarningFilled } from '@element-plus/icons-vue'
+import { consumeForceLogoutReason } from '@/utils/forceLogout'
 import type { FormInstance, FormRules } from 'element-plus'
 
 const router = useRouter()
@@ -104,6 +105,29 @@ const formRef = ref<FormInstance>()
 const loading = ref(false)
 const errorMsg = ref('')
 const remember = ref(false)
+/** 强制退出原因的展示定时器（卸载时清理，避免页面切走后仍改状态） */
+let reasonTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 11:30 自动退出后跳回登录页：消费一次性原因并展示，
+ * 后端不传原因（前端清 token 即可），所以提示完全由本地标记驱动。
+ */
+onMounted(() => {
+  const reason = consumeForceLogoutReason()
+  if (!reason) return
+  errorMsg.value = reason
+  reasonTimer = setTimeout(() => {
+    errorMsg.value = ''
+    reasonTimer = null
+  }, 8000)
+})
+
+onUnmounted(() => {
+  if (reasonTimer) {
+    clearTimeout(reasonTimer)
+    reasonTimer = null
+  }
+})
 
 // 表单数据
 const form = reactive({
@@ -140,7 +164,8 @@ async function handleLogin() {
     )
     router.push('/home')
   } catch (err: any) {
-    errorMsg.value = err.response?.data?.message || '登录失败，请重试'
+    // 业务失败（HTTP 200 + code≠0）由 authStore 抛出，文案在 err.message；HTTP 异常则取响应体 message
+    errorMsg.value = err.response?.data?.message || err.message || '登录失败，请重试'
     // 3秒后自动清除错误信息
     setTimeout(() => {
       errorMsg.value = ''

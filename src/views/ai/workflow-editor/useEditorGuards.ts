@@ -9,6 +9,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { isForceLogoutInProgress } from '@/utils/forceLogout'
 
 export function useEditorGuards(options: {
   isDirty: () => boolean
@@ -18,7 +19,8 @@ export function useEditorGuards(options: {
   /* ===== 路由离开确认 ===== */
 
   onBeforeRouteLeave(async () => {
-    if (!options.isDirty()) return true
+    // 11:30 强制退出是系统行为，不能弹「未保存」阻断退出
+    if (!options.isDirty() || isForceLogoutInProgress()) return true
     try {
       await ElMessageBox.confirm(
         '当前有未保存的改动，离开后这些改动会丢失。是否离开？',
@@ -34,7 +36,7 @@ export function useEditorGuards(options: {
   /* ===== 关闭/刷新确认 ===== */
 
   function handleBeforeUnload(event: BeforeUnloadEvent) {
-    if (!options.isDirty()) return
+    if (!options.isDirty() || isForceLogoutInProgress()) return
     event.preventDefault()
     event.returnValue = ''
   }

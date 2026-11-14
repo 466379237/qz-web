@@ -52,6 +52,8 @@
           <el-sub-menu index="/settings">
             <template #title><el-icon><Setting /></el-icon><span>系统设置</span></template>
             <el-menu-item index="/settings/common"><span>常用设置</span></el-menu-item>
+            <!-- 交易前复习内容维护：ADMIN 只读，SUPER_ADMIN 可写，菜单对全部登录用户可见 -->
+            <el-menu-item index="/settings/pre-trade-review"><span>交易前复习</span></el-menu-item>
             <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
             <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/users"><span>用户管理</span></el-menu-item>
             <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/sync"><span>数据同步</span></el-menu-item>
@@ -120,6 +122,9 @@
     <!-- 做T 盘中提醒：未读提醒轮询 + 右上角通知弹窗 -->
     <TradingAlertHost />
 
+    <!-- 交易前复习遮罩：挂在本布局下，受保护路由刷新/直接访问内页都会校验 -->
+    <PreTradeReviewGate />
+
     <!-- 修改自己的密码 -->
     <el-dialog v-model="passwordDialogVisible" title="修改密码" width="420px" destroy-on-close @closed="resetPasswordForm">
       <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-width="90px">
@@ -155,6 +160,7 @@ import { useTabsStore } from '@/stores/tabs'
 import TagsView from '@/components/TagsView.vue'
 import PlanReminderHost from '@/components/PlanReminder/PlanReminderHost.vue'
 import TradingAlertHost from '@/components/TradingAlert/TradingAlertHost.vue'
+import PreTradeReviewGate from '@/components/PreTradeReview/PreTradeReviewGate.vue'
 import {
   HomeFilled, Grid, Document,
   Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts,

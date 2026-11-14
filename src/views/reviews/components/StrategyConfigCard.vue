@@ -11,7 +11,7 @@
       <div v-show="sectionCollapseMap.strategyConfig" class="collapse-card__body">
         <BaseForm
           :ref="setStrategyFormRef"
-          :fields="strategyFields"
+          :fields="visibleStrategyFields"
           :model="strategyForm"
           :rules="strategyRules"
           :columns="4"
@@ -41,6 +41,7 @@
 <script setup>
 defineOptions({ name: 'StrategyConfigCard' })
 
+import { computed } from 'vue'
 import { ArrowDown, WarningFilled } from '@element-plus/icons-vue'
 import { BaseForm } from '@/components/base'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
@@ -54,6 +55,15 @@ const {
   sectionCollapseMap, strategyForm, strategyFields, strategyRules,
   strategyFormRef, toggleSection,
 } = usePersonalReviewContext()
+
+/**
+ * 「交易策略」的入口已迁移到网格交易推荐条（GridRecommendBar 内的模式切换），
+ * 这里只做展示层过滤：仍复用共享常量 strategyFields 与 strategyForm 里的同一份数据，
+ * 不新增/不复制模式字段，保存链路（getSaveData）继续携带原值，避免把已存模式清空。
+ */
+const visibleStrategyFields = computed(() =>
+  strategyFields.filter((field) => field.prop !== 'tradingStrategy')
+)
 
 /** 把 BaseForm 实例注册回 core 的 strategyFormRef */
 function setStrategyFormRef(el) {

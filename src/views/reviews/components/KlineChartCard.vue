@@ -1,5 +1,5 @@
 <template>
-  <!-- 指标图卡片（K线图/筹码峰/盈亏趋势 三个公共组件独立区块，内容全保留） -->
+  <!-- 指标图卡片：合并后只剩两块——主图（价格/盈亏） + 筹码副图，保留 kline 锚点供目录跳转 -->
   <div class="collapse-card" data-toc-key="kline">
     <div class="collapse-card__header" @click="toggleSection('kline')">
       <span class="collapse-card__title">指标图</span>
@@ -11,10 +11,10 @@
     </div>
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.kline" class="collapse-card__body">
-        <!-- 块1：K线图（公共组件 StockPriceChart） -->
+        <!-- 块1：主图（日K/盈亏合并），右轴持有股数；渠道商信息仍以标签呈现 -->
         <div class="sub-block">
           <div class="sub-block__header">
-            <span class="sub-block__title">K线图</span>
+            <span class="sub-block__title">价格 / 盈亏</span>
             <el-tag size="small" type="info" effect="plain">技术指标仅供参考</el-tag>
             <!-- 渠道商参考信息：调入区间 / 止损区间 / 仓位（有值才展示） -->
             <div v-if="channelInfoTags.length" class="channel-info">
@@ -23,39 +23,25 @@
               </el-tag>
             </div>
           </div>
-          <StockPriceChart
+          <ReviewOverviewChart
             :stock-code="currentHolding?.stockCode"
-            :cost-price="currentHolding?.costPrice"
-            :warning-price="currentWarningPrice"
-            :withdrawal-price="currentWithdrawalPrice"
-            :channel-stop-loss-range="currentRiskStatus?.channelStopLossRange"
-            :chart-display-days="chartDisplayDays"
-          />
-        </div>
-
-        <!-- 块2：筹码峰（独立组件 ChipDistributionCard，默认展开）；cost-price 传摊入持股+时间成本后的真实成本 -->
-        <ChipDistributionCard
-          :stock-code="currentHolding?.stockCode"
-          :cost-price="costBreakdown?.costPrice || currentHolding?.costPrice"
-          :default-expanded="true"
-        />
-
-        <!-- 块3：盈亏趋势（公共组件 ProfitDrawdownChart） -->
-        <div class="sub-block">
-          <div class="sub-block__header">
-            <span class="sub-block__title">盈亏趋势</span>
-          </div>
-          <ProfitDrawdownChart
             :snapshots="holdingStore.snapshotHistory"
+            :start-date="holdingStore.snapshotRoundStartDate || ''"
             :cost-price="currentHolding?.costPrice"
             :quantity="currentHolding?.quantity"
             :warning-price="currentWarningPrice"
             :withdrawal-price="currentWithdrawalPrice"
-            :is-profit="currentRiskStatus?.isProfit"
             :chart-display-days="chartDisplayDays"
-            :start-date="holdingStore.snapshotRoundStartDate || ''"
           />
         </div>
+
+        <!-- 块2：筹码峰（默认 210px 副图，可展开到 320）；cost-price 传摊入持股+时间成本后的真实成本 -->
+        <ChipDistributionCard
+          :stock-code="currentHolding?.stockCode"
+          :cost-price="costBreakdown?.costPrice || currentHolding?.costPrice"
+          :chart-height="210"
+          :default-expanded="true"
+        />
       </div>
     </el-collapse-transition>
   </div>
@@ -66,7 +52,8 @@ defineOptions({ name: 'KlineChartCard' })
 
 import { computed } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
-import { StockPriceChart, ChipDistributionCard, ProfitDrawdownChart } from '@/components/stock'
+import { ChipDistributionCard } from '@/components/stock'
+import ReviewOverviewChart from './ReviewOverviewChart.vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 
 /** 个人复盘共享上下文 */
@@ -92,7 +79,7 @@ const channelInfoTags = computed(() => {
 <style scoped>
 @import './collapseCard.css';
 
-/* ===== 子区块（K线图 / 盈亏趋势）间距与块头 ===== */
+/* ===== 子区块间距与块头（标题 + 标签行） ===== */
 .sub-block {
   margin-top: 8px;
 }

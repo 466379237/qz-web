@@ -121,16 +121,26 @@ const sortedReminders = computed(() => {
 /** 市场状态区块内各提醒项的选中值（key=提醒项 id），打开时由 payload.selected 初始化 */
 const selectedMap = reactive({})
 
-watch(
-  () => props.modelValue,
-  (visible) => {
-    if (!visible) return
-    // 打开时初始化：每项选中值 = AI 建议状态（payload.selected）
-    props.reminders
-      .filter(item => item.kind === 'marketStatus' && !item.handled)
-      .forEach((item) => {
+/**
+ * 初始化各市场状态项的选中值 = AI 建议状态（payload.selected）
+ * 弹窗改为“命中即弹”，打开后仍可能有新提醒实时追加，故同时监听提醒数量变化；
+ * 已初始化的项不覆盖（保留用户在区块内的改选）
+ */
+function initSelectedStatuses() {
+  props.reminders
+    .filter(item => item.kind === 'marketStatus' && !item.handled)
+    .forEach((item) => {
+      if (selectedMap[item.id] === undefined) {
         selectedMap[item.id] = item.payload?.selected || ''
-      })
+      }
+    })
+}
+
+watch(
+  () => [props.modelValue, props.reminders.length],
+  ([visible]) => {
+    if (!visible) return
+    initSelectedStatuses()
   },
 )
 

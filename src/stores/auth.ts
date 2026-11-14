@@ -128,6 +128,11 @@ export const useAuthStore = defineStore('auth', () => {
     // 1. 先清除双端旧数据，避免未登出直接登录时，旧账号 token 串号
     clearAuthStorage()
     const res = await loginApi(dto)
+    // 后端业务失败（如账号密码错误 code=1101）仍返回 HTTP 200，需在此拦截并抛出后端文案，
+    // 否则 res.data 为 null 会抛 TypeError，登录页只能显示兜底提示
+    if (res.code !== 0 || !res.data) {
+      throw new Error(res.message || '登录失败，请重试')
+    }
     token.value = res.data.token
     user.value = res.data.user
     // 新登录态：清空上一次的校验缓存，下次导航重新校验
@@ -160,10 +165,25 @@ export const useAuthStore = defineStore('auth', () => {
     useTabsStore().clearTabs()
   }
 
+  /**
+   * 11:30 强制退出
+   * JWT 无状态，服务端不做硬失效（已定稿），因此本地必须立刻清干净；
+   * 登出接口只做审计兜底，不能 await，否则弱网会把退出时间拖后。
+   */
+  function forceLogout() {
+    void logoutApi().catch(() => { /* 审计失败不影响本地退出 */ })
+    verifiedAt = 0
+    token.value = null
+    user.value = null
+    clearAuthStorage()
+    clearMa38WarmupTimer()
+    useTabsStore().clearTabs()
+  }
+
   /** 修改自己的密码 */
   async function changePassword(dto: ChangePasswordDto) {
     return changePasswordApi(dto)
   }
 
-  return { token, user, isAuthenticated, isSuperAdmin, canViewAnalytics, canShareChat, initAuth, verifyToken, login, logout, changePassword }
+  return { token, user, isAuthenticated, isSuperAdmin, canViewAnalytics, canShareChat, initAuth, verifyToken, login, logout, forceLogout, changePassword }
 })

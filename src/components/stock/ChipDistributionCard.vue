@@ -28,32 +28,44 @@
     </div>
     <el-collapse-transition>
       <div v-show="expanded" class="collapse-card__body">
-        <!-- 历史日期下拉 + 播放按钮（有快照时展示） -->
-        <div v-if="historyDates.length" class="chip-toolbar">
-          <span class="chip-toolbar__label">回溯</span>
-          <el-select
-            :model-value="selectedDate"
-            size="small"
-            placeholder="选择历史日期"
-            style="width: 180px"
-            @change="handleDateChange"
-          >
-            <el-option :value="''" label="最新(今日)" />
-            <el-option v-for="d in historyDates" :key="d" :value="d" :label="formatDate(d)" />
-          </el-select>
-          <!-- 播放/暂停：从最早期快照逐日推进到最新(今日) -->
+        <!-- 历史日期下拉 + 播放按钮（有快照时展示）+ 副图展开（仅个人复盘传入更矮高度时出现） -->
+        <div v-if="historyDates.length || expandable" class="chip-toolbar">
+          <template v-if="historyDates.length">
+            <span class="chip-toolbar__label">回溯</span>
+            <el-select
+              :model-value="selectedDate"
+              size="small"
+              placeholder="选择历史日期"
+              style="width: 180px"
+              @change="handleDateChange"
+            >
+              <el-option :value="''" label="最新(今日)" />
+              <el-option v-for="d in historyDates" :key="d" :value="d" :label="formatDate(d)" />
+            </el-select>
+            <!-- 播放/暂停：从最早期快照逐日推进到最新(今日) -->
+            <el-button
+              link
+              size="small"
+              :icon="isPlaying ? VideoPause : VideoPlay"
+              :disabled="!canPlayBack"
+              @click="togglePlay"
+            >
+              {{ isPlaying ? '暂停' : '播放' }}
+            </el-button>
+          </template>
+          <!-- 展开/收起：210 ↔ 320，状态与主图图例偏好一起持久化 -->
           <el-button
+            v-if="expandable"
             link
             size="small"
-            :icon="isPlaying ? VideoPause : VideoPlay"
-            :disabled="!canPlayBack"
-            @click="togglePlay"
+            class="chip-toolbar__expand"
+            @click="toggleChartHeight"
           >
-            {{ isPlaying ? '暂停' : '播放' }}
+            {{ prefs.chipExpanded ? '收起' : '展开' }}
           </el-button>
         </div>
         <div v-if="chipOption" class="chip-chart">
-          <VChart :option="displayOption" autoresize style="height: 320px;" />
+          <VChart :option="displayOption" autoresize :style="{ height: `${chartHeightValue}px` }" />
           <div v-if="displayedDistribution" class="chip-metrics">
             <span>获利比例：<b :class="displayedDistribution.profitRatio >= 50 ? 'chip-metrics--profit' : 'chip-metrics--loss'">{{ displayedDistribution.profitRatio }}%</b></span>
             <span>筹码平均成本：<b>¥{{ formatPrice(displayedDistribution.avgCost, stockCode) }}</b></span>
@@ -87,6 +99,7 @@ import { ArrowDown, VideoPlay, VideoPause } from '@element-plus/icons-vue'
 import VChart from 'vue-echarts'
 import 'echarts'
 import { useChipDistribution } from '@/composables/useChipDistribution'
+import { useReviewChartPrefs } from '@/composables/useReviewChartPrefs'
 import { formatPrice } from '@/utils/format'
 
 defineOptions({ name: 'ChipDistributionCard' })
@@ -102,14 +115,34 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  /** 真实成本（摊入持股成本+时间成本后的每股成本），有值时图表成本线与「我的成本」指标用它 */
+  /** 真实成本（摊入持股成本+时间成本后的每股成本），有值时图表成本线与「我的成本」指标用它
+   *  后端可能返回字符串（如 "30.830"），故兼容 Number/String，内部统一 Number() 后使用 */
   costPrice: {
-    type: [Number, null],
+    type: [Number, String],
     default: null,
+  },
+  /** 图表高度（px）：默认 320 保持其他页面原样；个人复盘合并主图下传 210，可展开回 320 */
+  chartHeight: {
+    type: Number,
+    default: 320,
   },
 })
 
 const expanded = ref(props.defaultExpanded)
+
+// ===== 副图高度：只有外部传了更矮高度（个人复盘 210）才提供「展开」入口 =====
+const { prefs } = useReviewChartPrefs()
+
+/** 是否允许展开：默认 320 的页面没有可展开空间，不显示按钮，行为与改造前一致 */
+const expandable = computed(() => props.chartHeight < 320)
+
+/** 实际渲染高度：展开态固定 320，否则用调用方传入的高度 */
+const chartHeightValue = computed(() => (expandable.value && prefs.chipExpanded ? 320 : props.chartHeight))
+
+/** 展开/收起切换（写入共享偏好，刷新后保持） */
+function toggleChartHeight() {
+  prefs.chipExpanded = !prefs.chipExpanded
+}
 
 // 传 toRef 保持响应式：股票切换时 useChipDistribution 内 watch 可随 prop 变化重新拉取当前股票筹码数据与历史
 const {
@@ -307,6 +340,11 @@ function diffClass(diff) {
   font-size: 12px;
   color: var(--text-secondary, #909399);
   flex-shrink: 0;
+}
+
+/* 展开按钮靠右，不与历史日期下拉/播放混在一起 */
+.chip-toolbar__expand {
+  margin-left: auto;
 }
 
 /* 指标行 */

@@ -87,7 +87,16 @@
         </template>
       </div>
 
-      <!-- 通用确认卡片（非做T 工作流挂起） -->
+      <!-- 创建关注事件：可编辑确认卡片（缺字段直接在卡片上补） -->
+      <EventCreateChatCard
+        v-if="eventConfirmation"
+        :draft="eventConfirmation.draft || {}"
+        :busy="genericBusy"
+        @confirm="onEventConfirm"
+        @cancel="onGenericReject"
+      />
+
+      <!-- 通用确认卡片（非做T、非关注事件工作流挂起） -->
       <section v-if="genericConfirmation" class="chat-generic-confirm">
         <div class="chat-generic-confirm__title">
           需要确认：{{ genericConfirmationTitle }}
@@ -189,6 +198,7 @@ import { useChatFabDrag } from '@/composables/useChatFabDrag'
 import type { DoTChatDraft } from '@/types/doT'
 import ChatMessageItem from './ChatMessageItem.vue'
 import DoTChatCard from './DoTChatCard.vue'
+import EventCreateChatCard from './EventCreateChatCard.vue'
 
 const store = useChatStore()
 
@@ -215,10 +225,25 @@ const dotChat = useDoTChat()
 /** 非做T 的工作流确认卡片 */
 const WORKFLOW_CONFIRM_LABELS: Record<string, string> = {
   channel_manage_v1: '渠道商操作确认',
+  investment_event_create_v1: '创建关注事件确认',
 }
+/** 已执行/已取消的待办不再展示确认卡片 */
+function isPendingConfirmation(c: { status?: string } | null | undefined): boolean {
+  return Boolean(c) && c?.status !== 'approved' && c?.status !== 'cancelled'
+}
+/** 创建关注事件：有草稿时用可编辑卡片，历史消息没有草稿则回落通用卡片 */
+const eventConfirmation = computed(() => {
+  const confirmation = store.confirmationRef
+  if (!confirmation || confirmation.workflowKey !== 'investment_event_create_v1') return null
+  if (!isPendingConfirmation(confirmation) || !confirmation.draft) return null
+  return confirmation
+})
 const genericConfirmation = computed(() => {
   const confirmation = store.confirmationRef
   if (!confirmation || confirmation.workflowKey === 'dot_register_v1') return null
+  if (!isPendingConfirmation(confirmation)) return null
+  // 可编辑事件卡片已经渲染时，不再重复出通用卡片
+  if (eventConfirmation.value) return null
   return confirmation
 })
 const genericConfirmationTitle = computed(
@@ -252,6 +277,18 @@ async function onGenericReject() {
     await store.confirmAction('reject')
   } catch (e: any) {
     ElMessage.error(e?.message || '取消失败')
+  } finally {
+    genericBusy.value = false
+  }
+}
+
+/** 关注事件卡片：带用户补全后的草稿再确认，后端会再校验必填 */
+async function onEventConfirm(draft: Record<string, any>) {
+  genericBusy.value = true
+  try {
+    await store.confirmAction('approve', { draft })
+  } catch (e: any) {
+    ElMessage.error(e?.message || '确认失败')
   } finally {
     genericBusy.value = false
   }

@@ -35,6 +35,95 @@ export function parsePriceRange(text) {
 }
 
 /**
+ * 本轮快照过滤 + 排序（纯函数）
+ * 与 useHoldingTrendCharts 内部 sortedSnapshots 同一口径，抽出来给个人复盘「合并主图」复用，
+ * 避免两套图表对「哪些快照算本轮」出现分歧：
+ *  - 过滤 unrealizedPnl 为空的快照（没有盈亏数据无法绘图）
+ *  - 传入 startDate 时仅保留 snapshotDate >= startDate 的本轮快照
+ *  - 本轮内排除 quantity=0 的清仓记录：其 snapshot_date 是上传时刻的业务日期，
+ *    可能晚于本轮开仓日，实际属于上一轮清仓动作
+ * @param {Array} list - holding_snapshots 原始数组
+ * @param {string} [startDate] - 本轮开仓日期（YYYY-MM-DD，空则不过滤）
+ * @returns {Array} 升序快照数组
+ */
+export function filterRoundSnapshots(list, startDate) {
+  const sd = startDate || ''
+  return (list || [])
+    .filter(s => s.unrealizedPnl != null && (!sd || (s.snapshotDate >= sd && s.quantity > 0)))
+    .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
+}
+
+/**
+ * 警戒价 / 撤离价 → 盈亏金额（纯函数）
+ * 后端 calculateProfitMetrics 已按缓冲区阈值算好价格，这里只做「价格差 × 持股数」的换算，
+ * 保证图表参考线与后端给出的价格完全一致
+ * @param {{ costPrice?: number|null, quantity?: number|null, warningPrice?: number|null, withdrawalPrice?: number|null }} params
+ * @returns {{ warningPnl: number|undefined, withdrawalPnl: number|undefined }}
+ */
+export function calcPnlReferenceLines({ costPrice, quantity, warningPrice, withdrawalPrice }) {
+  const result = { warningPnl: undefined, withdrawalPnl: undefined }
+  if (warningPrice != null && costPrice != null && quantity) {
+    result.warningPnl = (Number(warningPrice) - Number(costPrice)) * Number(quantity)
+  }
+  if (withdrawalPrice != null && costPrice != null && quantity) {
+    result.withdrawalPnl = (Number(withdrawalPrice) - Number(costPrice)) * Number(quantity)
+  }
+  return result
+}
+
+/**
+ * 盈亏模式判定（纯函数）
+ * 优先信后端 isProfit（highestProfit >= profit_buffer_threshold 时显式标记）；
+ * 兜底：未传时以「本轮最高盈利是否为正」判断，避免依赖 warningPnl 的符号
+ * @param {boolean|null|undefined} isProfit
+ * @param {number} maxPnl - 本轮最高盈亏
+ * @returns {boolean} true = 亏损模式
+ */
+export function resolveIsLossMode(isProfit, maxPnl) {
+  if (isProfit != null) return !isProfit
+  return !(maxPnl > 0)
+}
+
+/**
+ * 红绿分段着色 series（纯函数）
+ * ECharts 5.6 的 visualMap(piecewise) 与 line 组合会抛错，continuous 又只给拐点着色、不切线段，
+ * 因此按「区间归属拆成两条同 name 的 series」：区间归属取区间起点（跨零段整体归上一侧），
+ * 保证整条线恰好被覆盖一次、无断口；两条 series 同名时 legend 只出现一项、点击可同时隐藏。
+ * @param {Array<number>} seriesData - 主序列
+ * @param {number} splitThreshold - 分界值（盈亏模式为 0，价格模式为成本价）
+ * @param {string} name - series 名称（'价格' / '盈亏'）
+ * @returns {Array<object>} 亏损段 + 盈利段两条 series
+ */
+export function buildSplitColorSeries(seriesData, splitThreshold, name) {
+  const runs = []
+  for (let i = 0; i < seriesData.length - 1; i++) {
+    const isLossRun = seriesData[i] < splitThreshold
+    const lastRun = runs[runs.length - 1]
+    if (lastRun && lastRun.isLoss === isLossRun) lastRun.end = i + 1
+    else runs.push({ isLoss: isLossRun, start: i, end: i + 1 })
+  }
+  const pick = (isLoss) => seriesData.map((v, i) => (
+    runs.some(r => r.isLoss === isLoss && i >= r.start && i <= r.end) ? v : null
+  ))
+  const colorOf = (isLoss) => (isLoss ? '#67c23a' : '#f56c6c')
+  const areaOf = (isLoss) => (isLoss
+    ? [{ offset: 0, color: 'rgba(103,194,58,0.3)' }, { offset: 1, color: 'rgba(103,194,58,0.02)' }]
+    : [{ offset: 0, color: 'rgba(245,108,108,0.3)' }, { offset: 1, color: 'rgba(245,108,108,0.02)' }])
+  return [true, false].map((isLoss) => ({
+    name,
+    type: 'line',
+    data: pick(isLoss),
+    smooth: true,
+    connectNulls: false, // 断开处保留空隙，避免把不同段硬连成一条直线
+    lineStyle: { color: colorOf(isLoss), width: 2 },
+    itemStyle: { color: colorOf(isLoss) },
+    areaStyle: {
+      color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: areaOf(isLoss) },
+    },
+  }))
+}
+
+/**
  * @param {Object} params
  * @param {import('vue').Ref<Array>|Array} params.snapshots - 快照历史数组（holding_snapshots 原始数据）
  * @param {import('vue').Ref<string>|string} params.stockCode - 股票代码（K线图数据源，东方财富日K）
@@ -46,6 +135,8 @@ export function parsePriceRange(text) {
  * @param {import('vue').Ref<number>|number} params.chartDisplayDays - 图表默认显示天数（常用配置统一控制）
  * @param {import('vue').Ref<string>|string} [params.channelStopLossRange] - 渠道商止损区间（如 "9.50-10.00"）
  * @param {import('vue').Ref<string>|string} [params.startDate] - 当前轮开仓日期（YYYY-MM-DD，盈亏趋势图仅显示本轮快照；空则不过滤）
+ * @param {import('vue').Ref<boolean>|boolean} [params.showQuantity] - 是否在盈亏趋势图叠加「持有股数」右轴阶梯线（默认 false，不影响持仓详情/股池详情）
+ * @param {import('vue').Ref<boolean>|boolean} [params.profitColorSplit] - 主曲线是否按盈亏分段着色（亏损绿/盈利红，默认 false 保持原整条单色）
  * @param {import('vue').Ref<{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean, ma38?: boolean }>|{ volume?: boolean, boll?: boolean, macd?: boolean, kdj?: boolean, skdj?: boolean, ma38?: boolean }} [params.indicatorVisibility] - 技术指标可见性（成交量默认显示，其余默认隐藏；ma38 为38战法均线+评分开关）
  * @returns {{ sortedSnapshots: import('vue').ComputedRef, visibleCount: import('vue').Ref<number>, drawdownChartOption: import('vue').ComputedRef, klineData: import('vue').Ref, klineLoading: import('vue').Ref<boolean>, klineOption: import('vue').ComputedRef, ma38Indicators: import('vue').ComputedRef }}
  */
@@ -61,6 +152,8 @@ export function useHoldingTrendCharts(params) {
     chartDisplayDays,
     channelStopLossRange,
     startDate,
+    showQuantity,
+    profitColorSplit,
     indicatorVisibility,
   } = params
 
@@ -75,13 +168,7 @@ export function useHoldingTrendCharts(params) {
    * 本轮内同时排除 quantity=0 的清仓记录——其 snapshot_date 为上传时刻业务日期，
    * 可能晚于本轮开仓日，属于上一轮清仓动作，不应出现在本轮图表中
    */
-  const sortedSnapshots = computed(() => {
-    const list = unwrap(snapshots) || []
-    const sd = unwrap(startDate)
-    return list
-      .filter(s => s.unrealizedPnl != null && (!sd || (s.snapshotDate >= sd && s.quantity > 0)))
-      .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
-  })
+  const sortedSnapshots = computed(() => filterRoundSnapshots(unwrap(snapshots), unwrap(startDate)))
 
   /** 图表可见数据点数量（由常用配置 chartDisplayDays 统一控制，默认 30） */
   const visibleCount = computed(() => Number(unwrap(chartDisplayDays)) || 30)
@@ -132,6 +219,9 @@ export function useHoldingTrendCharts(params) {
     const sorted = sortedSnapshots.value
     if (sorted.length < 2) return null
 
+    // 是否叠加「持有股数」右轴（个人复盘页开启；其余页面默认关闭，保持原单轴行为）
+    const withQuantity = !!unwrap(showQuantity)
+
     // 精确可见区间：默认只显示后 visibleCount 条快照（数据不足时从 0 开始）
     // 用 startValue/endValue 索引精确控制条数，避免百分比取整导致 ±1 条偏差
     const zoomStartIndex = Math.max(0, sorted.length - visibleCount.value)
@@ -149,29 +239,24 @@ export function useHoldingTrendCharts(params) {
     // 前端将其转换为盈亏金额（Y 轴单位），保证图表参考线与后端数据完全一致
     //   warningPnl = (warningPrice - costPrice) × quantity
     //   withdrawalPnl = (withdrawalPrice - costPrice) × quantity
-    let warningPnl
-    let withdrawalPnl
-
     const wp = unwrap(warningPrice)
     const wdp = unwrap(withdrawalPrice)
     const cp = unwrap(costPrice)
     const qty = unwrap(quantity)
 
-    if (wp != null && cp != null && qty) {
-      warningPnl = (Number(wp) - Number(cp)) * Number(qty)
-    }
-    if (wdp != null && cp != null && qty) {
-      withdrawalPnl = (Number(wdp) - Number(cp)) * Number(qty)
-    }
+    // 参考线换算抽成纯函数，个人复盘合并主图复用同一口径
+    const { warningPnl, withdrawalPnl } = calcPnlReferenceLines({
+      costPrice: cp,
+      quantity: qty,
+      warningPrice: wp,
+      withdrawalPrice: wdp,
+    })
 
     // 判定模式：优先使用后端 isProfit 字段（highestProfit >= profit_buffer_threshold 时由后端显式标记）
     // 盈利模式下 warningPnl = highestProfit × 0.6 >= 0
     // 亏损模式下 warningPnl = -totalCost × 0.4 < 0
     // 兜底：isProfit 未传入时，maxPnl <= 0（无正向盈利）即判定为亏损模式，不依赖 warningPnl
-    const profitFlag = unwrap(isProfit)
-    const isLossMode = profitFlag != null
-      ? !profitFlag
-      : !(maxPnl > 0)
+    const isLossMode = resolveIsLossMode(unwrap(isProfit), maxPnl)
 
     // 亏损模式下使用价格序列作为 Y 轴数据，盈利模式使用盈亏序列
     const priceValues = sorted.map(s => Number(s.latestPrice) || 0)
@@ -198,6 +283,33 @@ export function useHoldingTrendCharts(params) {
       yMax = Math.max(...allLineValues)
     }
     const yPadding = (yMax - yMin) * 0.15 || Math.abs(yMax - yMin) * 0.15 || 100
+
+    // 持有股数序列与右轴上限：min 固定 0，上限预留 10% 余量后向上取整到千股
+    const quantityValues = sorted.map(s => Number(s.quantity) || 0)
+    const maxQuantity = Math.max(...quantityValues, 0)
+    const quantityAxisMax = Math.max(1000, Math.ceil((maxQuantity * 1.1) / 1000) * 1000)
+
+    /** tooltip 中的持股数行：开启持有股数时加粗并换用「持有股数」文案 */
+    const quantityLine = (snap) => {
+      const text = `${snap.quantity ?? 0}股`
+      return withQuantity
+        ? `<div>持有股数：<b style="color:#409eff">${text}</b></div>`
+        : `<div>数量：${text}</div>`
+    }
+
+    /* 分段着色（A 股习惯：红涨绿跌，即亏损段绿色、盈利段红色）
+     * 口径说明：
+     *  - 盈利模式：左轴本身就是盈亏金额，直接以 0 为界，<0 即亏损段；
+     *  - 亏损模式：左轴是价格，以成本价为界，价格 < 成本 即亏损段；
+     *    这里的成本取 costPrice（与警戒线/撤离线换算成金额时用的是同一个「本轮当前成本」），
+     *    快照日成本有微调时不逐点取阈值，避免出现「同一段线一半绿一半红」的锯齿观感。
+     *  - 成本价缺失时不猜测口径，退化为整条单色（原行为）。
+     */
+    const splitThreshold = isLossMode ? Number(cp) : 0
+    const useColorSplit = !!unwrap(profitColorSplit) && (!isLossMode || (cp != null && Number.isFinite(splitThreshold)))
+
+    // 分段着色：实现细节见 buildSplitColorSeries（官方 5.6 的 visualMap 方案不可用，故拆 series）
+    const buildSplitSeries = () => buildSplitColorSeries(seriesData, splitThreshold, isLossMode ? '价格' : '盈亏')
 
     return {
       tooltip: {
@@ -235,7 +347,7 @@ export function useHoldingTrendCharts(params) {
               `<div>盈亏：${formatMoney(pnl)}</div>`,
               maxProfitLine,
               `<div>当日成本：${dayCostText}</div>`,
-              `<div>数量：${snap.quantity ?? 0}股</div>`,
+              quantityLine(snap),
             ].join('')
           }
 
@@ -246,16 +358,22 @@ export function useHoldingTrendCharts(params) {
             maxProfitLine,
             `<div>价格：${formatPrice(snap.latestPrice, stockCodeValue.value)}</div>`,
             `<div>当日成本：${dayCostText}</div>`,
-            `<div>数量：${snap.quantity ?? 0}股</div>`,
+            quantityLine(snap),
           ].join('')
         },
       },
       // 图例：点击可控制线条显示/隐藏
       legend: {
-        data: [isLossMode ? '价格' : '盈亏', '警戒线', '撤离线'],
+        data: [
+          isLossMode ? '价格' : '盈亏',
+          '警戒线',
+          '撤离线',
+          ...(withQuantity ? ['持有股数'] : []),
+        ],
         top: 0,
       },
-      grid: { left: '3%', right: '4%', bottom: '10%', top: '12%', containLabel: true },
+      // 右侧留白：开启右轴时给股数刻度让位
+      grid: { left: '3%', right: withQuantity ? '7%' : '4%', bottom: '10%', top: '12%', containLabel: true },
       dataZoom: [
         { type: 'inside', startValue: zoomStartIndex, endValue: sorted.length - 1 },
         {
@@ -272,25 +390,42 @@ export function useHoldingTrendCharts(params) {
         data: sorted.map(s => s.snapshotDate.slice(5)), // MM-DD
         axisLabel: { rotate: 45, fontSize: 11 },
       },
-      yAxis: {
-        type: 'value',
-        min: yMin - yPadding,
-        max: yMax + yPadding,
-        axisLabel: {
-          formatter: (v) => {
-            if (isLossMode) {
-              // 亏损模式：Y 轴显示价格
-              return `¥${v.toFixed(2)}`
-            }
-            // 盈利模式：Y 轴显示盈亏金额
-            if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(2)}万`
-            return v.toFixed(0)
+      yAxis: [
+        {
+          type: 'value',
+          min: yMin - yPadding,
+          max: yMax + yPadding,
+          axisLabel: {
+            formatter: (v) => {
+              if (isLossMode) {
+                // 亏损模式：Y 轴显示价格
+                return `¥${v.toFixed(2)}`
+              }
+              // 盈利模式：Y 轴显示盈亏金额
+              if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(2)}万`
+              return v.toFixed(0)
+            },
           },
         },
-      },
+        // 持有股数右轴（仅开启时出现）：与左轴量级无关，独立从 0 起缩放
+        ...(withQuantity ? [{
+          type: 'value',
+          name: '持有股数',
+          nameTextStyle: { fontSize: 11, color: '#409eff', padding: [0, 0, 4, 0] },
+          min: 0,
+          max: quantityAxisMax,
+          splitNumber: 4,
+          axisLabel: {
+            color: '#409eff',
+            formatter: (v) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : `${v}`),
+          },
+          splitLine: { show: false },
+        }] : []),
+      ],
       series: [
         // 主数据线：亏损模式显示价格，盈利模式显示盈亏
-        {
+        // 开启分段着色时由「亏损段/盈利段」两条同名 series 替代单条（红涨绿跌）
+        ...(useColorSplit ? buildSplitSeries() : [{
           name: isLossMode ? '价格' : '盈亏',
           data: seriesData,
           type: 'line',
@@ -305,7 +440,7 @@ export function useHoldingTrendCharts(params) {
                 : [{ offset: 0, color: 'rgba(245,108,108,0.3)' }, { offset: 1, color: 'rgba(245,108,108,0.02)' }]
             }
           },
-        },
+        }]),
         // 警戒线（辅助 line series，替代 markLine 以支持 legend 点击显隐）
         ...(warningPnl != null ? [{
           name: '警戒线',
@@ -323,6 +458,20 @@ export function useHoldingTrendCharts(params) {
           lineStyle: { color: '#f56c6c', type: 'solid', width: 2 },
           symbol: 'none',
           tooltip: { show: false },
+        }] : []),
+        // 持有股数（右轴）：阶梯线表达「加减仓后股数不变，直到下一次快照变动」，不做平滑
+        ...(withQuantity ? [{
+          name: '持有股数',
+          type: 'line',
+          yAxisIndex: 1,
+          data: quantityValues,
+          step: 'end',
+          smooth: false,
+          symbol: 'circle',
+          symbolSize: 4,
+          lineStyle: { color: '#409eff', width: 1.6 },
+          itemStyle: { color: '#409eff' },
+          areaStyle: { color: 'rgba(64,158,255,0.08)' },
         }] : []),
       ],
     }

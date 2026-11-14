@@ -60,6 +60,16 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  /** 是否叠加「持有股数」右轴阶梯线（默认关闭，保持原单轴显示） */
+  showQuantity: {
+    type: Boolean,
+    default: false,
+  },
+  /** 主曲线是否按盈亏分段着色（亏损绿/盈利红，默认关闭保持整条单色，避免影响其他页面） */
+  profitColorSplit: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 /** 使用共享 composable 计算盈亏趋势 option（盈亏趋势不依赖 K线，不传 stockCode） */
@@ -72,6 +82,8 @@ const { drawdownChartOption } = useHoldingTrendCharts({
   isProfit: toRef(props, 'isProfit'),
   chartDisplayDays: toRef(props, 'chartDisplayDays'),
   startDate: toRef(props, 'startDate'),
+  showQuantity: toRef(props, 'showQuantity'),
+  profitColorSplit: toRef(props, 'profitColorSplit'),
 })
 </script>
 
