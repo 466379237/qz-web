@@ -108,23 +108,47 @@ const orchestrationLines = computed(() => {
   const orchestration = props.message.orchestration
   if (!orchestration) return []
   const out: string[] = []
-  if (orchestration.route) {
-    const route = orchestration.route
-    const typeLabel = route.type === 'workflow' ? '工作流' : route.type === 'tool' ? '工具' : '闲聊'
-    out.push(`识别为：${typeLabel}${route.targetKey ? ` · ${route.targetKey}` : ''}`)
+  const route = orchestration.route
+
+  // 新消息带 pipeline：按「识别 → 能力 → 确认 → 结果」原样展示
+  if (orchestration.pipeline?.length) {
+    for (const item of orchestration.pipeline) {
+      out.push(item.detail ? `${item.label}（${item.detail}）` : item.label)
+    }
+  } else {
+    // 历史消息没有 pipeline，沿用旧版 route/executions 渲染
+    if (route) {
+      const typeLabel = route.type === 'action' ? '写操作' : route.type === 'tool' ? '工具' : '闲聊'
+      const name = route.targetName ? `${route.targetName}（${route.targetKey}）` : route.targetKey
+      out.push(`识别为：${typeLabel}${name ? ` · ${name}` : ''}`)
+    }
+    for (const step of orchestration.executions ?? []) {
+      const status = step.status === 'SUCCESS' ? '成功' : step.status === 'FAILED' ? '失败' : String(step.status ?? '')
+      out.push(`${step.targetName || step.targetKey}：${status}${step.runId ? `（run ${step.runId}）` : ''}`)
+    }
+    if (orchestration.confirmation) out.push(`待确认：${orchestration.confirmation.toolKey || orchestration.confirmation.workflowKey}`)
+    if (route?.reason) out.push(`路由理由：${route.reason}`)
   }
-  for (const step of orchestration.executions ?? []) {
-    const status = step.status === 'SUCCESS' ? '成功' : step.status === 'FAILED' ? '失败' : String(step.status ?? '')
-    out.push(`${step.targetKey}：${status}${step.runId ? `（run ${step.runId}）` : ''}`)
+
+  // 明确标注是否走了工作流：经典写操作是「聊天直连写接口」，不跑工作流
+  if (orchestration.usedWorkflow === true) {
+    const workflow = orchestration.workflow
+    out.push(workflow?.workflowKey
+      ? `工作流：${workflow.workflowKey}${workflow.runId ? `（run ${workflow.runId}）` : ''}`
+      : '工作流：已执行')
+  } else if (orchestration.usedWorkflow === false) {
+    out.push('工作流：未使用（聊天直连写接口）')
   }
-  if (orchestration.confirmation) out.push(`待确认：${orchestration.confirmation.workflowKey}`)
   return out
 })
 
 const orchestrationTitle = computed(() => {
-  const route = props.message.orchestration?.route
-  if (route?.type === 'workflow') return `本次处理：工作流 · ${route.targetKey}`
-  if (route?.type === 'tool') return `本次处理：工具 · ${route.targetKey}`
+  const orchestration = props.message.orchestration
+  const route = orchestration?.route
+  const name = route?.targetName || route?.targetKey
+  if (route?.type === 'action') return `本次处理：写操作 · ${name}`
+  if (route?.type === 'tool') return `本次处理：工具 · ${name}`
+  if (orchestration?.usedWorkflow) return `本次处理：工作流 · ${orchestration.workflow?.workflowKey || ''}`.trim()
   return '本次处理过程'
 })
 

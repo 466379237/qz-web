@@ -9,14 +9,20 @@
     </el-empty>
   </div>
 
-  <div v-else class="watchlist-purchase-phase" data-toc-key="watchlistPurchase">
-    <WatchlistPurchaseCheck
-      :check="store.watchlistPurchaseCheck"
-      :loading="store.purchaseCheckLoading"
-      :ai-loading="store.purchaseCheckAiLoading"
-      @run-ai="store.runWatchlistPurchaseAi"
-      @add-plan="handleAddPlanForStock"
+  <div v-else class="watchlist-purchase-phase">
+    <!-- 止损破位 · 38战法跟踪：复盘创建时自动转入关注并打标的股票，每次复盘做38战法复盘 -->
+    <StopLossWatchPanel
+      :review-id="store.reviewId || String(route.query.uuid || '')"
     />
+    <div data-toc-key="watchlistPurchase">
+      <WatchlistPurchaseCheck
+        :check="store.watchlistPurchaseCheck"
+        :loading="store.purchaseCheckLoading"
+        :ai-loading="store.purchaseCheckAiLoading"
+        @run-ai="store.runWatchlistPurchaseAi"
+        @add-plan="handleAddPlanForStock"
+      />
+    </div>
     <div class="wizard-actions">
       <el-button @click="goBack">
         <el-icon><ArrowLeft /></el-icon>
@@ -63,6 +69,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Check } from '@element-plus/icons-vue'
 import WatchlistPurchaseCheck from '@/components/reviews/WatchlistPurchaseCheck.vue'
+import StopLossWatchPanel from '@/components/reviews/StopLossWatchPanel.vue'
 import FloatingToc from '@/components/FloatingToc.vue'
 import PlanFormDialog from '@/components/PlanFormDialog.vue'
 import { useReviewFlowStore } from '@/stores/reviewFlow'
@@ -119,6 +126,7 @@ function goComplete() {
 
 const tocItems = computed(() => [
   { key: 'aiReview', label: 'AI 复盘总览' },
+  { key: 'stopLossWatch', label: '止损破位 · 38战法' },
   {
     key: 'watchlistPurchase',
     label: '关注股购入检查',

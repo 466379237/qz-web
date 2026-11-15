@@ -48,6 +48,15 @@
       <span v-else>-</span>
     </template>
 
+    <template #col-watchTag="{ row }">
+      <el-tag
+        v-if="row.rowType === 'WATCHLIST' && row.watchTag"
+        size="small"
+        :type="watchTagType(row.watchTag)"
+      >{{ watchTagLabel(row.watchTag) }}</el-tag>
+      <span v-else>-</span>
+    </template>
+
     <!-- 实时行情：两类行都展示，与做T页「实时行情」列同源 -->
     <template #col-quote="{ row }">
       <StockQuoteCell :stock-code="row.stockCode" :quote="row.quote" />
@@ -137,6 +146,7 @@ import { BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 import { StockQuoteCell } from '@/components/stock'
 import { formatDateTime, formatPrice } from '@/utils/format'
+import { watchTagLabel, watchTagType } from '@/constants/watchlistTag'
 import { remainingHours } from '@/utils/doTWatchWindow'
 import type { InvestmentStockRow } from '@/composables/useInvestmentStocks'
 

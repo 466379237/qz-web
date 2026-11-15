@@ -110,6 +110,27 @@
             </div>
           </div>
 
+          <!-- 本次参考备忘录：后端按复盘日期 + 持仓标的筛选后注入智能体的备忘 -->
+          <div v-if="aiReviewResult.memoRefs?.length" class="ai-memo-refs">
+            <div class="section-label"><el-icon><Bell /></el-icon> 本次参考备忘录</div>
+            <div
+              v-for="item in aiReviewResult.memoRefs"
+              :key="item.id"
+              class="ai-memo-refs__item"
+            >
+              <span class="ai-memo-refs__title">{{ item.title }}</span>
+              <el-tag
+                v-if="item.impactDirection"
+                size="small"
+                :type="memoImpactTagType(item.impactDirection)"
+              >
+                {{ memoImpactLabel(item.impactDirection) }}
+              </el-tag>
+              <span v-if="item.targets" class="ai-memo-refs__meta">{{ item.targets }}</span>
+              <span v-if="item.eventPeriod" class="ai-memo-refs__meta">{{ item.eventPeriod }}</span>
+            </div>
+          </div>
+
           <!-- 关联事件：本次复盘涉及的关联事件最新进展（按股票分组） -->
           <div v-if="reviewRelatedEvents.length" class="ai-events">
             <div class="section-label"><el-icon><Bell /></el-icon> 关联事件</div>
@@ -163,6 +184,7 @@ import {
   aiEvalLabel as evtAiEvalLabel,
   aiEvalTagType as evtAiEvalTagType,
 } from '@/utils/investmentEvent'
+import { memoImpactLabel, memoImpactTagType } from '@/constants/memo'
 
 /** 个人复盘共享上下文（provide/inject，避免逐层透传 props） */
 const {
@@ -337,6 +359,39 @@ const aiFailureLabel = computed(() => {
   font-size: 12px;
   color: var(--text-regular, var(--text-secondary));
   line-height: 1.6;
+}
+
+/* ===== AI 复盘总览：本次参考备忘录区块 ===== */
+.ai-memo-refs {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border, #e5e7eb);
+}
+
+.ai-memo-refs__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  background: var(--fill-color-light, #fafafa);
+  border-radius: 4px;
+}
+
+.ai-memo-refs__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, var(--text-primary));
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-memo-refs__meta {
+  font-size: 12px;
+  color: var(--text-secondary, var(--text-tertiary));
 }
 
 /* ===== AI 复盘总览：关联事件区块 ===== */

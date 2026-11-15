@@ -1,6 +1,6 @@
 <!--
  * 计划管理页布局
- * 内层 keep-alive：日历 / 定时计划切换时保留状态
+ * 内层 keep-alive：日历 / 定时计划 / 备忘录切换时保留状态
 -->
 <template>
   <div class="plans-layout">

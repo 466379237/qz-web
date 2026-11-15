@@ -50,13 +50,29 @@ export interface ChatOrchestration {
   confirmation?: ChatConfirmation
   pending?: any
   error?: string
+  /** 是否走了工作流（false=聊天直连工具/写接口） */
+  usedWorkflow?: boolean
+  /** 总工作流的 key 与 run（usedWorkflow=true 时有值） */
+  workflow?: { workflowKey: string; runId?: number; status?: string }
+  /** 给人看的执行链路：识别 → 能力 → 确认 → 结果 */
+  pipeline?: ChatPipelineItem[]
   [key: string]: any
+}
+
+/** 执行链路摘要项 */
+export interface ChatPipelineItem {
+  stage: 'route' | 'execute' | 'confirm' | 'result' | string
+  label: string
+  detail?: string
+  runId?: number
 }
 
 /** 路由决策 */
 export interface ChatRouteDecision {
-  type: 'chat' | 'workflow' | 'tool'
+  type: 'chat' | 'action' | 'tool'
   targetKey: string | null
+  /** 能力中文名（写接口标题 / 工具名） */
+  targetName?: string
   args?: Record<string, any>
   calls?: Array<{ toolKey: string; args: Record<string, any> }>
   reason?: string
@@ -66,6 +82,8 @@ export interface ChatRouteDecision {
 /** 执行步骤 */
 export interface ChatExecutionStep {
   targetKey: string
+  /** 能力中文名 */
+  targetName?: string
   runId?: number
   status: string
   output?: any
@@ -75,16 +93,25 @@ export interface ChatExecutionStep {
   durationMs?: number
 }
 
-/** 待确认信息（approval 挂起） */
+/** 待确认信息（写接口确认单挂起 / 总工作流子流程 approval 挂起） */
 export interface ChatConfirmation {
   approvalId: number | null
-  runId: number
-  workflowKey: string
-  summary: any
+  runId?: number
+  workflowKey?: string
+  summary?: any
   expiresAt?: string | null
   messageUuid?: string
   /** 关注事件等工作流下发的初始草稿（可编辑卡片用） */
   draft?: Record<string, any>
+  /** 写接口 key（聊天动态化 action 路由：对应 ai_tools.tool_key） */
+  toolKey?: string
+  /** 确认表单 UI 配置（{ title, payloadShape, fields: FieldConfig[] }），通用动态表单用 */
+  formSchema?: any
+  /** 确认来源：workflow=总工作流子流程 approval（无表单，只做确认/取消） */
+  kind?: 'chat' | 'workflow'
+  /** 工作流确认卡的提示语与上游摘要 */
+  prompt?: string
+  summaryPreview?: string | null
   /** 前端本地状态：approved / cancelled */
   status?: string
 }
@@ -131,7 +158,7 @@ export interface ChatStreamHandlers {
   onError?: (message: string) => void
 }
 
-/** 确认/取消挂起的工作流（做T 卡片与通用确认卡片共用） */
+/** 确认/取消挂起的工作流（聊天写确认单与总工作流 approval 共用） */
 export function confirmChat(
   conversationUuid: string,
   approvalId: number,
@@ -140,9 +167,11 @@ export function confirmChat(
     messageUuid: string
     comment?: string
     payload?: any
+    /** 确认来源：workflow=总工作流子流程 approval */
+    kind?: 'chat' | 'workflow'
   },
 ) {
-  return post<{ status: string; content: string; output?: any }>(
+  return post<{ status: string; content: string; output?: any; confirmation?: ChatConfirmation }>(
     `/chat/conversations/${conversationUuid}/confirmations/${approvalId}`,
     data,
   )

@@ -1,5 +1,5 @@
 import { get, post, put as putReq, del } from './request'
-import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData, ChannelHoldingCheck } from '@/types'
+import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData, ChannelHoldingCheck, StopLossWatchAnalysis } from '@/types'
 import type { AxiosRequestConfig } from 'axios'
 
 /**
@@ -36,6 +36,12 @@ export function getMaDiffHistory(stockCode: string, limit = 60) {
     '/reviews/ma-diff-history',
     { code: stockCode, limit },
   )
+}
+
+/** 获取本次复盘的「止损破位关注股 38 战法跟踪」分析结果 */
+export function getStopLossWatchAnalysis(id: number | string) {
+  const { url, params } = buildReviewUrl(id, '/stop-loss-watch')
+  return get<StopLossWatchAnalysis>(url, params)
 }
 
 /** 查询某只股票的历史复盘记录列表（排除当前复盘，按时间倒序），供「上一条记录」时间下拉切换使用 */

@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/auth'
  *     ├── /dashboard   → 持仓看板
  *     ├── /trades      → 上传记录
  *     ├── /records     → 记录管理（操作记录等）
- *     ├── /plans       → 计划管理（日历 / 定时计划）
+ *     ├── /plans       → 计划管理（日历 / 定时计划 / 备忘录）
  *     └── /settings    → 系统设置（含用户管理，仅 SUPER_ADMIN）
  */
 const routes: RouteRecordRaw[] = [
@@ -99,6 +99,12 @@ const routes: RouteRecordRaw[] = [
             name: 'ScheduledPlans',
             component: () => import('@/views/plans/ScheduledPlans.vue'),
             meta: { title: '定时计划' },
+          },
+          {
+            path: 'memos',
+            name: 'PlanMemos',
+            component: () => import('@/views/plans/Memos.vue'),
+            meta: { title: '备忘录' },
           },
         ],
       },
@@ -203,6 +209,8 @@ const routes: RouteRecordRaw[] = [
         children: [
           { path: 'settings', name: 'AiSettings', component: () => import('@/views/ai/AISetting.vue'), meta: { title: 'AI 设置' } },
           { path: 'skills', name: 'AiSkills', component: () => import('@/views/ai/SkillsManage.vue'), meta: { title: 'skills 管理' } },
+          // 数据库管理：个人 RAG 知识库（文档入库 + 向量检索，检索能力注册为只读工具 knowledge.search）
+          { path: 'rag', name: 'AiRagKnowledge', component: () => import('@/views/ai/RagKnowledge.vue'), meta: { title: '数据库管理' } },
           { path: 'modes', name: 'AiModes', component: () => import('@/views/ai/AiModeList.vue'), meta: { title: 'AI 智能体' } },
           { path: 'modes/detail', name: 'AiModeDetail', component: () => import('@/views/ai/AiModeDetail.vue'), meta: { title: '智能体调试', noCache: true } },
           // AI 工作流注册表：列表 + 编辑入口（工作流/版本节点、run、step trace）

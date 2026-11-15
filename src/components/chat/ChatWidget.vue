@@ -87,52 +87,27 @@
         </template>
       </div>
 
-      <!-- 创建关注事件：可编辑确认卡片（缺字段直接在卡片上补） -->
-      <EventCreateChatCard
-        v-if="eventConfirmation"
-        :draft="eventConfirmation.draft || {}"
+      <!-- 聊天动态化：带 formSchema 的写确认单 → 通用动态表单（所有写操作统一走这里） -->
+      <DynamicConfirmCard
+        v-if="dynamicConfirmation"
+        :form-schema="dynamicConfirmation.formSchema"
+        :draft="dynamicConfirmation.draft || {}"
         :busy="genericBusy"
-        @confirm="onEventConfirm"
+        @confirm="onDynamicConfirm"
         @cancel="onGenericReject"
       />
 
-      <!-- 通用确认卡片（非做T、非关注事件工作流挂起） -->
-      <section v-if="genericConfirmation" class="chat-generic-confirm">
+      <!-- 总工作流子流程确认：无表单，只确认/取消（approval 节点） -->
+      <div v-if="workflowConfirmation" class="chat-generic-confirm">
         <div class="chat-generic-confirm__title">
-          需要确认：{{ genericConfirmationTitle }}
+          {{ workflowConfirmation.prompt || '需要你确认后继续执行' }}
         </div>
-        <pre class="chat-generic-confirm__body">{{ genericSummaryText }}</pre>
+        <pre v-if="workflowConfirmation.summaryPreview" class="chat-generic-confirm__body">{{ workflowConfirmation.summaryPreview }}</pre>
         <div class="chat-generic-confirm__actions">
-          <el-button size="small" :loading="genericBusy" @click="onGenericReject">取消</el-button>
-          <el-button size="small" type="primary" :loading="genericBusy" @click="onGenericConfirm">确认</el-button>
+          <el-button size="small" :disabled="genericBusy" @click="onGenericReject">取消</el-button>
+          <el-button size="small" type="primary" :loading="genericBusy" @click="onWorkflowConfirm">确认</el-button>
         </div>
-      </section>
-
-      <!-- 做T 登记卡片区（确认前不落库） -->
-      <DoTChatCard
-        :card-state="dotChat.cardStateRef.value"
-        :draft="dotChat.draftRef.value"
-        :preview="dotChat.previewRef.value"
-        :missing="dotChat.missingRef.value"
-        :candidates="dotChat.candidatesRef.value"
-        :recorded="dotChat.recordedRef.value"
-        :records="dotChat.recordsRef.value"
-        :batch-preview="dotChat.batchPreviewRef.value"
-        :batch-result="dotChat.batchResultRef.value"
-        :is-batch="dotChat.isBatchRef.value"
-        :over-limit="dotChat.overLimitRef.value"
-        :limit="dotChat.limitRef.value"
-        :source-text="dotChat.sourceTextRef.value"
-        :busy="dotChat.busyRef.value"
-        @confirm="dotChat.confirmRecord"
-        @cancel="dotChat.cancelCard"
-        @dismiss="dotChat.dismissCard"
-        @retry="dotChat.runPreview"
-        @pick-candidate="dotChat.pickCandidate"
-        @update-draft="onDotDraftChange"
-        @update-record="onDotRecordChange"
-        @remove-record="onDotRecordRemove"
-      />
+      </div>
 
       <!-- 输入区 -->
       <footer class="chat-foot">
@@ -192,13 +167,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { ChatDotRound, Files, Plus, Close, Delete, RefreshLeft } from '@element-plus/icons-vue'
 import { useChatStore } from '@/stores/chat'
-import { useDoTChat } from '@/composables/useDoTChat'
 import { useChatPanelDrag } from '@/composables/useChatPanelDrag'
 import { useChatFabDrag } from '@/composables/useChatFabDrag'
-import type { DoTChatDraft } from '@/types/doT'
 import ChatMessageItem from './ChatMessageItem.vue'
-import DoTChatCard from './DoTChatCard.vue'
-import EventCreateChatCard from './EventCreateChatCard.vue'
+import DynamicConfirmCard from './DynamicConfirmCard.vue'
 
 const store = useChatStore()
 
@@ -219,49 +191,28 @@ watch(() => store.visible, (visible) => {
   nextTick(() => reclampPosition())
 })
 
-/* ---------- 做T 聊天登记（P1：意图分流 + 确认卡片，确认前不落库） ---------- */
-const dotChat = useDoTChat()
-
-/** 非做T 的工作流确认卡片 */
-const WORKFLOW_CONFIRM_LABELS: Record<string, string> = {
-  channel_manage_v1: '渠道商操作确认',
-  investment_event_create_v1: '创建关注事件确认',
-}
 /** 已执行/已取消的待办不再展示确认卡片 */
 function isPendingConfirmation(c: { status?: string } | null | undefined): boolean {
   return Boolean(c) && c?.status !== 'approved' && c?.status !== 'cancelled'
 }
-/** 创建关注事件：有草稿时用可编辑卡片，历史消息没有草稿则回落通用卡片 */
-const eventConfirmation = computed(() => {
+/** 聊天动态化：带 formSchema 的写确认单 → 通用动态表单 */
+const dynamicConfirmation = computed(() => {
   const confirmation = store.confirmationRef
-  if (!confirmation || confirmation.workflowKey !== 'investment_event_create_v1') return null
-  if (!isPendingConfirmation(confirmation) || !confirmation.draft) return null
-  return confirmation
-})
-const genericConfirmation = computed(() => {
-  const confirmation = store.confirmationRef
-  if (!confirmation || confirmation.workflowKey === 'dot_register_v1') return null
+  if (!confirmation?.formSchema) return null
   if (!isPendingConfirmation(confirmation)) return null
-  // 可编辑事件卡片已经渲染时，不再重复出通用卡片
-  if (eventConfirmation.value) return null
   return confirmation
-})
-const genericConfirmationTitle = computed(
-  () => WORKFLOW_CONFIRM_LABELS[genericConfirmation.value?.workflowKey || ''] || genericConfirmation.value?.workflowKey || '',
-)
-const genericSummaryText = computed(() => {
-  const summary = genericConfirmation.value?.summary
-  if (!summary) return '请确认是否继续执行'
-  // 工作流可直接给字符串摘要（如渠道商操作预览），不必再包一层 JSON 引号
-  if (typeof summary === 'string') return summary.slice(0, 2000)
-  try {
-    return JSON.stringify(summary, null, 2).slice(0, 2000)
-  } catch {
-    return String(summary)
-  }
 })
 const genericBusy = ref(false)
-async function onGenericConfirm() {
+/** 总工作流确认卡：有 kind=workflow 且无 formSchema 时走这里，只做确认/取消 */
+const workflowConfirmation = computed(() => {
+  const confirmation = store.confirmationRef
+  if (!confirmation?.approvalId || confirmation.kind !== 'workflow') return null
+  // 带 formSchema 的工作流确认卡由 DynamicConfirmCard 渲染（可编辑参数）
+  if (confirmation.formSchema) return null
+  if (!isPendingConfirmation(confirmation)) return null
+  return confirmation
+})
+async function onWorkflowConfirm() {
   genericBusy.value = true
   try {
     await store.confirmAction('approve')
@@ -282,35 +233,16 @@ async function onGenericReject() {
   }
 }
 
-/** 关注事件卡片：带用户补全后的草稿再确认，后端会再校验必填 */
-async function onEventConfirm(draft: Record<string, any>) {
+/** 通用动态表单：回填后的 payload 直接作为写接口入参提交 */
+async function onDynamicConfirm(payload: Record<string, any>) {
   genericBusy.value = true
   try {
-    await store.confirmAction('approve', { draft })
+    await store.confirmAction('approve', payload)
   } catch (e: any) {
     ElMessage.error(e?.message || '确认失败')
   } finally {
     genericBusy.value = false
   }
-}
-
-/** 卡片上改价格/数量/时间后重算预览 */
-function onDotDraftChange(patch: Partial<DoTChatDraft>) {
-  dotChat.updateDraft(patch)
-  // 改完立即重算一次，让不亏价/目标价实时跟上
-  if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
-}
-
-/** 批量卡片：改某一行价格/数量后整批重算（合计与校验都以整批为准） */
-function onDotRecordChange(index: number, patch: Partial<DoTChatDraft>) {
-  dotChat.updateRecordAt(index, patch)
-  if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
-}
-
-/** 批量卡片：删除某一行后整批重算 */
-function onDotRecordRemove(index: number) {
-  dotChat.removeRecordAt(index)
-  if (dotChat.cardStateRef.value === 'ready') void dotChat.runPreview()
 }
 
 /* ---------- 悬浮球拖动 ---------- */

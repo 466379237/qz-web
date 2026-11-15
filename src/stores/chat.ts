@@ -286,8 +286,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * 确认/取消挂起的工作流
-   * payload 仅做T 需要：用户可能改过价格/数量，提交最终草稿由后端再校验一次
+   * 确认/取消写接口确认单
+   * payload 为通用动态表单回填结果（后端按工具 formSchema 白名单校验后落库）
    */
   async function confirmAction(action: 'approve' | 'reject', payload?: any) {
     const conf = confirmationRef.value
@@ -301,6 +301,7 @@ export const useChatStore = defineStore('chat', () => {
       action,
       messageUuid,
       payload,
+      kind: conf.kind,
     })
     if (res.code !== 0) {
       const message = String(res.message || '确认失败')
@@ -329,11 +330,12 @@ export const useChatStore = defineStore('chat', () => {
         confirmation: { ...(message.orchestration?.confirmation || conf), status: action === 'reject' ? 'cancelled' : 'approved' },
       }
     }
-    // 已执行/已取消：通用确认卡片立即关闭，避免残留「需要确认」按钮被重复点击；
-    // 做T 卡片保留已完成态（含登记明细），由用户手动关闭
-    confirmationRef.value = conf.workflowKey === 'dot_register_v1'
-      ? { ...conf, status: action === 'reject' ? 'cancelled' : 'approved' }
-      : null
+    // 已执行/已取消：动态确认卡片立即关闭，结果已写进消息正文
+    confirmationRef.value = null
+    // 总工作流可能还有下一层确认：后端会带回新的确认卡，直接续上
+    if (res.data?.confirmation?.approvalId) {
+      confirmationRef.value = res.data.confirmation
+    }
     return res
   }
 

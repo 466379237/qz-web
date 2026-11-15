@@ -32,6 +32,8 @@ export interface InvestmentStockRow {
   watchStatus?: string
   watchLevel?: string | null
   watchScore?: number | null
+  /** 关注标识：STOP_LOSS_BREAK=止损破位 */
+  watchTag?: string | null
   aiSummary?: string | null
   assessmentMet?: Array<{ value: string; label: string }>
   /** 监听行 */
@@ -97,6 +99,7 @@ export function useInvestmentStocks() {
     { prop: 'stockName', label: '股票', minWidth: 150 },
     { prop: 'rowType', label: '类型', width: 80 },
     { prop: 'status', label: '状态', width: 110 },
+    { prop: 'watchTag', label: '标识', width: 100 },
     { prop: 'quote', label: '实时行情', minWidth: 170 },
     { prop: 'watchLevel', label: '关注级别', width: 100 },
     { prop: 'watchScore', label: '积分', width: 70 },
@@ -127,6 +130,7 @@ export function useInvestmentStocks() {
       watchStatus: item.status,
       watchLevel: item.watchLevel ?? null,
       watchScore: item.watchScore ?? null,
+      watchTag: item.watchTag ?? null,
       aiSummary: item.aiSummary ?? null,
       assessmentMet: item.assessmentMet,
       quote: {

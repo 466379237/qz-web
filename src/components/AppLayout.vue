@@ -39,6 +39,7 @@
             <template #title><el-icon><Calendar /></el-icon><span>计划管理</span></template>
             <el-menu-item index="/plans/calendar"><span>计划日历</span></el-menu-item>
             <el-menu-item index="/plans/scheduled"><span>定时计划</span></el-menu-item>
+            <el-menu-item index="/plans/memos"><span>备忘录</span></el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="/investment">
             <template #title><el-icon><TrendCharts /></el-icon><span>投资意向</span></template>
@@ -62,6 +63,7 @@
             <template #title><el-icon><MagicStick /></el-icon><span>AI 管理</span></template>
             <el-menu-item index="/ai/settings"><span>AI 设置</span></el-menu-item>
             <el-menu-item index="/ai/skills"><span>skills 管理</span></el-menu-item>
+            <el-menu-item index="/ai/rag"><span>数据库管理</span></el-menu-item>
             <el-menu-item index="/ai/modes"><span>AI 智能体</span></el-menu-item>
             <el-menu-item index="/ai/workflows"><span>AI 工作流</span></el-menu-item>
             <el-menu-item index="/ai/tools"><span>AI 工具注册</span></el-menu-item>

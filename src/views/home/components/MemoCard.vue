@@ -1,7 +1,7 @@
 <!--
  * 首页-备忘录模块
- * 展示个人复盘「添加备忘」生成的未完成备忘（memos 表，is_done=0）
- * 支持添加 / 标记完成 / 删除；数据由本卡片自取（getMemos），不依赖首页 overview 聚合
+ * 展示个人复盘「添加备忘」生成的备忘（memos 表）
+ * 支持添加 / 删除；数据由本卡片自取（getMemos），不依赖首页 overview 聚合
 -->
 <template>
   <BaseCard title="备忘录" body-padding="0">
@@ -26,9 +26,6 @@
           <div class="memo-item__meta">{{ formatDate(memo.createdAt) }}</div>
         </div>
         <div class="memo-item__actions">
-          <el-button size="small" link type="success" @click="handleToggleDone(memo)">
-            <el-icon><Check /></el-icon>完成
-          </el-button>
           <el-button size="small" link type="danger" @click="handleDelete(memo)">删除</el-button>
         </div>
       </div>
@@ -65,20 +62,19 @@ defineOptions({ name: 'MemoCard' })
 
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Check } from '@element-plus/icons-vue'
 import { BaseCard } from '@/components/base'
-import { getMemos, createMemo, toggleMemoDone, deleteMemo } from '@/api/memo'
+import { getMemos, createMemo, deleteMemo } from '@/api/memo'
 import type { Memo } from '@/types'
 import { formatDate } from '@/utils/format'
 
 const loading = ref(true)
 const memos = ref<Memo[]>([])
 
-/** 加载未完成备忘（isDone=0） */
+/** 加载全部备忘 */
 async function loadMemos() {
   loading.value = true
   try {
-    const res = await getMemos({ isDone: 0, pageSize: 100 })
+    const res = await getMemos({ pageSize: 100 })
     if (res.code === 0) {
       memos.value = res.data?.list || []
     } else {
@@ -88,22 +84,6 @@ async function loadMemos() {
     /* 错误已由 request 拦截器提示 */
   } finally {
     loading.value = false
-  }
-}
-
-/** 标记完成/恢复未完成 */
-async function handleToggleDone(memo: Memo) {
-  try {
-    const res = await toggleMemoDone(memo.id)
-    if (res.code === 0) {
-      if (res.data?.isDone) {
-        // 标记为已完成：从未完成列表中移除
-        memos.value = memos.value.filter((m) => m.id !== memo.id)
-        ElMessage.success('已标记完成')
-      }
-    }
-  } catch {
-    /* 错误已提示 */
   }
 }
 

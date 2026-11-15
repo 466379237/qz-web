@@ -346,16 +346,51 @@ export interface ReviewPlanDto {
   reviewNote?: string
 }
 
-/** 备忘录（无固定日期，个人复盘「添加备忘」留存，靠完成状态管理） */
+/** 备忘规则类型：季节性潜伏 / 事件驱动 / 政策驱动 / 资金面 / 风险提醒 / 其他 */
+export type MemoRuleType = 'SEASONAL' | 'EVENT' | 'POLICY' | 'CAPITAL' | 'RISK' | 'OTHER'
+
+/** 备忘动作：买入 / 关注 / 卖出 */
+export type MemoAction = 'BUY' | 'WATCH' | 'SELL'
+
+/** 备忘影响方向：利好 / 利空 / 中性 */
+export type MemoImpactDirection = 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL'
+
+/** 备忘影响标的：股票或板块 */
+export interface MemoTarget {
+  targetType: 'STOCK' | 'SECTOR'
+  /** 股票 6 位代码或板块名称 */
+  targetCode: string
+  /** 股票名称或板块名称 */
+  targetName?: string
+}
+
+/** 备忘录（记录可能影响股票交易的事件，复盘时注入智能体统一分析） */
 export interface Memo {
   id: number
   uuid: string
   stockCode?: string
   stockName?: string
+  /** 规则类型；空表示普通备忘 */
+  ruleType?: MemoRuleType
+  /** 适用月份：1-12，逗号分隔（如 '3,9'） */
+  months?: string
+  /** 动作；空表示未指定 */
+  action?: MemoAction
+  /** 关联板块名称（兼容旧数据） */
+  sectorName?: string
+  /** 事件/影响生效开始日（YYYY-MM-DD） */
+  eventStartDate?: string | null
+  /** 事件/影响生效结束日（YYYY-MM-DD，空=长期有效） */
+  eventEndDate?: string | null
+  /** 影响方向 */
+  impactDirection?: MemoImpactDirection | ''
+  /** 影响说明 */
+  impactNote?: string
+  /** 影响标的（股票/板块可多选） */
+  targets: MemoTarget[]
   title?: string
   content?: string | null
   priority?: number
-  isDone: boolean
   createdAt: string
   updatedAt: string
 }
@@ -367,6 +402,15 @@ export interface MemoDto {
   priority?: 1 | 2 | 3
   stockCode?: string
   stockName?: string
+  ruleType?: MemoRuleType | ''
+  months?: string
+  action?: MemoAction | ''
+  sectorName?: string
+  eventStartDate?: string | null
+  eventEndDate?: string | null
+  impactDirection?: MemoImpactDirection | ''
+  impactNote?: string
+  targets?: MemoTarget[]
 }
 
 /** 定时计划周期类型 */
@@ -809,6 +853,8 @@ export interface WatchlistItem {
   watchScore?: number | null
   /** 派生关注级别：ACTIVE积极关注/ NORMAL普通关注/ CAUTION谨慎观察 */
   watchLevel?: string | null
+  /** 关注标识：STOP_LOSS_BREAK=止损破位（复盘创建时自动打标） */
+  watchTag?: string | null
   /** 该股「符合」的评估条件（关注/持有原因）：value 为字典值、label 为字典标签 */
   assessmentMet?: Array<{ value: string; label: string }>
   /* ---------- 实时行情（仅 GET /watchlist?withQuote=1 时返回，与做T列表同源） ---------- */
@@ -820,6 +866,30 @@ export interface WatchlistItem {
   quoteReason?: string | null
   quoteTime?: string | null
   createdAt: string
+  updatedAt: string
+}
+
+/** 止损破位关注股单只 38 战法复盘结果 */
+export interface StopLossWatchItem {
+  watchlistId: number
+  stockCode: string
+  stockName: string
+  latestPrice: number | null
+  ma3: number | null
+  ma8: number | null
+  diffPct: number | null
+  prevDiffPct: number | null
+  diffChange: '放大' | '缩小' | '持平' | null
+  cross: string | null
+  state: string | null
+  trendUp: boolean
+  reason: string
+}
+
+/** 止损破位关注股 38 战法复盘整体结果 */
+export interface StopLossWatchAnalysis {
+  items: StopLossWatchItem[]
+  trendUpCount: number
   updatedAt: string
 }
 
@@ -2236,6 +2306,77 @@ export interface AiWorkflowEditorMeta {
   /** workflow 节点下拉可选的子工作流（仅已发布且有当前版本） */
   workflowKeys: Array<{ workflowKey: string; workflowName: string; description: string | null; bizScene: string }>
   engineLimits: { maxSteps: number; maxLlmCalls: number; nodeTimeoutMs: number }
+}
+
+// ---------- RAG 个人知识库（AI 管理 - 数据库管理） ----------
+
+/** RAG 配置视图（API Key 只返回掩码） */
+export interface RagConfig {
+  /** OpenAI 兼容基址（后端默认预填 MaaS 地址） */
+  baseUrl: string
+  /** embedding 模型名 */
+  embeddingModel: string
+  /** 掩码后的 Key */
+  apiKeyMasked: string
+  /** 是否已配置 Key */
+  hasApiKey: boolean
+  /** 请求超时（毫秒） */
+  timeout: number
+}
+
+/** 保存 RAG 配置请求（apiKey 留空表示不修改） */
+export interface SaveRagConfigDto {
+  baseUrl?: string
+  embeddingModel?: string
+  apiKey?: string
+  timeout?: number
+}
+
+/** RAG 连通性测试结果 */
+export interface RagConfigTestResult {
+  model: string
+  dimension: number
+  latencyMs: number
+}
+
+/** RAG 知识文档 */
+export interface RagDocumentRecord {
+  id: number
+  uuid: string
+  title: string
+  /** TEXT=粘贴文本；FILE=上传文件 */
+  sourceType: 'TEXT' | 'FILE'
+  fileName: string | null
+  charCount: number
+  chunkCount: number
+  /** READY=可检索；FAILED=向量化失败 */
+  status: 'READY' | 'FAILED'
+  errorMessage: string | null
+  embeddingModel: string | null
+  createdAt: string
+}
+
+/** RAG 文档分块 */
+export interface RagChunkRecord {
+  chunkIndex: number
+  content: string
+  charCount: number
+}
+
+/** RAG 检索命中片段 */
+export interface RagSearchItem {
+  documentId: number
+  title: string
+  chunkIndex: number
+  content: string
+  score: number
+}
+
+/** RAG 检索结果 */
+export interface RagSearchResult {
+  items: RagSearchItem[]
+  total: number
+  model: string
 }
 
 /* —— U2 编辑器诊断（草稿试运行 / 节点单测），字段与 qz-backend aiWorkflowDiagnostics.service 对齐 —— */

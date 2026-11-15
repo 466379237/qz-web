@@ -14,6 +14,8 @@ export interface CreateWatchlistDto {
   aiSummary?: string
   aiRaw?: string
   evaluatedAt?: string
+  /** 关注标识：STOP_LOSS_BREAK=止损破位 */
+  watchTag?: string
 }
 
 /** 更新关注请求 */

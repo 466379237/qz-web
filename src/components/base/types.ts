@@ -25,6 +25,8 @@ export interface FieldConfig {
   width?: string
   /** 占位提示 */
   placeholder?: string
+  /** 是否必填（聊天动态表单等数据驱动场景用，用于构建校验规则） */
+  required?: boolean
   /** select 类型的选项列表 */
   options?: SelectOption[]
   /** 是否可清空 */
