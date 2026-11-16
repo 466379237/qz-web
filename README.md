@@ -141,6 +141,7 @@ UI 上可能出现「本轮次数」「轮回」等文案；目标为同源权�
 | **qz-reference-web** | `.cursor/skills/qz-reference-web/` | 路由 / 页面 / API 模块参考（部分清单可能过时，以代码为准） |
 | **qz-base-components** | `.cursor/skills/qz-base-components/` | BaseForm / BaseTable / ListPage / EditDialog 等 |
 | **qz-dev-workflow** | `.cursor/skills/qz-dev-workflow/` | 四角色协作开发新功能 |
+| **qz-workflow-governance** | `.cursor/skills/qz-workflow-governance/` | AI 业务工作流创建/发布/灰度/优化；开发协作流程分流 |
 | **qz-reference-backend** | `.cursor/skills/qz-reference-backend/` | 联调时查后端接口与表（表数以 schema 为准） |
 
 Cursor / Trae 中触发示例：「制定前端开发计划」「用 BaseTable 做列表页」「qz-web 路由有哪些」。

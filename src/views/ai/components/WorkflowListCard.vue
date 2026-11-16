@@ -70,10 +70,10 @@ defineOptions({ name: 'WorkflowListCard' })
 
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getAiWorkflowConfigs, getAiWorkflows } from '@/api/aiWorkflowRegistry'
+import { getAiWorkflows } from '@/api/aiWorkflowRegistry'
 import { SearchBar, BaseCard, BaseTable } from '@/components/base'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
-import type { AiWorkflowConfigItem, AiWorkflowListItem } from '@/types'
+import type { AiWorkflowListItem } from '@/types'
 import { formatDateTime } from '@/utils/format'
 
 /** 状态 -> 中文；未知值原样输出，避免后端新增状态时页面空白 */
@@ -98,21 +98,21 @@ const BIZ_SCENE_LABELS: Record<string, string> = {
   SYSTEM: '系统',
 }
 
-/** workflowKey -> 单链路开关 config key；命名与 workflowKey 不完全一致，必须显式映射 */
-const CHAIN_SWITCH_KEYS: Record<string, string> = {
-  stock_eval_v1: 'ai_workflow_stock_eval_v1_enabled',
-  investment_event_v1: 'ai_workflow_investment_event_enabled',
-  scheduled_ai_watch_v1: 'ai_workflow_scheduled_ai_watch_enabled',
-  hotspot_weekly_review_v1: 'ai_workflow_weekly_review_enabled',
-  hotspot_query_v1: 'ai_workflow_hotspot_query_enabled',
-  watchlist_purchase_v1: 'ai_workflow_watchlist_purchase_enabled',
-  channel_holding_v1: 'ai_workflow_channel_holding_enabled',
-  review_overview_v1: 'ai_workflow_review_overview_enabled',
-  review_stock_v1: 'ai_workflow_review_stock_enabled',
+/** 已迁移到业务链路的工作流（全量常开）；聊天/系统类工作流不在此列 */
+const CHAIN_WORKFLOW_KEYS: Record<string, true> = {
+  stock_eval_v1: true,
+  investment_event_v1: true,
+  scheduled_ai_watch_v1: true,
+  hotspot_weekly_review_v1: true,
+  hotspot_query_v1: true,
+  watchlist_purchase_v1: true,
+  channel_holding_v1: true,
+  review_overview_v1: true,
+  review_stock_v1: true,
+  market_quote_v1: true,
+  market_kline_v1: true,
+  market_sector_v1: true,
 }
-
-const MASTER_SWITCH_KEY = 'ai_workflow_enabled'
-const ROLLOUT_KEY = 'ai_workflow_rollout_user_ids'
 
 function statusLabel(status: string) {
   return WORKFLOW_STATUS_LABELS[status] ?? status
@@ -120,11 +120,6 @@ function statusLabel(status: string) {
 
 function bizSceneLabel(scene: string) {
   return BIZ_SCENE_LABELS[scene] ?? scene
-}
-
-function parseBool(value: string | undefined) {
-  const text = String(value ?? '').trim().toLowerCase()
-  return text === 'true' || text === '1'
 }
 
 defineProps<{
@@ -141,12 +136,7 @@ defineEmits<{
 }>()
 
 const list = ref<AiWorkflowListItem[]>([])
-const configs = ref<AiWorkflowConfigItem[]>([])
-const configError = ref(false)
 const loading = ref(false)
-
-/** 灰度配置按 key 建索引，供链路开关按层判定 */
-const configMap = computed(() => new Map(configs.value.map((item) => [item.key, item.value])))
 
 const searchFields: FieldConfig[] = [
   { prop: 'keyword', label: '关键词', type: 'input', placeholder: '名称 / 标识 / 场景', width: '220px' },
@@ -172,7 +162,7 @@ const columns: ColumnConfig[] = [
   { prop: 'currentVersionNo', label: '当前版本', width: 100, align: 'center' },
   { prop: 'nodeCount', label: '节点数', width: 90, align: 'center' },
   { prop: 'status', label: '状态', width: 110 },
-  { prop: 'enabled', label: '链路开关', width: 100 },
+  { prop: 'enabled', label: '链路状态', width: 100 },
   { prop: 'updatedAt', label: '更新时间', width: 150 },
 ]
 
@@ -193,41 +183,25 @@ const filteredList = computed(() => {
   })
 })
 
-/** 单行链路状态：无独立开关返回 null；否则按三层「与」关系计算 */
-function chainState(row: AiWorkflowListItem) {
-  const chainKey = CHAIN_SWITCH_KEYS[row.workflowKey]
-  if (!chainKey) return null
-  const masterOn = parseBool(configMap.value.get(MASTER_SWITCH_KEY))
-  const rollout = String(configMap.value.get(ROLLOUT_KEY) ?? '').trim()
-  const chainOn = parseBool(configMap.value.get(chainKey))
-  return { masterOn, rollout, chainOn, effective: masterOn && rollout !== '' && chainOn }
+/** 链路状态：所有已迁移链路全量常开，不再依赖总开关/白名单/单链路开关 */
+function isChainWorkflow(row: AiWorkflowListItem) {
+  return Boolean(CHAIN_WORKFLOW_KEYS[row.workflowKey])
 }
 
-/** 链路开关文案：加载失败/加载中/无独立开关/已开启/未开启 */
+/** 链路开关文案：聊天/系统类工作流没有链路概念；其余一律「常开」 */
 function linkSwitchLabel(row: AiWorkflowListItem) {
-  if (configError.value) return '加载失败'
-  if (loading.value) return '—'
-  const state = chainState(row)
-  if (!state) return '无独立开关'
-  return state.effective ? '已开启' : '未开启'
+  return isChainWorkflow(row) ? '常开' : '无独立链路'
 }
 
 function linkSwitchTagType(row: AiWorkflowListItem): 'success' | 'info' {
-  const state = chainState(row)
-  return state?.effective ? 'success' : 'info'
+  return isChainWorkflow(row) ? 'success' : 'info'
 }
 
-/** 悬停明细：直接说明是哪一层没满足，避免再被「停用」误导 */
+/** 悬停说明：明确「全量走工作流，不受开关影响」 */
 function linkSwitchTip(row: AiWorkflowListItem) {
-  if (configError.value) return '灰度配置加载失败，链路开关状态暂不可用'
-  const state = chainState(row)
-  if (!state) return '该工作流没有独立灰度开关（聊天/系统类）'
-  const rolloutText = state.rollout === '*'
-    ? '全量（*）'
-    : state.rollout
-      ? `指定 ${state.rollout.split(',').filter(Boolean).length} 人`
-      : '空（全关）'
-  return `总开关：${state.masterOn ? '开' : '关'}；白名单：${rolloutText}；链路开关：${state.chainOn ? '开' : '关'}`
+  return isChainWorkflow(row)
+    ? '已全量走工作流，不受开关影响'
+    : '该工作流由聊天/系统直接调用，无独立链路开关'
 }
 
 const page = ref(1)
@@ -262,25 +236,14 @@ function handleReset() {
 
 async function loadData() {
   loading.value = true
-  configError.value = false
-  // 列表与灰度配置互不阻塞：配置失败时列表照常展示，链路开关列降级为「加载失败」
-  const [workflowRes, configRes] = await Promise.allSettled([
-    getAiWorkflows(),
-    getAiWorkflowConfigs(),
-  ])
-  if (workflowRes.status === 'fulfilled') {
-    list.value = workflowRes.value.data || []
-  } else {
-    ElMessage.error((workflowRes.reason as any)?.message || '加载工作流列表失败')
+  try {
+    const res = await getAiWorkflows()
+    list.value = res.data || []
+  } catch (error: any) {
+    ElMessage.error(error?.message || '加载工作流列表失败')
+  } finally {
+    loading.value = false
   }
-  if (configRes.status === 'fulfilled') {
-    configs.value = configRes.value.data || []
-  } else {
-    configs.value = []
-    configError.value = true
-    ElMessage.warning('灰度配置加载失败，链路开关状态暂不可用')
-  }
-  loading.value = false
 }
 
 onMounted(loadData)

@@ -1,5 +1,6 @@
 import type { Edge as FlowEdge, Node as FlowNode } from '@vue-flow/core'
 import { collectBatchHints, batchMembersOf, parentBatchKeyOf } from './batchConstraints'
+import { NODE_TYPE_LABELS } from './graphMapping'
 
 /**
  * 批量容器画布表达（派生层）
@@ -24,6 +25,8 @@ const FRAME_MIN_WIDTH = 280
 export interface BatchFrameData {
   kind: typeof BATCH_FRAME_KIND
   batchKey: string
+  /** 容器节点的中文名（展示用，避免框标题露出英文 nodeKey） */
+  batchName: string
   memberKeys: string[]
   memberCount: number
   sourceVar: string
@@ -80,6 +83,7 @@ export function buildBatchFrames(nodes: FlowNode[], edges: FlowEdge[]): FlowNode
       .filter((hint) => hint.nodeKey === batch.id || (hint.nodeKey ? memberKeySet.has(hint.nodeKey) : false))
       .map((hint) => hint.message)
     const { sourceVar, aggregateType } = readBatchConfig(batch)
+    const batchName = String(batch.data?.nodeName ?? '').trim() || '批量容器'
 
     frames.push({
       id: `__batch_frame__${batch.id}`,
@@ -101,6 +105,7 @@ export function buildBatchFrames(nodes: FlowNode[], edges: FlowEdge[]): FlowNode
       data: {
         kind: BATCH_FRAME_KIND,
         batchKey: batch.id,
+        batchName,
         memberKeys,
         memberCount: members.length,
         sourceVar,
@@ -120,13 +125,30 @@ export function buildBatchFrames(nodes: FlowNode[], edges: FlowEdge[]): FlowNode
 export function withBatchFrames(nodes: FlowNode[], edges: FlowEdge[]): FlowNode[] {
   const frames = buildBatchFrames(nodes, edges)
   const hints = collectBatchHints(nodes, edges)
+  // 容器归属 chip 需要中文名：先把 id → 中文名算好，避免成员卡片显示英文 nodeKey
+  const nameByKey = new Map(nodes.map((node) => {
+    const nodeType = node.data?.nodeType
+    const fallback = nodeType ? NODE_TYPE_LABELS[nodeType as keyof typeof NODE_TYPE_LABELS] ?? '节点' : '节点'
+    return [node.id, String(node.data?.nodeName ?? '').trim() || fallback]
+  }))
   const enriched = nodes.map((node) => {
-    if (node.data?.nodeType !== 'batch') return node
+    const parentBatchKey = String(node.data?.parentBatchKey ?? '')
+    const parentBatchName = parentBatchKey ? nameByKey.get(parentBatchKey) ?? '' : ''
+    if (node.data?.nodeType !== 'batch') {
+      return parentBatchName
+        ? { ...node, data: { ...(node.data ?? {}), parentBatchName } }
+        : node
+    }
     const memberCount = batchMembersOf(nodes, node.id).length
     const issueCount = hints.filter((hint) => hint.nodeKey === node.id).length
     return {
       ...node,
-      data: { ...(node.data ?? {}), batchMemberCount: memberCount, batchIssueCount: issueCount },
+      data: {
+        ...(node.data ?? {}),
+        parentBatchName,
+        batchMemberCount: memberCount,
+        batchIssueCount: issueCount,
+      },
     }
   })
   return [...frames, ...enriched]
@@ -135,7 +157,7 @@ export function withBatchFrames(nodes: FlowNode[], edges: FlowEdge[]): FlowNode[
 /** 容器框的标题文案（供容器组件复用，避免模板里拼字符串） */
 export function batchFrameSummary(data: BatchFrameData | null | undefined): string {
   if (!data) return '批量组'
-  const parts = [`批量组 · ${data.batchKey}`, `${data.memberCount} 项`]
+  const parts = [`批量组 · ${data.batchName}`, `${data.memberCount} 项`]
   if (data.sourceVar) parts.push(data.sourceVar)
   if (data.aggregateType) parts.push(`聚合 ${data.aggregateType}`)
   return parts.join(' · ')

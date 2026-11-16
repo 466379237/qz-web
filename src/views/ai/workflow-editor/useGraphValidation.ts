@@ -170,6 +170,7 @@ export function validateGraph(
     if (type === 'llm') checkLlmNode(node, meta, push)
     if (type === 'branch') checkBranchNode(node, outgoing, push)
     for (const message of checkConfigKeys(node, meta)) push(message, node.id)
+    checkRewind(node, nodes, edges, push)
   }
 
   const sigs = new Set<string>()
@@ -206,6 +207,80 @@ export function validateGraph(
   issues.push(...collectBatchHints(nodes, edges))
 
   return { ok: issues.length === 0, issues, errors: issues.map((issue) => issue.message) }
+}
+
+/**
+ * 失败回退配置校验（与后端 validateNodeRewind 同口径）
+ * 前端只做提前提示，保存/发布仍以后端校验为准。
+ */
+function checkRewind(
+  node: FlowNode,
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  push: (message: string, nodeKey?: string, edgeKey?: string) => void,
+): void {
+  const rewindTo = String(node.data?.rewindTo ?? '').trim()
+  if (!rewindTo) {
+    if (node.data?.maxRewindAttempts !== null && node.data?.maxRewindAttempts !== undefined) {
+      push(`${node.id} 配置了最大回退次数但未选择失败回退目标`, node.id)
+    }
+    return
+  }
+  const sourceTypes = ['llm', 'rule', 'tool', 'validate', 'branch']
+  const targetTypes = ['start', 'llm', 'rule', 'tool', 'validate', 'branch']
+  if (!sourceTypes.includes(String(node.data?.nodeType ?? ''))) {
+    push(`${node.id} (${node.data?.nodeType ?? '?'}) 不支持失败回退`, node.id)
+    return
+  }
+  if (node.data?.parentBatchKey) {
+    push(`${node.id} 属于批量容器，一期不支持容器内失败回退`, node.id)
+    return
+  }
+  const target = nodes.find((item) => item.id === rewindTo)
+  if (!target) {
+    push(`${node.id} 的失败回退目标不存在：${rewindTo}`, node.id)
+    return
+  }
+  if (target.id === node.id) {
+    push(`${node.id} 的失败回退目标不能指向自身`, node.id)
+    return
+  }
+  if (!targetTypes.includes(String(target.data?.nodeType ?? ''))) {
+    push(`${node.id} 的失败回退目标不能是 ${target.data?.nodeType ?? '?'} 节点`, node.id)
+    return
+  }
+  if (target.data?.parentBatchKey) {
+    push(`${node.id} 的失败回退目标属于批量容器，一期不支持`, node.id)
+    return
+  }
+  if (!canReach(target.id, node.id, edges)) {
+    push(`${node.id} 的失败回退目标必须是上游节点：${rewindTo} 无法到达 ${node.id}`, node.id)
+    return
+  }
+  const maxAttempts = Number(node.data?.maxRewindAttempts ?? 1)
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 3) {
+    push(`${node.id} 的最大回退次数必须是 1~3（当前 ${String(node.data?.maxRewindAttempts)}）`, node.id)
+  }
+  // 回退段 = target 的下游 ∩ node 的上游（含两端）
+  const segment = new Set<string>([target.id, node.id])
+  for (const item of nodes) {
+    if (item.id === target.id || item.id === node.id) continue
+    if (canReach(target.id, item.id, edges) && canReach(item.id, node.id, edges)) segment.add(item.id)
+  }
+  for (const key of segment) {
+    const item = nodes.find((candidate) => candidate.id === key)
+    if (!item) continue
+    const type = String(item.data?.nodeType ?? '')
+    if (type === 'batch' || type === 'approval' || type === 'workflow') {
+      push(`${node.id} 的回退段包含不支持的节点 ${key}（${type}）`, node.id)
+    }
+    if (item.data?.writeEffect === true) {
+      push(`${node.id} 的回退段包含写副作用节点 ${key}，重复执行会破坏幂等`, node.id)
+    }
+    if (Array.isArray(item.data?.outputs) && item.data.outputs.length > 0) {
+      push(`${node.id} 的回退段包含变量写入节点 ${key}，重复执行语义不明确`, node.id)
+    }
+  }
 }
 
 /**

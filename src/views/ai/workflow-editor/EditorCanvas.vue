@@ -4,11 +4,11 @@
  * - 连线即时校验（单出边/自连/成环）在前端先拦，后端保存时仍会权威校验
  * - connection-mode=loose：四向连接点统一 source 类型，任意方向拖拽连线都合法，方向由拖拽起止决定
  * - 视图能力：MiniMap、连线箭头、多选框选、右键空白加节点、容器尺寸变化后 fitView
+ * - 不传 flow id：由 Vue Flow 为每次挂载生成唯一实例，避免路由往返时复用旧 store
 -->
 <template>
-  <div ref="rootRef" class="wf-canvas" @dragover="handleDragOver" @drop="handleDrop">
+  <div ref="rootRef" class="wf-canvas">
     <VueFlow
-      :id="FLOW_ID"
       :nodes="nodes"
       :edges="edges"
       :node-types="nodeTypes"
@@ -35,7 +35,7 @@
       <Controls />
       <MiniMap pannable zoomable :node-color="miniMapColor" />
     </VueFlow>
-    <div v-if="!nodes.length" class="wf-canvas__empty">从上方节点面板拖入 start 开始搭建（也可右键画布快速添加）</div>
+    <div v-if="!nodes.length" class="wf-canvas__empty">右键画布添加 start 节点开始搭建</div>
   </div>
 </template>
 
@@ -61,9 +61,7 @@ import { isBatchFrameNode } from './batchContainers'
 import { NODE_TYPE_COLORS } from './graphMapping'
 import type { AiWorkflowNodeType } from '@/types'
 
-/** 显式 flow id：父组件要通过 useVueFlow 拿到同一实例才能调用 fitView/聚焦 */
-const FLOW_ID = 'ai-workflow-editor'
-/** 删除键：同时接受 Delete 与 Backspace（工具栏提示写的是 Delete） */
+/** 删除键：同时接受 Delete 与 Backspace，兼顾不同键盘布局 */
 const DELETE_KEYS = ['Delete', 'Backspace']
 
 const props = defineProps<{
@@ -79,7 +77,6 @@ const emit = defineEmits<{
   'connect-edge': [payload: { source: string; target: string }]
   'select-node': [nodeKey: string]
   'select-edge': [edgeId: string]
-  'drop-node': [type: AiWorkflowNodeType, position: { x: number; y: number }]
   'pane-context-menu': [payload: { flowPosition: { x: number; y: number }; screenX: number; screenY: number }]
   'node-context-menu': [payload: { nodeKey: string; screenX: number; screenY: number }]
   'node-position-change': [positions: Array<{ id: string; x: number; y: number }>]
@@ -108,8 +105,14 @@ function miniMapColor(node: FlowNode): string {
   return NODE_TYPE_COLORS[node.data?.nodeType as AiWorkflowNodeType] ?? '#c0c4cc'
 }
 
-/** 画布坐标换算：拖拽落点用的是屏幕坐标，必须转成 flow 坐标 */
-const { screenToFlowCoordinate, fitView, addSelectedNodes, removeSelectedNodes, getSelectedNodes, findNode } = useVueFlow({ id: FLOW_ID })
+/**
+ * 不传 id：由 Vue Flow 为每次挂载生成唯一实例 id。
+ * 固定 id 时，路由往返（新实例挂载与旧实例卸载重叠）会让新实例复用旧 store，
+ * 旧实例销毁作用域后又把该 store 移出 storage，最终 store 的 viewportRef 与
+ * d3-zoom 仍指向已移除的 DOM，表现为画布无法缩放（只有刷新整页才恢复）。
+ * 父组件在 setup 中调用 useVueFlow()（无参）即可通过 provide/inject 拿到同一实例。
+ */
+const { screenToFlowCoordinate, fitView, addSelectedNodes, removeSelectedNodes, getSelectedNodes, findNode } = useVueFlow()
 
 /**
  * 只有真实编辑才置 dirty：VueFlow 在挂载/测量时会发 dimensions/select 变更，
@@ -198,20 +201,6 @@ function handleNodeContextMenu(payload: NodeMouseEvent) {
     screenX: point.clientX,
     screenY: point.clientY,
   })
-}
-
-function handleDragOver(event: DragEvent) {
-  event.preventDefault()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-}
-
-/** 从节点面板拖入：按落点创建节点，nodeKey 由上层按类型生成 */
-function handleDrop(event: DragEvent) {
-  event.preventDefault()
-  const type = event.dataTransfer?.getData('application/vueflow') as AiWorkflowNodeType
-  if (!type) return
-  const position = screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
-  emit('drop-node', type, { x: position.x, y: position.y })
 }
 
 /**

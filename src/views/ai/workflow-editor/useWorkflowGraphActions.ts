@@ -25,6 +25,10 @@ export interface NodeConfigPayload {
   maxRetry: number | null
   /** C-C1：容器成员归属（null 表示不属于任何批量容器） */
   parentBatchKey: string | null
+  /** 失败回退目标节点 key；null 表示不回退 */
+  rewindTo: string | null
+  /** 最大回退次数（1~3） */
+  maxRewindAttempts: number | null
 }
 
 /** 边配置弹窗保存载荷（priority 由保存时按分支分组重编号，不在弹窗里编辑） */
@@ -95,10 +99,12 @@ export function useWorkflowGraphActions(options: {
     // parentBatchKey 为 null 时从节点数据里移除，避免「读出来→保存」凭空塞入空归属
     const nextData: Record<string, any> = { ...(target.data ?? {}), ...payload }
     if (!payload.parentBatchKey) delete nextData.parentBatchKey
-    target.data = nextData
-    const type = target.data?.nodeType as AiWorkflowNodeType
-    target.label = `${NODE_TYPE_LABELS[type] ?? '节点'} · ${target.id}`
-    nodes.value = [...nodes.value]
+    const type = nextData.nodeType as AiWorkflowNodeType
+    // 必须替换节点对象而不是原地改 data：原地改不改变 props.node 的引用，
+    // 抽屉里按节点数据计算的只读视图（如「原始配置」）会一直显示旧值
+    nodes.value = nodes.value.map((node) => node.id === target.id
+      ? { ...node, data: nextData, label: `${NODE_TYPE_LABELS[type] ?? '节点'} · ${node.id}` }
+      : node)
     markDirty()
   }
 

@@ -24,14 +24,13 @@
     <div class="wf-node-card__head">
       <span class="wf-node-card__icon">{{ icon }}</span>
       <span class="wf-node-card__name" :title="nodeName">{{ nodeName }}</span>
-      <span class="wf-node-card__key">{{ id }}</span>
     </div>
     <div class="wf-node-card__summary">
       <span class="wf-node-card__type">{{ typeLabel }}</span>
       <span class="wf-node-card__text" :title="summary">{{ summary }}</span>
     </div>
     <div v-if="hasBatchInfo" class="wf-node-card__chips">
-      <span v-if="data.parentBatchKey" class="wf-node-card__chip">⧉ {{ data.parentBatchKey }}</span>
+      <span v-if="data.parentBatchName" class="wf-node-card__chip">⧉ {{ data.parentBatchName }}</span>
       <span v-if="data.batchMemberCount" class="wf-node-card__chip">成员 {{ data.batchMemberCount }}</span>
       <span v-if="data.batchIssueCount" class="wf-node-card__chip wf-node-card__chip--warn">
         {{ data.batchIssueCount }} 项约束问题
@@ -58,6 +57,8 @@ const props = defineProps<{
     handlerKey?: string | null
     config?: Record<string, any> | null
     parentBatchKey?: string | null
+    /** 所属批量容器的中文名（由 batchContainers 派生，避免卡片显示英文 nodeKey） */
+    parentBatchName?: string
     batchMemberCount?: number
     batchIssueCount?: number
     runStatus?: NodeRunStatus
@@ -76,8 +77,8 @@ const HANDLE_POSITIONS = [
 ] as const
 const icon = computed(() => (nodeType.value ? NODE_TYPE_ICONS[nodeType.value] : '·'))
 const typeLabel = computed(() => (nodeType.value ? NODE_TYPE_LABELS[nodeType.value] ?? nodeType.value : '节点'))
-/** 节点名称：优先 data.nodeName，老数据缺失时回退 nodeKey，避免卡片只剩类型 */
-const nodeName = computed(() => String(props.data?.nodeName ?? '').trim() || props.id)
+/** 节点名称：优先 data.nodeName，老数据缺失时回退中文类型名，避免卡片露出英文 nodeKey */
+const nodeName = computed(() => String(props.data?.nodeName ?? '').trim() || typeLabel.value)
 const summary = computed(() => nodeSummary(props.data))
 const runStatus = computed(() => props.data?.runStatus)
 const hasBatchInfo = computed(() => Boolean(props.data?.parentBatchKey || props.data?.batchMemberCount || props.data?.batchIssueCount))
@@ -145,16 +146,6 @@ const runTitle = computed(() => {
   color: var(--text-secondary);
   font-size: 10px;
   line-height: 15px;
-}
-.wf-node-card__key {
-  flex: none;
-  max-width: 88px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: monospace;
-  font-size: 11px;
-  color: var(--text-secondary);
 }
 .wf-node-card__summary {
   display: flex;

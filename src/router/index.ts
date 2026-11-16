@@ -186,6 +186,12 @@ const routes: RouteRecordRaw[] = [
             component: () => import('@/views/settings/StockPoolSync.vue'),
             meta: { title: '数据同步', roles: ['SUPER_ADMIN'] },
           },
+          {
+            path: 'data-sources',
+            name: 'SettingsDataSources',
+            component: () => import('@/views/settings/DataSourceManage.vue'),
+            meta: { title: '数据源管理', roles: ['SUPER_ADMIN'] },
+          },
           /*
            * 使用分析：隐藏页 —— 侧边栏菜单刻意不挂，只能手输地址进入。
            * 短别名 /analytics 便于直接敲；权限走能力位 analytics:view

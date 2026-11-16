@@ -65,6 +65,8 @@ const NODE_FIELDS = [
   'fallbackOutput',
   'writeEffect',
   'parentBatchKey',
+  'rewindTo',
+  'maxRewindAttempts',
 ] as const
 
 const NODE_FIELD_LABELS: Record<string, string> = {
@@ -81,6 +83,8 @@ const NODE_FIELD_LABELS: Record<string, string> = {
   fallbackOutput: '兜底输出',
   writeEffect: '写副作用',
   parentBatchKey: '所属容器',
+  rewindTo: '失败回退到',
+  maxRewindAttempts: '最大回退次数',
 }
 
 const EDGE_FIELDS = ['from', 'to', 'label', 'priority', 'conditionKey', 'conditionArgs', 'isDefault'] as const

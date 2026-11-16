@@ -58,6 +58,7 @@
             <el-menu-item index="/settings/data-dict"><span>数据字典</span></el-menu-item>
             <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/users"><span>用户管理</span></el-menu-item>
             <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/sync"><span>数据同步</span></el-menu-item>
+            <el-menu-item v-if="authStore.isSuperAdmin" index="/settings/data-sources"><span>数据源管理</span></el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="/ai">
             <template #title><el-icon><MagicStick /></el-icon><span>AI 管理</span></template>

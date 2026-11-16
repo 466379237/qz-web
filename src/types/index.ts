@@ -2258,6 +2258,10 @@ export interface AiWorkflowDefinitionNode {
   writeEffect?: boolean
   /** 归属的批量容器 nodeKey */
   parentBatchKey?: string | null
+  /** 失败回退目标节点 key；null 表示不回退 */
+  rewindTo?: string | null
+  /** 最大回退次数（1~3） */
+  maxRewindAttempts?: number | null
 }
 
 /** 提交给后端的定义边（顺序执行，单出边） */

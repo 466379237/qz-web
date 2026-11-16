@@ -25,6 +25,64 @@ export const NODE_TYPE_LABELS: Record<AiWorkflowNodeType, string> = {
   end: '结束',
 }
 
+/** rule 处理器中文名（仅展示用；未登记的新 handler 回退原始 key，避免抽屉空白） */
+export const RULE_HANDLER_LABELS: Record<string, string> = {
+  noop: '空操作',
+  echo: '原样透传',
+  digest: '文本摘要',
+  stockEvalAuthorityBackfill: '权威回写',
+  stockEvalBuildContext: '上下文构建',
+  stockEvalDataGuard: '数据齐全守卫',
+  placeholderSanitize: '防占位',
+  outputContractValidate: '输出契约校验',
+  investmentEventBuildContext: '投资事件上下文',
+  investmentEventNormalize: '投资事件归一化',
+  scheduledAiWatchBuildContext: '定时盯盘上下文',
+  scheduledAiWatchNormalize: '定时盯盘归一化',
+  weeklyReviewBuildContext: '周度复盘上下文',
+  weeklyReviewNormalize: '周度复盘归一化',
+  hotspotStockPrompt: '热点逐股提示词',
+  hotspotQueryAggregate: '热点逐股聚合',
+  hotspotPoolSummary: '热点股池汇总',
+  hotspotMainInput: '热点主查询输入',
+  hotspotQueryNormalize: '热点主查询归一化',
+  hotspotQueryFinalize: '热点查询终态',
+  watchlistPurchasePrompt: '关注股购入提示词',
+  watchlistPurchaseAggregate: '关注股购入聚合',
+  channelHoldingPrompt: '渠道持仓提示词',
+  channelHoldingAggregate: '渠道持仓聚合',
+  reviewOverviewBuildContext: '复盘总览上下文',
+  reviewOverviewNormalize: '复盘总览归一化',
+  reviewStockPrompt: '复盘逐股提示词',
+  reviewStockAggregate: '复盘逐股聚合',
+  reviewMemoContext: '复盘备忘上下文',
+  approvalPayload: '确认回填',
+}
+
+/** rule 配置键中文名（仅展示用） */
+export const RULE_CONFIG_LABELS: Record<string, string> = {
+  onPlaceholder: '占位处理方式',
+  maxRedo: '最大重做次数',
+  required: '必填数据项',
+  maxAttempts: '最大尝试次数',
+  onIncomplete: '数据不全策略',
+  requiredKeys: '必填字段',
+  enums: '枚举校验',
+  arrayLength: '数组长度约束',
+  strategyDimensions: '战法维度校验',
+  holdingContract: '持仓口径校验',
+  skipTypeCheck: '跳过类型校验',
+}
+
+export function ruleHandlerLabel(key: string | null | undefined): string {
+  const value = String(key ?? '').trim()
+  return value ? RULE_HANDLER_LABELS[value] ?? value : ''
+}
+
+export function ruleConfigLabel(key: string): string {
+  return RULE_CONFIG_LABELS[key] ?? key
+}
+
 /** 工具栏可拖拽新增的节点类型（顺序与后端闭集一致） */
 export const NODE_PALETTE: Array<{ type: AiWorkflowNodeType; label: string; hint: string }> = [
   { type: 'start', label: '开始', hint: '唯一入口' },
@@ -116,6 +174,23 @@ export function orderNodeKeys(def: AiWorkflowDefinition): string[] {
   return [...ordered, ...rest.map((n) => n.nodeKey)]
 }
 
+/** 收集某节点的全部上游节点（反向 BFS），供「失败回退到」下拉过滤 */
+export function upstreamNodeKeys(nodes: FlowNode[], edges: FlowEdge[], nodeKey: string): Set<string> {
+  const incoming = new Map<string, string[]>()
+  for (const edge of edges) {
+    incoming.set(edge.target, [...(incoming.get(edge.target) ?? []), edge.source])
+  }
+  const seen = new Set<string>()
+  const queue = [...(incoming.get(nodeKey) ?? [])]
+  while (queue.length) {
+    const key = queue.shift() as string
+    if (seen.has(key)) continue
+    seen.add(key)
+    queue.push(...(incoming.get(key) ?? []))
+  }
+  return seen
+}
+
 /** 读取已落库的坐标；缺失或非法坐标返回 null，由调用方走自动排版兜底 */
 export function readNodePosition(node: AiWorkflowDefinitionNode): { x: number; y: number } | null {
   const raw = node.position
@@ -132,7 +207,7 @@ export function readNodePosition(node: AiWorkflowDefinitionNode): { x: number; y
  * 画布如果不带着它们走一圈，用户点「保存草稿」就会被 toDefinition 抹掉，
  * 等于「读出来再保存」破坏定义。C-A 只做透传，不做任何 UI 编辑。
  */
-const NODE_V2_FIELDS = ['outputs', 'inputs', 'onError', 'maxAttempts', 'fallbackOutput', 'writeEffect', 'parentBatchKey'] as const
+export const NODE_V2_FIELDS = ['outputs', 'inputs', 'onError', 'maxAttempts', 'fallbackOutput', 'writeEffect', 'parentBatchKey', 'rewindTo', 'maxRewindAttempts'] as const
 const EDGE_V2_FIELDS = ['edgeKey', 'label', 'priority', 'conditionKey', 'conditionArgs', 'isDefault'] as const
 
 /** 只挑出源对象上真实存在的 v2 字段（不补默认值，避免凭空改写老定义） */
@@ -315,7 +390,7 @@ export function nodeSummary(data: {
     const members = data?.batchMemberCount ? ` · ${data.batchMemberCount} 项成员` : ''
     return `逐项子图 · ${source}${aggregate ? ` · 聚合=${aggregate}` : ''}${members}`
   }
-  if (type === 'tool') return data?.handlerKey ? `tool: ${data.handlerKey}` : '未选 tool_key'
+  if (type === 'tool') return data?.handlerKey ? '调用只读工具' : '未选工具标识'
   if (type === 'approval') {
     if (config.allowSelfApprove === true) return `本人确认 · ${config.prompt || '请确认后继续'}`
     const users = Array.isArray(config.approverUserIds) ? config.approverUserIds.length : 0
@@ -324,9 +399,9 @@ export function nodeSummary(data: {
   }
   if (type === 'workflow') {
     const key = String(config.workflowKey || config.workflowKeyFrom || '').trim()
-    return key ? `调用子工作流 · ${key}` : '未选择目标工作流'
+    return key ? '调用子工作流' : '未选择目标工作流'
   }
-  if (type === 'rule') return data?.handlerKey ? `handler: ${data.handlerKey}` : '未选 handler'
+  if (type === 'rule') return data?.handlerKey ? `规则处理器：${ruleHandlerLabel(data.handlerKey)}` : '未选规则处理器'
   if (type === 'validate') {
     const required = Array.isArray(config.requiredKeys) ? config.requiredKeys : []
     return required.length ? `必填: ${required.join(', ')}` : '校验输出契约'
@@ -335,7 +410,18 @@ export function nodeSummary(data: {
   const directModel = config.directModel === true || String(config.directModel ?? '') === 'true'
   const tempSuffix = config.temperature != null ? ` · T=${config.temperature}` : ''
   if (directModel) {
-    return `${config.modelId ? `直连模型 #${config.modelId}` : '直连模型（未配 modelId）'}${tempSuffix}`
+    // 直连模型没有智能体回退：modelId 缺失且没有动态来源时运行必然失败，卡片直接说清楚
+    const source = config.modelFromItem
+      ? `批次项 ${String(config.modelFromItem)}`
+      : config.modelFromInput
+        ? `入参 ${String(config.modelFromInput)}`
+        : ''
+    const model = config.modelId
+      ? `模型 #${config.modelId}`
+      : source
+        ? `模型按${source}取`
+        : '未配模型（运行会失败）'
+    return `纯大模型（直连）· ${model}${tempSuffix}`
   }
   if (config.modeId) return `智能体 #${config.modeId}${tempSuffix}`
   if (config.modeFromItem) return `智能体：按批次项 ${String(config.modeFromItem)}${tempSuffix}`

@@ -42,7 +42,6 @@
         @connect-edge="connectEdge"
         @select-node="handleSelectNode"
         @select-edge="handleSelectEdge"
-        @drop-node="addNode"
         @node-position-change="updateNodePositions"
         @pane-context-menu="openContextMenu"
         @node-context-menu="openNodeContextMenu"
@@ -72,6 +71,7 @@
       :node="selectedNode"
       :meta="meta"
       :batch-options="batchOptions"
+      :rewind-options="rewindOptions"
       @apply="updateNodeConfig"
       @remove="handleRemoveNode"
       @test="nodeTestVisible = true"
@@ -151,7 +151,7 @@ import CanvasStatusOverlay from './CanvasStatusOverlay.vue'
 import TrialRunConfirmDialog from './TrialRunConfirmDialog.vue'
 import TrialRunResultDialog from './TrialRunResultDialog.vue'
 import NodeTestDrawer from './NodeTestDrawer.vue'
-import { NODE_PALETTE, toDefinition } from './graphMapping'
+import { NODE_PALETTE, NODE_TYPE_LABELS, toDefinition, upstreamNodeKeys } from './graphMapping'
 import { withBatchFrames } from './batchContainers'
 import { decorateEdges } from './edgePresentation'
 import { collectBatchHints } from './batchConstraints'
@@ -255,10 +255,25 @@ const paletteItems = computed(() => NODE_PALETTE.filter((item) => {
 /** 可进入的批量容器（抽屉里的「所属容器」下拉，切换即完成进入/退出） */
 const batchOptions = computed(() => nodes.value
   .filter((node) => node.data?.nodeType === 'batch')
-  .map((node) => ({
-    value: node.id,
-    label: `${node.id}（${nodes.value.filter((item) => item.data?.parentBatchKey === node.id).length} 项）`,
-  })))
+  .map((node) => {
+    const memberCount = nodes.value.filter((item) => item.data?.parentBatchKey === node.id).length
+    const nodeName = String(node.data?.nodeName ?? '').trim() || '批量容器'
+    return { value: node.id, label: `${nodeName}（${memberCount} 项）` }
+  }))
+
+/** 失败回退目标只能选上游节点：下拉不出现当前节点和下游，避免配置出「向前回退」 */
+const rewindOptions = computed(() => {
+  const node = selectedNode.value
+  if (!node) return []
+  const upstream = upstreamNodeKeys(nodes.value, edges.value, node.id)
+  return nodes.value
+    .filter((item) => upstream.has(item.id))
+    .map((item) => {
+      const typeLabel = NODE_TYPE_LABELS[item.data?.nodeType as keyof typeof NODE_TYPE_LABELS] ?? '节点'
+      const nodeName = String(item.data?.nodeName ?? '').trim() || typeLabel
+      return { value: item.id, label: `${nodeName}（${typeLabel}）` }
+    })
+})
 
 /** 编辑期容器约束：不点「校验」也能看到人话提示 */
 const liveHints = computed(() => collectBatchHints(nodes.value, edges.value))
@@ -350,9 +365,14 @@ const {
 })
 
 /** 节点单测的面板标题与载荷都取当前选中节点（节点已删除时为空，面板里会提示先选节点） */
-const nodeTestLabel = computed(() => selectedNode.value
-  ? `${selectedNode.value.id}（${selectedNode.value.data?.nodeType ?? '?'}）`
-  : '未选中节点')
+const nodeTestLabel = computed(() => {
+  const node = selectedNode.value
+  if (!node) return '未选中节点'
+  const nodeType = node.data?.nodeType
+  const typeLabel = nodeType ? NODE_TYPE_LABELS[nodeType as keyof typeof NODE_TYPE_LABELS] ?? '节点' : '节点'
+  const nodeName = String(node.data?.nodeName ?? '').trim() || typeLabel
+  return `${nodeName}（${typeLabel}）`
+})
 const nodeTestDefinitionNode = computed(() => draftDefinition.value.nodes
   .find((node) => node.nodeKey === selectedKey.value) ?? null)
 
