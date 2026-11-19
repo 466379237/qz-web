@@ -86,14 +86,14 @@
           <!-- 整体分析 -->
           <div v-if="aiReviewResult.overallAnalysis" class="ai-overall">
             <div class="section-label"><el-icon><DataAnalysis /></el-icon> 整体分析</div>
-            <div class="ai-overall-text">{{ aiReviewResult.overallAnalysis }}</div>
+            <div class="ai-overall-text hover-zoom-text">{{ aiReviewResult.overallAnalysis }}</div>
           </div>
 
           <!-- 操作建议列表 -->
           <div v-if="aiReviewResult.suggestions?.length" class="ai-suggestions">
             <div class="section-label"><el-icon><ChatDotRound /></el-icon> 操作建议</div>
             <ol class="ai-suggestions-list">
-              <li v-for="(item, index) in aiReviewResult.suggestions" :key="index">{{ item }}</li>
+              <li v-for="(item, index) in aiReviewResult.suggestions" :key="index" class="hover-zoom-text">{{ item }}</li>
             </ol>
           </div>
 
@@ -106,7 +106,7 @@
               class="ai-event-review__item"
             >
               <span class="ai-event-review__title">{{ item.title }}</span>
-              <span class="ai-event-review__text">{{ item.review }}</span>
+              <span class="ai-event-review__text hover-zoom-text">{{ item.review }}</span>
             </div>
           </div>
 

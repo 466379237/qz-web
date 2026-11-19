@@ -92,10 +92,11 @@ export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
 }
 
 /*
- * 三模式改版（方案A · 分区聚焦）：
+ * 四模式改版（方案A · 分区聚焦）：
  * - 交易日模式按 HOME_MODE_TRADING_ORDER 静态布局（信号区→止损行→主区→周月速览），
  *   不依赖 home_card_order 拖拽顺序；
- * - 周复盘/月复盘模式沿用现有 home_card_order + home_card_enabled 配置全量渲染。
+ * - 周复盘/月复盘模式沿用现有 home_card_order + home_card_enabled 配置全量渲染；
+ * - 外盘模式为独立页签，不参与卡片目录，数据由工作流 market_overseas_index_v1 获取。
  */
 
 /** 首页模式定义（id 与切换器副标题） */
@@ -103,6 +104,7 @@ export const HOME_MODES = [
   { id: 'trading', label: '交易日', sub: '盘中 / 复盘日' },
   { id: 'weekly', label: '周复盘', sub: '周末固定动作' },
   { id: 'monthly', label: '月复盘', sub: '月初固定动作' },
+  { id: 'overseas', label: '外盘', sub: '韩日美港' },
 ] as const
 
 export type HomeModeId = (typeof HOME_MODES)[number]['id']

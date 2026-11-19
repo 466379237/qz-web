@@ -52,6 +52,7 @@
       :title="panelTitle"
       :stock="displayParsed"
       :raw-json="textRef"
+      :hover-zoom="hoverZoom"
     />
     <el-empty
       v-else
@@ -82,6 +83,8 @@ const props = withDefaults(defineProps<{
   panelTitle?: string
   /** 外部追加的加载态（如个人复盘页保存结果中），叠加到「AI 分析」按钮上 */
   loading?: boolean
+  /** 长文本是否支持鼠标悬浮放大（仅 AI 复盘等长文场景开启，默认关闭） */
+  hoverZoom?: boolean
 }>(), {
   initialKeyword: '',
   initialStock: null,
@@ -89,6 +92,7 @@ const props = withDefaults(defineProps<{
   autoQuery: false,
   panelTitle: '',
   loading: false,
+  hoverZoom: false,
 })
 
 const emit = defineEmits<{

@@ -125,6 +125,23 @@ body {
   font-family: var(--font-mono);
 }
 
+/* ========== 长文本悬浮放大工具类 ==========
+ * 用于 AI 复盘等长文阅读场景：悬浮的段落字号平滑放大 + 浅色底纹。
+ * 默认不启用，由使用方显式挂 .hover-zoom-text，避免影响其他页面。
+ */
+.hover-zoom-text {
+  border-radius: 4px;
+  transition: font-size 0.18s ease, line-height 0.18s ease, background-color 0.18s ease;
+}
+
+/* 加 body 前缀提高优先级：组件 scoped 基样式编译后为 `.class[data-v-xxx]`（同权重 0,2,0），
+ * 这里用 0,2,1 保证悬浮态字号/底纹稳定覆盖，无需 !important */
+body .hover-zoom-text:hover {
+  font-size: 15px;
+  line-height: 1.75;
+  background-color: var(--el-color-primary-light-7, #ebf1ff);
+}
+
 /* ========== 涨跌辅助类 ========== */
 .rise { color: var(--rise); }
 .fall { color: var(--fall); }

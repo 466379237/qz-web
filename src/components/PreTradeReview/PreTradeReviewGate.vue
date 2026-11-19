@@ -1,8 +1,8 @@
 <!--
  * 交易前复习遮罩
  * 挂载在 AppLayout（受保护路由）：刷新 / 直接访问内页 / 复用 token 都会走同一套服务端判定。
- * 交互硬约束：不可 ESC、不可点遮罩关闭，只有「我已复习，进入系统」一个出口；
- * 长内容必须滚动到底才能确认，避免一键划过。
+ * 交互硬约束：不可 ESC、不可点遮罩关闭；内容一次只显示一条，必须逐条点「知道了」，
+ * 全部点完才出现最终出口「我已复习，进入系统」，避免一键划过。
 -->
 <template>
   <Teleport to="body">
@@ -23,25 +23,28 @@
             <span>交易日 {{ tradeDate }}</span>
             <span>{{ sessionLabel }}</span>
             <span>内容版本 v{{ contentVersion }}</span>
+            <span v-if="totalCount">第 {{ currentIndex + 1 }} / {{ totalCount }} 条</span>
           </p>
         </header>
 
         <!-- tabindex=0 让键盘可直接滚动内容；滚动只发生在卡片内部 -->
         <div ref="contentRef" class="ptr-gate__body" tabindex="0" @scroll="handleScroll">
-          <PreTradeReviewContent :items="items" />
+          <PreTradeReviewContent :item="currentItem" />
         </div>
 
         <footer class="ptr-gate__footer">
           <p v-if="submitError" class="ptr-gate__error" role="alert">{{ submitError }}</p>
-          <p v-else-if="needScroll && !atBottom" class="ptr-gate__hint">请滚动到内容底部后再确认</p>
+          <p v-else-if="needScroll && !atBottom" class="ptr-gate__hint">
+            请滚动到内容底部后再{{ isLast ? '确认' : '继续' }}
+          </p>
           <el-button
             class="ptr-gate__button"
             type="primary"
             size="large"
             :loading="submitting"
-            :disabled="!canConfirm || submitting"
-            @click="handleConfirm"
-          >我已复习，进入系统</el-button>
+            :disabled="!canProceed || submitting"
+            @click="handleAction"
+          >{{ isLast ? '我已复习，进入系统' : '知道了' }}</el-button>
         </footer>
       </section>
     </div>
@@ -54,6 +57,7 @@ defineOptions({ name: 'PreTradeReviewGate' })
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { usePreTradeReviewStore } from '@/stores/preTradeReview'
 import { useTradingSessionGuard } from '@/composables/useTradingSessionGuard'
+import type { PreTradeReviewContentItem } from '@/types/preTradeReview'
 import PreTradeReviewContent from './PreTradeReviewContent.vue'
 
 const store = usePreTradeReviewStore()
@@ -69,10 +73,24 @@ const sessionLabel = computed(() => (store.session === 'AM' ? '上午时段' : '
 
 const cardRef = ref<HTMLElement | null>(null)
 const contentRef = ref<HTMLElement | null>(null)
-/** 内容是否超过一屏：超过时必须滚到底才能点确认 */
+/** 内容是否超过一屏：超过时必须滚到底才能推进 */
 const needScroll = ref(false)
 const atBottom = ref(true)
-const canConfirm = computed(() => !needScroll.value || atBottom.value)
+const canProceed = computed(() => !needScroll.value || atBottom.value)
+
+/** 逐条复习：惨案教训在前、交易规则在后，各自按 sortOrder 升序（后端已排序，这里兜底） */
+const orderedItems = computed<PreTradeReviewContentItem[]>(() => {
+  const byOrder = (list: PreTradeReviewContentItem[]) => [...list].sort((a, b) => a.sortOrder - b.sortOrder)
+  return [
+    ...byOrder(items.value.filter((item) => item.category === 'LESSON')),
+    ...byOrder(items.value.filter((item) => item.category === 'RULE')),
+  ]
+})
+const totalCount = computed(() => orderedItems.value.length)
+const currentIndex = ref(0)
+const currentItem = computed(() => orderedItems.value[currentIndex.value] ?? null)
+/** 没有内容时不需要逐条确认，直接走最终确认 */
+const isLast = computed(() => currentIndex.value >= totalCount.value - 1)
 
 /* ---------------- 滚动锁：遮罩打开时冻结底层页面的滚动 ---------------- */
 let bodyOverflow = ''
@@ -165,6 +183,14 @@ async function prepare() {
   window.addEventListener('resize', measure)
 }
 
+/** 切到下一条：复位滚动位置并重新判定是否需要滚到底 */
+async function goToStep(index: number) {
+  currentIndex.value = index
+  await nextTick()
+  if (contentRef.value) contentRef.value.scrollTop = 0
+  measure()
+}
+
 function teardown() {
   window.removeEventListener('resize', measure)
   document.removeEventListener('keydown', handleKeydown, true)
@@ -174,6 +200,8 @@ watch(
   visible,
   async (value) => {
     if (value) {
+      // 每次打开都从第一条开始，避免上次进度残留
+      currentIndex.value = 0
       lockScroll()
       document.addEventListener('keydown', handleKeydown, true)
       await prepare()
@@ -185,19 +213,22 @@ watch(
   { immediate: true },
 )
 
-// 内容版本/时段变化（管理员改内容或跨到下午）：重新回到顶部并重新判定是否需滚到底
+// 内容版本/时段变化（管理员改内容或跨到下午）：重新从第一条开始复习
 watch(
   () => `${tradeDate.value}:${store.session}:${contentVersion.value}`,
   async () => {
     if (!visible.value) return
-    await nextTick()
-    if (contentRef.value) contentRef.value.scrollTop = 0
-    measure()
+    await goToStep(0)
   },
 )
 
-async function handleConfirm() {
-  if (submitting.value || !canConfirm.value) return
+/** 「知道了」逐条推进；全部点完后才允许最终提交关闭遮罩 */
+async function handleAction() {
+  if (submitting.value || !canProceed.value) return
+  if (!isLast.value) {
+    await goToStep(currentIndex.value + 1)
+    return
+  }
   await confirm()
 }
 

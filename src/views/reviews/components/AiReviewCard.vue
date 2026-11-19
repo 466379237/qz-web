@@ -17,6 +17,7 @@
           :initial-keyword="initialKeyword"
           :initial-stock="currentAiAssessment"
           :loading="savingHoldingAiRef"
+          hover-zoom
           @result="handleSaveAiResult"
         />
       </div>

@@ -13,6 +13,7 @@ import { ref } from 'vue'
 import { getScheduledPlans, getScheduledAiRuns, type ScheduledPlanListResult } from '@/api/scheduledPlan'
 import { getWeeklyPlans } from '@/api/weeklyPlan'
 import { getSysConfigByKey } from '@/api/sysConfig'
+import { isAiEvaluationWindow } from '@/utils/marketSession'
 import type { ScheduledPlan, WeeklyPlan, ScheduledAiRun } from '@/types'
 import {
   DEFAULT_PLAN_REMIND_TIMES,
@@ -180,6 +181,8 @@ export function usePlanReminder() {
    */
   async function pollAiAnalysis() {
     if (aiRunning) return
+    // 收盘后/非交易日不再弹过时的盯盘通知：当日分析只在交易时段内有参考意义
+    if (!isAiEvaluationWindow()) return
     aiRunning = true
     try {
       const res = await getScheduledAiRuns()

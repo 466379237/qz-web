@@ -2032,6 +2032,55 @@ export interface HomeOverview {
   riskStocks: HomeRiskStock[]
 }
 
+// ---------- 首页「外盘」页签（对齐后端 /api/v1/home/overseas-market） ----------
+
+/** 外盘市场：韩国 / 日本 / 美国 / 港股 */
+export type OverseasMarketKey = 'KR' | 'JP' | 'US' | 'HK'
+
+/** 单个外盘指数行情 */
+export interface OverseasMarketIndex {
+  /** 东财 secid，如 100.KS11 */
+  secid: string
+  /** 指数代码，如 KS11 */
+  code: string
+  /** 指数名称 */
+  name: string
+  /** 最新点位；上游缺失为 null */
+  point: number | null
+  /** 涨跌额；上游缺失为 null */
+  change: number | null
+  /** 涨跌幅 %；上游缺失为 null */
+  changePct: number | null
+}
+
+/** 交易时段（当地时间，HH:mm，左闭右开） */
+export interface OverseasMarketSession {
+  start: string
+  end: string
+}
+
+/** 按市场分组的外盘行情 */
+export interface OverseasMarketGroup {
+  market: OverseasMarketKey
+  marketName: string
+  /** IANA 时区（用于计算交易状态与当地时间） */
+  timezone: string
+  /** 当地常规交易时段 */
+  sessions: OverseasMarketSession[]
+  /** 交易时段展示文案，如 09:00-11:30 / 12:30-15:30 */
+  sessionText: string
+  indices: OverseasMarketIndex[]
+}
+
+/** 外盘行情快照（数据由工作流 market_overseas_index_v1 获取） */
+export interface OverseasMarketSnapshot {
+  groups: OverseasMarketGroup[]
+  /** 数据时间（本地时区 YYYY-MM-DD HH:mm:ss） */
+  fetchedAt: string
+  /** 实际命中的数据源 source_key */
+  source: string | null
+}
+
 // ---------- AI 工作流注册表（只读，B7） ----------
 
 /** 工作流列表项（后端瘦投影：不含 definition/config 大字段） */

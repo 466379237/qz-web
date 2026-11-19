@@ -1,15 +1,25 @@
 <!--
- * 系统首页（三模式 · 方案A 分区聚焦）
- * 顶部模式切换器（交易日/周复盘/月复盘，localStorage 记忆 + 交易日自动默认）：
+ * 系统首页（四模式 · 方案A 分区聚焦）
+ * 顶部模式切换器（交易日/周复盘/月复盘/外盘，localStorage 记忆 + 交易日自动默认）：
  * - 交易日模式：静态布局（信号区3列 → 止损行组 → 持仓盈亏榜+战法看涨 → 板块热度+战法看跌 → 周·月速览折叠条）；
- * - 周复盘/月复盘模式：沿用 KPI 条 + sys_configs 配置顺序动态渲染（前3张3列，其余2列瀑布流）。
+ * - 周复盘/月复盘模式：沿用 KPI 条 + sys_configs 配置顺序动态渲染（前3张3列，其余2列瀑布流）；
+ * - 外盘模式：独立数据源（工作流取数），不展示 A 股 KPI，卡片自身每 60s 轮询。
  * 数据来源：GET /api/v1/home/overview（聚合，含 riskStocks）
  *          + GET /api/v1/investment/hotspots/snapshot（热点快照）
  *          + GET /api/v1/investment/market/breadth（大盘广度，风向卡自取）
 -->
 <template>
   <div class="home-page">
-    <div v-if="loading" style="padding: 40px; text-align: center;">
+    <!-- 外盘页签：独立数据源，不展示 A 股 KPI，也不受首页聚合 loading 阻塞 -->
+    <template v-if="isOverseasMode">
+      <div class="home-toolbar">
+        <HomeModeTabs />
+        <el-button size="small" @click="refresh">刷新</el-button>
+      </div>
+      <OverseasMarketCard ref="overseasCardRef" />
+    </template>
+
+    <div v-else-if="loading" style="padding: 40px; text-align: center;">
       <el-skeleton :rows="8" animated />
     </div>
 
@@ -120,7 +130,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'HomePage' })
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
 import type { Component } from 'vue'
 import { getHomeOverview } from '@/api/home'
 import { getHotspotSnapshot } from '@/api/hotspot'
@@ -144,10 +154,17 @@ import HomeModeTabs from './components/HomeModeTabs.vue'
 import HomeDigestBar from './components/HomeDigestBar.vue'
 import type MarketBreadthCard from './components/MarketBreadthCard.vue'
 
-/** 首页模式（交易日/周复盘/月复盘） */
+/** 外盘行情卡片（仅外盘页签使用，异步加载避免首屏多余请求） */
+const OverseasMarketCard = defineAsyncComponent(() => import('./components/OverseasMarketCard.vue'))
+
+/** 首页模式（交易日/周复盘/月复盘/外盘） */
 const { currentMode } = useHomeMode()
 /** 是否交易日模式：使用静态分区布局，其余模式沿用配置驱动渲染 */
 const isTradingMode = computed(() => currentMode.value === 'trading')
+/** 是否外盘模式：独立页签，数据由外盘卡片自取，不依赖首页聚合数据 */
+const isOverseasMode = computed(() => currentMode.value === 'overseas')
+/** 外盘卡片实例（顶部刷新按钮联动其内部刷新） */
+const overseasCardRef = ref<{ refresh: () => void } | null>(null)
 
 /** 加载状态 */
 const loading = ref(true)
@@ -337,8 +354,12 @@ async function loadData() {
   }
 }
 
-/** 手动刷新：聚合数据 + 风向卡一并重载 */
+/** 手动刷新：外盘页签刷新外盘卡片；其余模式重载聚合数据 + 风向卡 */
 async function refresh() {
+  if (isOverseasMode.value) {
+    overseasCardRef.value?.refresh()
+    return
+  }
   await loadData()
   breadthCardRef.value?.refresh()
 }

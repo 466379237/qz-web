@@ -90,21 +90,21 @@
         <div class="ai-assess-panel__label">
           <el-tag size="small" :type="item.tagType" effect="plain">{{ item.label }}</el-tag>
         </div>
-        <div class="ai-assess-panel__text">{{ item.text }}</div>
+        <div :class="['ai-assess-panel__text', { 'hover-zoom-text': hoverZoom }]">{{ item.text }}</div>
       </div>
     </div>
 
     <div v-if="displayAssessment" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">综合评估</div>
-      <div class="ai-assess-panel__text">{{ displayAssessment }}</div>
+      <div :class="['ai-assess-panel__text', { 'hover-zoom-text': hoverZoom }]">{{ displayAssessment }}</div>
     </div>
     <div v-if="stock.sectorAnalysis" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">板块分析</div>
-      <div class="ai-assess-panel__text">{{ stock.sectorAnalysis }}</div>
+      <div :class="['ai-assess-panel__text', { 'hover-zoom-text': hoverZoom }]">{{ stock.sectorAnalysis }}</div>
     </div>
     <div v-if="stock.trendAnalysis" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">趋势分析</div>
-      <div class="ai-assess-panel__text">{{ stock.trendAnalysis }}</div>
+      <div :class="['ai-assess-panel__text', { 'hover-zoom-text': hoverZoom }]">{{ stock.trendAnalysis }}</div>
     </div>
     <div v-if="indicatorItems.length" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">股票指标分析（按功能维度）</div>
@@ -191,11 +191,11 @@
     </div>
     <div v-if="stock.mainForceAnalysis" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">主力分析</div>
-      <div class="ai-assess-panel__text">{{ stock.mainForceAnalysis }}</div>
+      <div :class="['ai-assess-panel__text', { 'hover-zoom-text': hoverZoom }]">{{ stock.mainForceAnalysis }}</div>
     </div>
     <div v-if="displayAdvice" class="ai-assess-panel__block">
       <div class="ai-assess-panel__label">操作建议 / 理由</div>
-      <div class="ai-assess-panel__text suggestion">{{ displayAdvice }}</div>
+      <div :class="['ai-assess-panel__text suggestion', { 'hover-zoom-text': hoverZoom }]">{{ displayAdvice }}</div>
     </div>
 
     <el-collapse v-if="rawJson" class="ai-assess-panel__raw">
@@ -239,9 +239,12 @@ const props = withDefaults(defineProps<{
   stock: StockAiAssessmentStock
   title?: string
   rawJson?: string
+  /** 长文本是否支持鼠标悬浮放大（仅 AI 复盘等长文场景开启，默认关闭） */
+  hoverZoom?: boolean
 }>(), {
   title: 'AI 评估',
   rawJson: '',
+  hoverZoom: false,
 })
 
 const ROLE_VIEW_META = [
