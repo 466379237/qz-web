@@ -45,8 +45,7 @@ export const HOME_CARD_DEFAULT_ORDER: string[] = [
   'sourceRatio',
   'watchStocks',
   'monthSectorPlan',
-  'directionUp',
-  'directionDown',
+  'directionStocks',
   'sectorBull',
   'sectorBear',
 ]
@@ -64,8 +63,7 @@ export const HOME_CARD_NAME_MAP: Record<string, string> = {
   sourceRatio: '来源占比',
   watchStocks: '关注股票',
   monthSectorPlan: '本月板块计划',
-  directionUp: '战法方向 · 看涨',
-  directionDown: '战法方向 · 看跌',
+  directionStocks: '战法方向（看涨/看跌）',
   sectorBull: '板块评分 · 看涨',
   sectorBear: '板块评分 · 看跌',
   holdingsChange: '持仓盈亏榜（交易日模式）',
@@ -84,8 +82,7 @@ export const HOME_CARD_COMPONENT_MAP: Record<string, Component> = {
   sourceRatio: SourceRatioCard,
   watchStocks: WatchStocksCard,
   monthSectorPlan: MonthSectorPlanCard,
-  directionUp: DirectionStockCard,
-  directionDown: DirectionStockCard,
+  directionStocks: DirectionStockCard,
   sectorBull: SectorMa38DirectionCard,
   sectorBear: SectorMa38DirectionCard,
   holdingsChange: HoldingsChangeCard,
@@ -109,16 +106,15 @@ export const HOME_MODES = [
 
 export type HomeModeId = (typeof HOME_MODES)[number]['id']
 
-/** 交易日模式卡片布局顺序：信号区 3 张 → 止损行组 → 主区（持仓盈亏榜+战法看涨）→ 次区（板块热度+战法看跌） */
+/** 交易日模式卡片布局顺序：信号区 3 张 → 止损行组 → 主区（持仓盈亏榜+战法方向）→ 次区（板块热度） */
 export const HOME_MODE_TRADING_ORDER: string[] = [
   'marketBreadth',
   'gridMonitor',
   'doT',
   'stopLossRisk',
   'holdingsChange',
-  'directionUp',
+  'directionStocks',
   'hotspotToday',
-  'directionDown',
 ]
 
 /** 交易日模式隐藏的卡片（周复盘/月复盘模式仍按现有配置渲染） */
@@ -156,7 +152,22 @@ export function isHomeRowGroup(id: string): boolean {
 }
 
 /**
+ * 历史卡片 id 别名：看涨/看跌原为两张独立卡片，现已合并为一张页签卡 directionStocks。
+ * 存量 sys_configs 中可能仍保存旧 id，规范化时统一映射，避免排序位置丢失或被追加到末尾。
+ */
+const HOME_CARD_LEGACY_ID_MAP: Record<string, string> = {
+  directionUp: 'directionStocks',
+  directionDown: 'directionStocks',
+}
+
+/** 旧卡片 id 归一为新 id（未知 id 原样返回，交由后续已知性过滤处理） */
+function normalizeCardId(id: string): string {
+  return HOME_CARD_LEGACY_ID_MAP[id] ?? id
+}
+
+/**
  * 校验并规范化首页卡片顺序：
+ * - 旧 id 先按别名归一（directionUp/directionDown → directionStocks）；
  * - 仅保留目录中已知的 id，未知 id 剔除；
  * - 补齐目录中缺失的 id（按默认顺序追加在末尾）；
  * - 保证返回结果包含且仅包含全部默认卡片 id。
@@ -165,7 +176,8 @@ export function normalizeHomeOrder(order: string[]): string[] {
   const known = new Set(Object.keys(HOME_CARD_COMPONENT_MAP))
   const seen = new Set<string>()
   const result: string[] = []
-  for (const id of order) {
+  for (const rawId of order) {
+    const id = normalizeCardId(rawId)
     if (known.has(id) && !seen.has(id)) {
       seen.add(id)
       result.push(id)
@@ -206,6 +218,7 @@ export function defaultHomeEnabled(): string[] {
 
 /**
  * 校验并规范化首页卡片启停集合（启用的 id 数组）：
+ * - 旧 id 先按别名归一（directionUp/directionDown → directionStocks）；
  * - 仅保留目录中已知的 id，未知 id 剔除；
  * - 去重（保序）；
  * - 显式传空数组（全部停用）时原样保留空数组，不做兜底补全。
@@ -214,7 +227,8 @@ export function normalizeHomeEnabled(enabled: string[]): string[] {
   const known = new Set(Object.keys(HOME_CARD_COMPONENT_MAP))
   const seen = new Set<string>()
   const result: string[] = []
-  for (const id of enabled) {
+  for (const rawId of enabled) {
+    const id = normalizeCardId(rawId)
     if (known.has(id) && !seen.has(id)) {
       seen.add(id)
       result.push(id)

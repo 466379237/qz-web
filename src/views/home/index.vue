@@ -1,7 +1,7 @@
 <!--
  * 系统首页（四模式 · 方案A 分区聚焦）
  * 顶部模式切换器（交易日/周复盘/月复盘/外盘，localStorage 记忆 + 交易日自动默认）：
- * - 交易日模式：静态布局（信号区3列 → 止损行组 → 持仓盈亏榜+战法看涨 → 板块热度+战法看跌 → 周·月速览折叠条）；
+ * - 交易日模式：静态布局（信号区3列 → 止损行组 → 持仓盈亏榜+战法方向页签卡 → 热点风向整行 → 周·月速览折叠条）；
  * - 周复盘/月复盘模式：沿用 KPI 条 + sys_configs 配置顺序动态渲染（前3张3列，其余2列瀑布流）；
  * - 外盘模式：独立数据源（工作流取数），不展示 A 股 KPI，卡片自身每 60s 轮询。
  * 数据来源：GET /api/v1/home/overview（聚合，含 riskStocks）
@@ -62,7 +62,7 @@
           />
         </div>
 
-        <!-- 主区：持仓盈亏榜（2/3） + 战法方向看涨（1/3） -->
+        <!-- 主区：持仓盈亏榜（2/3） + 战法方向页签卡（看涨/看跌，1/3） -->
         <div class="home-trading-main">
           <component :is="tradingMainCards[0].component" v-bind="tradingMainCards[0].props" />
           <div class="home-trading-main__side">
@@ -70,10 +70,9 @@
           </div>
         </div>
 
-        <!-- 次区：热点风向 · 今天 + 战法方向看跌 -->
+        <!-- 次区：热点风向 · 今天（独占整行） -->
         <div class="home-trading-second">
           <component :is="tradingSecondCards[0].component" v-bind="tradingSecondCards[0].props" />
-          <component :is="tradingSecondCards[1].component" v-bind="tradingSecondCards[1].props" />
         </div>
 
         <!-- 周·月速览：默认收起，展开显示周分析 / 本月板块计划 / 备忘录 -->
@@ -209,10 +208,8 @@ function propsFor(id: string): Record<string, unknown> {
       return { ratios: overview.value.sourceRatios }
     case 'watchStocks':
       return { stocks: overview.value.watchStocks }
-    case 'directionUp':
-      return { direction: '看涨', stocks: overview.value.holdings.directions }
-    case 'directionDown':
-      return { direction: '看跌', stocks: overview.value.holdings.directions }
+    case 'directionStocks':
+      return { stocks: overview.value.holdings.directions }
     case 'sectorBull':
       return { direction: '看涨' }
     case 'sectorBear':
@@ -243,11 +240,10 @@ const tradingSignalCards = computed<HomeCardItem[]>(() =>
 )
 const tradingRiskCard = computed<HomeCardItem>(() => buildCardItem('stopLossRisk'))
 const tradingMainCards = computed<HomeCardItem[]>(() =>
-  ['holdingsChange', 'directionUp'].map(buildCardItem),
+  ['holdingsChange', 'directionStocks'].map(buildCardItem),
 )
-const tradingSecondCards = computed<HomeCardItem[]>(() =>
-  ['hotspotToday', 'directionDown'].map(buildCardItem),
-)
+/** 次区：热点风向·今天（原战法方向看跌已并入主区的页签卡） */
+const tradingSecondCards = computed<HomeCardItem[]>(() => ['hotspotToday'].map(buildCardItem))
 /** 周·月速览折叠条内嵌卡片（周分析/本月板块计划/备忘录） */
 const digestCards = computed<HomeCardItem[]>(() => HOME_DIGEST_CARD_IDS.map(buildCardItem))
 
@@ -410,10 +406,10 @@ onMounted(loadData)
   margin-bottom: 8px;
 }
 
-/* 交易日模式次区：热点风向 · 今天 + 战法方向看跌 各占一半 */
+/* 交易日模式次区：热点风向 · 今天 独占整行 */
 .home-trading-second {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 8px;
   align-items: start;
   margin-bottom: 8px;

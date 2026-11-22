@@ -159,6 +159,7 @@ import { createReview } from '@/api/review'
 import { getLatestTradingDay } from '@/api/tradingCalendar'
 import { uploadSnapshot, checkSnapshotDate } from '@/api/holding'
 import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/operationRecord'
+import { detectBuyPlans } from '@/api/buyPlan'
 import { formatPrice } from '@/utils/format'
 import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
 import dayjs from 'dayjs'
@@ -386,6 +387,16 @@ async function handleSubmit() {
           finalBatchId = snapshotRes.data.batchId
           if (snapshotRes.data.channelMatchedCount && snapshotRes.data.channelMatchedCount > 0) {
             totalChannelMatched += snapshotRes.data.channelMatchedCount
+          }
+          // 买入计划 / 违纪检测：必须在快照上传成功之后、createReview 之前
+          // （预览阶段股池还没有新股票，提前检测会误判；失败只提示，不阻断复盘创建）
+          try {
+            const detectRes = await detectBuyPlans({ tradeDate: opsTradeDate.value })
+            if (detectRes.data && !detectRes.data.skipped && detectRes.data.violations.length > 0) {
+              ElMessage.info(`已登记 ${detectRes.data.violations.length} 条买入计划/违纪提醒，可在个股复盘页查看`)
+            }
+          } catch {
+            ElMessage.warning('违纪检测未执行，可在个股复盘页手动设为基数')
           }
         }
       }

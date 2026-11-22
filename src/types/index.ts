@@ -2608,3 +2608,142 @@ export interface AiWorkflowRollbackResult {
 
 // 日内做T 类型统一从 types/doT 导出，便于 `import type { DoTRecord } from '@/types'`
 export * from './doT'
+
+// 股感训练类型统一从 types/training 导出，便于 `import type { TrainingSessionView } from '@/types'`
+export * from './training'
+
+// ============================================================
+// 个人复盘：买入计划 / 基数 / 违纪（P0：检测 + 登记 + 提醒）
+// ============================================================
+
+/** 买入计划状态（P0 不含行情触发态） */
+export type BuyPlanConditionStatus = 'PENDING' | 'PARTIAL_FILLED' | 'FILLED' | 'CANCELLED'
+/** 买入计划执行状态 */
+export type BuyPlanExecutionStatus = 'NO_FILL' | 'PARTIAL' | 'FULL' | 'EXCEEDED' | 'UNMATCHED'
+/** 触发类型（P0 不支持 PRICE_TOUCH：行情源无当日高低价） */
+export type BuyPlanTriggerType = 'PRICE_BELOW' | 'PRICE_ABOVE'
+
+export interface BuyPlan {
+  id: number
+  uuid: string
+  userId: number
+  stockCode: string
+  stockName: string
+  securityType: string
+  reviewId: number | null
+  planDate: string
+  validFrom: string
+  validUntil: string
+  triggerType: BuyPlanTriggerType
+  triggerPrice: string
+  planQty: number
+  planAmount: string | null
+  conditionStatus: BuyPlanConditionStatus
+  executedQty: number
+  executionStatus: BuyPlanExecutionStatus
+  note: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateBuyPlanDto {
+  stockCode: string
+  stockName: string
+  securityType?: string
+  reviewId?: number | null
+  reviewUuid?: string | null
+  planDate?: string
+  validTradingDays?: number
+  triggerType?: BuyPlanTriggerType
+  triggerPrice: number
+  planQty: number
+  note?: string | null
+}
+
+/** 基数来源 */
+export type StockBaselineSource = 'FIRST_TRADE' | 'CARRY' | 'PLAN_FILL' | 'MANUAL' | 'T_RECORD'
+
+export interface StockBaseline {
+  id: number
+  uuid: string
+  userId: number
+  stockCode: string
+  stockName: string
+  securityType: string
+  baselineQty: number
+  baselineShareBalance: number
+  baselineTradeDate: string
+  baselineSource: StockBaselineSource
+  status: 'SET' | 'BROKEN'
+  planId: number | null
+  note: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ResetBaselineDto {
+  stockCode: string
+  stockName?: string
+  baselineQty?: number
+  baselineShareBalance?: number
+  tRecordId?: number
+  note?: string | null
+}
+
+/** 违纪严重级别：INFO=只提醒 / WARN=违纪 */
+export type DisciplineSeverity = 'INFO' | 'WARN'
+/** 违纪类型 */
+export type DisciplineViolationType = 'UNRECORDED_BUY' | 'UNRECORDED_T'
+/** 违纪状态（P0 无聊天补录） */
+export type DisciplineStatus = 'PENDING' | 'ACKNOWLEDGED' | 'DISMISSED' | 'WAIVED'
+
+export interface DisciplineViolation {
+  id: number
+  uuid: string
+  userId: number
+  tradeDate: string
+  detectedAt: string
+  reviewId: number | null
+  stockCode: string
+  stockName: string
+  violationType: DisciplineViolationType
+  severity: DisciplineSeverity
+  operationType: string
+  operationTime: string | null
+  operationDetail: string
+  deltaQty: number | null
+  deltaAmount: string | null
+  baselineId: number | null
+  importBatchId: string
+  operationRecordIds: number[] | null
+  occurrenceNo: number
+  status: DisciplineStatus
+  classification: string | null
+  resolvedTRecordId: number | null
+  note: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DisciplineSummary {
+  days: number
+  from: string
+  total: number
+  pending: number
+  byType: Array<{ type: string; total: number }>
+  topStocks: Array<{ stockCode: string; stockName: string; count: number }>
+}
+
+/** 检测结果 */
+export interface BuyPlanDetectResult {
+  skipped: boolean
+  reason?: string
+  tradeDate: string
+  baselineCreated: number
+  violations: Array<{
+    stockCode: string
+    violationType: string
+    severity: string
+    deltaQty: number | null
+  }>
+}

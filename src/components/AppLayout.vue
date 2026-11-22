@@ -20,6 +20,7 @@
         >
           <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
           <el-menu-item index="/dashboard"><el-icon><Grid /></el-icon><span>持仓看板</span></el-menu-item>
+          <el-menu-item index="/training"><el-icon><DataLine /></el-icon><span>股感训练</span></el-menu-item>
           <el-sub-menu index="/records">
             <template #title><el-icon><Document /></el-icon><span>记录管理</span></template>
             <el-menu-item index="/trades"><span>上传记录</span></el-menu-item>
@@ -166,7 +167,7 @@ import TradingAlertHost from '@/components/TradingAlert/TradingAlertHost.vue'
 import PreTradeReviewGate from '@/components/PreTradeReview/PreTradeReviewGate.vue'
 import {
   HomeFilled, Grid, Document,
-  Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts,
+  Calendar, Setting, Fold, Collection, Notebook, MagicStick, TrendCharts, DataLine,
 } from '@element-plus/icons-vue'
 
 const route = useRoute()

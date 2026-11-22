@@ -146,6 +146,7 @@ const groups = computed(() =>
 /** 数据源文案 */
 const sourceText = computed(() => {
   const source = snapshot.value?.source
+  if (source === 'sina-global') return '数据源：新浪全球指数'
   if (source === 'eastmoney-push2') return '数据源：东财主源'
   if (source === 'eastmoney-push2delay') return '数据源：东财延迟镜像'
   return source ? `数据源：${source}` : ''

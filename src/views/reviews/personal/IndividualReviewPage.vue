@@ -51,6 +51,8 @@
       <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
       <EventReviewCard />
       <PlanReviewCard />
+      <!-- 买入计划 / 基数 / 违纪提醒（P0：检测 + 登记 + 提醒，不阻断复盘） -->
+      <BuyPlanReviewCard />
       <StockAssessmentCard />
       <StrategyConfigCard />
       <KlineChartCard />
@@ -188,6 +190,7 @@ import ConditionTradingCard from '../components/ConditionTradingCard.vue'
 import IndicatorCard from '../components/IndicatorCard.vue'
 import ReviewTrajectoryCard from '../components/ReviewTrajectoryCard.vue'
 import PlanReviewCard from '../components/PlanReviewCard.vue'
+import BuyPlanReviewCard from '../components/BuyPlanReviewCard.vue'
 import EventReviewCard from '../components/EventReviewCard.vue'
 import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
 import ReviewRemindersDialog from '../components/ReviewRemindersDialog.vue'
