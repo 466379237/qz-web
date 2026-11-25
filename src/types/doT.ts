@@ -291,6 +291,35 @@ export interface DoTChatBatchCreateResult {
   items: Array<{ index: number; duplicated: boolean; detail: DoTRecordDetail }>
 }
 
+/** 卖出做T提示中的单笔未覆盖卖出 */
+export interface DoTSellHintSell {
+  recordId: number
+  tradeTime: string
+  price: number
+  qty: number
+}
+
+/** /do-t/sell-hint 返回：当日卖出但尚未登记反T首腿的提示（null 表示无需提示） */
+export interface DoTSellHint {
+  stockCode: string
+  stockName: string
+  tradeDate: string
+  /** 数据来源：OPERATION=操作记录卖出；SNAPSHOT=持股快照数量差（卖出价为估算，可在弹窗修改） */
+  source: 'OPERATION' | 'SNAPSHOT'
+  sells: DoTSellHintSell[]
+  totalSellQty: number
+  registeredQty: number
+  uncoveredQty: number
+  avgPrice: number
+  firstSellTime: string | null
+  holdingQty: number
+  frozenQty: number
+  sellableQty: number
+  suggestedQty: number
+  eligible: boolean
+  reason?: string
+}
+
 /** 第二腿登记入参 */
 export interface DoTAddFillPayload {
   /** 可省略（后端按方向自动锁定），前端显式传便于排查 */

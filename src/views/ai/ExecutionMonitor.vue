@@ -67,6 +67,33 @@
       </div>
     </BaseCard>
 
+    <!-- 系统告警：行情工作流配额超限等关键异常（由后端 systemAlert 落库） -->
+    <BaseCard title="系统告警">
+      <template #header>
+        <span class="monitor-page__muted">最近 20 条</span>
+      </template>
+      <BaseTable
+        :columns="alertColumns"
+        :data="alertsRef"
+        :loading="alertsLoadingRef"
+        :show-pagination="false"
+        :empty-text="alertsLoadErrorRef ? '加载失败，请稍后重试' : '暂无告警'"
+      >
+        <template #col-level="{ row }">
+          <el-tag size="small" :type="alertLevelTagType(row.level)">{{ row.level }}</el-tag>
+        </template>
+        <template #col-occurredAt="{ row }">
+          {{ formatDateTime(row.occurredAt) }}
+        </template>
+        <template #col-workflowKey="{ row }">
+          <span class="monitor-page__mono">{{ row.workflowKey || '—' }}</span>
+        </template>
+        <template #col-message="{ row }">
+          <span>{{ row.message }}</span>
+        </template>
+      </BaseTable>
+    </BaseCard>
+
     <!-- 三个来源分 Tab 展示 -->
     <BaseCard class="monitor-page__tabs-card">
       <el-tabs v-model="activeTabRef" @tab-change="handleTabChange">
@@ -192,6 +219,7 @@ import { ElMessage } from 'element-plus'
 import { BaseCard, BaseTable, SearchBar } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import {
+  getAiMonitorAlerts,
   getAiMonitorModeRuns,
   getAiMonitorOverview,
   getAiMonitorSkillUsage,
@@ -202,6 +230,7 @@ import type {
   AiMonitorOverview,
   AiMonitorSkillUsageItem,
   AiMonitorWorkflowRunItem,
+  SystemAlertItem,
 } from '@/types'
 import { formatDateTime, formatNumber, formatPercent } from '@/utils/format'
 
@@ -254,6 +283,46 @@ async function loadOverview(silent = false) {
 function handleRangeSearch() {
   loadOverview()
   loadActiveTab(false)
+}
+
+// ---------- 系统告警 ----------
+
+const alertsRef = ref<SystemAlertItem[]>([])
+const alertsLoadingRef = ref(false)
+const alertsLoadErrorRef = ref(false)
+
+const alertColumns: ColumnConfig[] = [
+  { prop: 'occurredAt', label: '发生时间', width: 155 },
+  { prop: 'level', label: '级别', width: 90, align: 'center' },
+  { prop: 'workflowKey', label: '工作流', width: 180, ellipsis: true },
+  { prop: 'errorCode', label: '错误码', width: 200, ellipsis: true },
+  { prop: 'message', label: '提示', minWidth: 260 },
+]
+
+function alertLevelTagType(level: string): 'danger' | 'warning' | 'info' {
+  if (level === 'CRITICAL') return 'danger'
+  if (level === 'WARNING') return 'warning'
+  return 'info'
+}
+
+async function loadAlerts(silent = false) {
+  if (!silent) alertsLoadingRef.value = true
+  try {
+    const res = await getAiMonitorAlerts({ limit: 20 })
+    if (res.code !== 0 || !res.data) {
+      alertsRef.value = []
+      alertsLoadErrorRef.value = true
+      if (!silent) ElMessage.error(res.message || '加载系统告警失败')
+      return
+    }
+    alertsLoadErrorRef.value = false
+    alertsRef.value = res.data
+  } catch {
+    alertsRef.value = []
+    alertsLoadErrorRef.value = true
+  } finally {
+    alertsLoadingRef.value = false
+  }
 }
 
 function handleRangeReset() {
@@ -496,9 +565,10 @@ function loadActiveTab(silent: boolean) {
   else loadSkillUsage(silent)
 }
 
-/** 刷新全部：总览 + 当前 Tab */
+/** 刷新全部：总览 + 系统告警 + 当前 Tab */
 function refreshAll(silent: boolean) {
   loadOverview(silent)
+  loadAlerts(silent)
   loadActiveTab(silent)
 }
 
@@ -612,6 +682,7 @@ function formatDurationMs(value: number | null | undefined): string {
 
 onMounted(() => {
   loadOverview()
+  loadAlerts()
   loadWorkflowRuns()
   startAutoRefresh()
 })

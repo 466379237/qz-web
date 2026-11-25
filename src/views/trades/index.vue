@@ -91,6 +91,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getSnapshotBatches, deleteSnapshotBatch, getSnapshotBatchDetail } from '@/api/holding'
 import { createReview } from '@/api/review'
+import { getMissingQuotes, confirmNewListings } from '@/composables/useNewListingConfirm'
 import type { SnapshotBatch } from '@/types'
 import { ListPage, SearchBar, BaseTable } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
@@ -214,10 +215,25 @@ async function handleStartReview(batch: SnapshotBatch) {
   try {
     // 直接调用 API 创建复盘，数据从 holding_snapshots 读取
     const reviewTitle = batch.title || `${batch.snapshotDate} 持仓复盘`
-    const res = await createReview({
+    let res = await createReview({
       title: reviewTitle,
       batchId: batch.batchId,
     })
+    // 批次含无行情证券（新股/新债）→ 确认后带 newListingCodes 重试
+    const missing = getMissingQuotes(res)
+    if (missing) {
+      const codes = await confirmNewListings(missing)
+      if (!codes) return
+      res = await createReview({
+        title: reviewTitle,
+        batchId: batch.batchId,
+        newListingCodes: codes,
+      })
+    }
+    if (res.code !== 0 || !res.data?.uuid) {
+      ElMessage.error(res.message || '创建复盘失败')
+      return
+    }
     // 跳转到个人复盘页面（使用uuid）
     ElMessage.success('复盘创建成功，请开始个人复盘')
     router.push({ path: '/reviews/personal', query: { uuid: res.data.uuid } })

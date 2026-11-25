@@ -161,6 +161,7 @@ const routes: RouteRecordRaw[] = [
           { path: 'individual', component: () => import('@/views/reviews/personal/IndividualReviewPage.vue') },
           { path: 'watchlist', component: () => import('@/views/reviews/personal/WatchlistCheckPage.vue') },
           { path: 'channel-check', component: () => import('@/views/reviews/personal/ChannelCheckPage.vue') },
+          { path: 'active-etf', component: () => import('@/views/reviews/personal/ActiveEtfCheckPage.vue') },
         ],
       },
       { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情', noCache: true } },

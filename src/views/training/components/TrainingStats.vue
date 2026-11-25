@@ -13,7 +13,12 @@
         <div class="stat__v">{{ stats.win }} / {{ stats.lose }} / {{ stats.flat }}</div>
       </div>
       <div class="stat">
-        <div class="stat__k">已实现盈亏</div>
+        <div class="stat__k">
+          已实现盈亏（不含浮亏）
+          <el-tooltip :content="TRAINING_PNL_HINTS.realizedPnl" placement="top">
+            <span class="stat__help">?</span>
+          </el-tooltip>
+        </div>
         <div class="stat__v" :class="stats.realizedPnl >= 0 ? 'up' : 'down'">{{ signed(stats.realizedPnl) }}</div>
       </div>
       <div class="stat">
@@ -25,12 +30,19 @@
         <div class="stat__v">{{ stats.fills }} 笔</div>
       </div>
       <div class="stat">
-        <div class="stat__k">收益率</div>
+        <div class="stat__k">
+          收益率（含浮亏）
+          <el-tooltip :content="TRAINING_PNL_HINTS.cum" placement="top">
+            <span class="stat__help">?</span>
+          </el-tooltip>
+        </div>
         <div class="stat__v" :class="stats.retPct >= 0 ? 'up' : 'down'">
           {{ stats.retPct >= 0 ? '+' : '' }}{{ stats.retPct.toFixed(2) }}%
         </div>
       </div>
     </div>
+
+    <p class="stat-note">{{ TRAINING_PNL_HINTS.summary }}</p>
 
     <el-table :data="tradeRows" size="small" height="240" style="width: 100%; margin-top: 10px">
       <el-table-column prop="tradeDate" label="日期" width="100" />
@@ -59,6 +71,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { TrainingStats, TrainingTradeView } from '@/types'
+import { TRAINING_PNL_HINTS } from '@/constants/training'
 
 defineOptions({ name: 'TrainingStatsPanel' })
 
@@ -97,6 +110,26 @@ function signed(value: number): string {
   font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.stat__help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-secondary);
+  cursor: help;
+}
+.stat-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-secondary);
 }
 .up {
   color: var(--el-color-danger);

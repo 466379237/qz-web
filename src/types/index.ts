@@ -980,6 +980,8 @@ export interface ReviewRecord {
   watchlistPurchaseCheck?: WatchlistPurchaseCheck | null
   /** 渠道商持仓检查（AI + 人工确认） */
   channelHoldingCheck?: ChannelHoldingCheck | null
+  /** 主动ETF分析结果（个人复盘第5环节） */
+  activeEtfCheck?: ActiveEtfCheck | null
   /** 创建接口返回：清零股票仍有启动中条件交易的清理提醒文案（仅创建接口返回） */
   conditionOrderReminders?: string[]
   /** 创建时 AI 复盘的结果标记：running-后台执行中 success-成功 failed-失败（仅创建接口返回） */
@@ -1097,6 +1099,106 @@ export interface ChannelHoldingCheck {
   items: ChannelHoldingCheckItem[]
 }
 
+/** 主动ETF检查状态 */
+export type ActiveEtfCheckStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'
+
+/** ETF 主动/被动分类 */
+export type ActiveEtfType = 'ACTIVE' | 'PASSIVE' | 'UNKNOWN'
+
+/** 主动ETF持仓单条 */
+export interface ActiveEtfHoldingItem {
+  stockCode: string
+  stockName: string
+  /** 占基金净值比例（%） */
+  weight: number
+  industry?: string | null
+  changeType?: string | null
+  changePct?: number | null
+}
+
+/** 主动ETF新增/删除条目 */
+export interface ActiveEtfChangeItem {
+  stockCode: string
+  stockName: string
+  weight: number
+  industry?: string | null
+}
+
+/** 单只主动ETF的采集结果 */
+export interface ActiveEtfItem {
+  etfCode: string
+  etfName: string
+  fundType: string
+  indexCode?: string | null
+  reportDate: string
+  holdingCount: number
+  totalWeight: number
+  source: 'f10' | 'mobile-top10'
+  /** 首次采集无上一期基线 */
+  baseline: boolean
+  ok: boolean
+  error?: string
+  holdings: ActiveEtfHoldingItem[]
+  added: ActiveEtfChangeItem[]
+  removed: ActiveEtfChangeItem[]
+  keptCount: number
+}
+
+/** 跨 ETF 关联标的去重 */
+export interface ActiveEtfStockAggregate {
+  stockCode: string
+  stockName: string
+  industry?: string | null
+  etfCount: number
+  etfCodes: string[]
+  totalWeight: number
+  changeType: 'ADDED' | 'REMOVED' | 'KEPT'
+}
+
+/** 行业分布聚合 */
+export interface ActiveEtfIndustryAggregate {
+  industry: string
+  weight: number
+  etfCount: number
+}
+
+/** 主动ETF整体结果（review_records.active_etf_check） */
+export interface ActiveEtfCheck {
+  status: ActiveEtfCheckStatus
+  updatedAt: string
+  workflowRunId?: number
+  message?: string
+  progress?: { total: number; done: number; failed: number; message: string }
+  summary?: {
+    etfCount: number
+    holdingsCount: number
+    addedCount: number
+    removedCount: number
+    totalWeight: number
+    generatedAt: string
+  }
+  etfs?: ActiveEtfItem[]
+  stocks?: ActiveEtfStockAggregate[]
+  industries?: ActiveEtfIndustryAggregate[]
+  failures?: Array<{ etfCode: string; etfName: string; message: string }>
+}
+
+/** 无行情证券（新股/新债）条目：后端 4093 响应 data.missingQuotes 的元素 */
+export interface MissingQuoteItem {
+  stockCode: string
+  stockName: string
+  securityType: 'STOCK' | 'ETF' | 'CB'
+  quantity: number
+  latestPrice: number
+  costPrice: number
+}
+
+/** 无行情证券确认数据：后端 code=4093 时返回 */
+export interface MissingQuoteData {
+  tradeDate: string
+  missingQuotes: MissingQuoteItem[]
+}
+
 /** 创建复盘请求 */
 export interface CreateReviewDto {
   title: string
@@ -1110,6 +1212,8 @@ export interface CreateReviewDto {
   /** 待复盘批次 ID（从批次进入复盘时携带，后端按批次限定持仓范围） */
   batchId?: string
   holdingData?: any[]
+  /** 用户已确认为「新股/新债」的证券代码（无 K 线时按快照价计入） */
+  newListingCodes?: string[]
 }
 
 /** 更新复盘请求 */
@@ -1515,6 +1619,19 @@ export interface AiMonitorSkillUsageItem {
   completionTokens: number
   costYuan: number | null
   avgDurationMs: number | null
+}
+
+/** 执行监控：系统告警项 */
+export interface SystemAlertItem {
+  id: number
+  alertType: string
+  level: string
+  source: string
+  workflowKey: string | null
+  runId: number | null
+  errorCode: string | null
+  message: string
+  occurredAt: string
 }
 
 // ---------- 操作记录（券商成交明细存档） ----------
@@ -2688,6 +2805,52 @@ export interface ResetBaselineDto {
   baselineShareBalance?: number
   tRecordId?: number
   note?: string | null
+}
+
+/** 做T持股条目（持仓详情页做T专属模块列表） */
+export interface DoTHoldingItem {
+  id: number
+  tradeDate: string
+  direction: 'SELL_FIRST' | 'BUY_FIRST'
+  openPrice: string | number
+  openQty: number
+  closeQty: number
+  /** 未回补的做T剩余数量（正T为临时增持，反T为待回买） */
+  remainingQty: number
+  status: string
+  note: string | null
+  openTime: string
+}
+
+/** 单只股票持股数量三类口径（基数 / 做T数 / 实际持仓） */
+export interface StockShareQuantity {
+  stockCode: string
+  stockName: string
+  baseline: StockBaseline | null
+  /** 实际持仓（stock_pool.quantity，快照口径） */
+  holdingQty: number
+  /** 正T剩余合计 */
+  dotBuyQty: number
+  /** 反T待回买合计 */
+  dotSellQty: number
+  /** 做T数净额（正T − 反T） */
+  dotQty: number
+  items: DoTHoldingItem[]
+}
+
+/** 做T数转基数（单条/批量） */
+export interface ConvertDoTToBaselineDto {
+  stockCode: string
+  recordIds: number[]
+  note?: string | null
+}
+
+export interface ConvertDoTToBaselineResult {
+  baseline: StockBaseline
+  /** 本次转换对基数的净增量（正T + / 反T −） */
+  delta: number
+  convertedIds: number[]
+  dotQtyAfter: number
 }
 
 /** 违纪严重级别：INFO=只提醒 / WARN=违纪 */

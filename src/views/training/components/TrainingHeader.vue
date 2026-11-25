@@ -31,6 +31,15 @@
       >
         <el-option v-for="item in TRAINING_SPEED_OPTIONS" :key="item" :label="`${item}×`" :value="item" />
       </el-select>
+      <el-button
+        size="small"
+        type="primary"
+        plain
+        :disabled="session.status === 'ENDED'"
+        @click="emit('openTrade')"
+      >
+        交易
+      </el-button>
       <el-button size="small" plain type="danger" :loading="loading" @click="emit('reset')">新训练</el-button>
     </div>
   </div>
@@ -57,6 +66,7 @@ const emit = defineEmits<{
   toggle: []
   speed: [value: number]
   reset: []
+  openTrade: []
 }>()
 
 /** 已结束或已到末日，都不能再推进 */

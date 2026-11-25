@@ -9,12 +9,9 @@
     <template v-if="!view">
       <TrainingSetup :loading="creating" @start="handleStart" />
 
-      <el-card v-if="history.length" shadow="never" class="history-card">
-        <template #header>
-          <div class="card-head">
-            <span class="card-head__title">历史训练</span>
-            <el-button size="small" text @click="loadHistory">刷新</el-button>
-          </div>
+      <TrainingCard v-if="history.length" title="历史训练" storage-key="history">
+        <template #extra>
+          <el-button size="small" text @click="loadHistory">刷新</el-button>
         </template>
         <el-table :data="history" size="small" v-loading="historyLoading">
           <el-table-column prop="stockName" label="股票" min-width="140">
@@ -58,7 +55,7 @@
           </el-table-column>
           <template #empty><span class="muted">暂无训练记录</span></template>
         </el-table>
-      </el-card>
+      </TrainingCard>
     </template>
 
     <!-- 训练中 -->
@@ -74,69 +71,52 @@
         @toggle="togglePlay"
         @speed="setSpeed"
         @reset="handleRestart"
+        @open-trade="tradeDialogVisible = true"
       />
 
-      <AssetBar :session="view.session" :stats="view.stats" :close="currentClose" />
+      <AssetBar :session="view.session" :stats="view.stats" />
 
       <div class="training-body">
         <div class="training-body__main">
-          <el-card shadow="never">
+          <TrainingCard title="行情走势" storage-key="kline">
             <TrainingKline :bars="view.bars" :lead-bars="view.leadBars" />
-          </el-card>
-          <el-card shadow="never">
-            <template #header>
-              <div class="card-head">
-                <span class="card-head__title">交易日格子</span>
-                <span class="muted">收盘后账户快照</span>
-              </div>
-            </template>
+          </TrainingCard>
+          <TrainingCard title="交易日格子" storage-key="dayGrid">
+            <template #extra><span class="muted">收盘后账户快照</span></template>
             <TradingDayGrid :bars="view.bars" :lead-bars="view.leadBars" :snapshots="view.snapshots" />
-          </el-card>
+          </TrainingCard>
         </div>
 
         <div class="training-body__side">
-          <el-card shadow="never">
-            <template #header><span class="card-head__title">手动交易</span></template>
-            <ManualTradePanel
-              :session="view.session"
-              :close="currentClose"
-              :disabled="ended || loading"
-              @trade="handleTrade"
+          <TrainingCard title="条件单列表" storage-key="orderList">
+            <template #extra><span class="muted">{{ activeOrderCount }} 条生效</span></template>
+            <OrderListPanel
+              :orders="view.orders"
+              :stock-code="view.session.stockCode"
+              @cancel="cancelOrder"
+              @extend="extendOrder"
             />
-          </el-card>
-
-          <el-card shadow="never">
-            <template #header><span class="card-head__title">条件单</span></template>
-            <ConditionOrderPanel
-              ref="orderPanelRef"
-              :session="view.session"
-              :price="currentClose"
-              :disabled="ended || loading"
-              @submit="handleSubmitOrder"
-            />
-          </el-card>
-
-          <el-card shadow="never">
-            <template #header>
-              <div class="card-head">
-                <span class="card-head__title">条件单列表</span>
-                <span class="muted">{{ activeOrderCount }} 条生效</span>
-              </div>
-            </template>
-            <OrderListPanel :orders="view.orders" @cancel="cancelOrder" />
-          </el-card>
+          </TrainingCard>
         </div>
       </div>
 
-      <el-card shadow="never">
-        <template #header>
-          <div class="card-head">
-            <span class="card-head__title">成绩统计</span>
-            <span class="muted">已平仓胜率只统计卖出成交</span>
-          </div>
-        </template>
+      <TrainingCard title="成绩统计" storage-key="stats">
+        <template #extra><span class="muted">已平仓胜率与已实现盈亏只统计卖出成交</span></template>
         <TrainingStats :stats="view.stats" :trades="view.trades" />
-      </el-card>
+      </TrainingCard>
+
+      <TradingDialog
+        ref="tradingDialogRef"
+        v-model="tradeDialogVisible"
+        v-model:tab="tradeTab"
+        :session="view.session"
+        :close="currentClose"
+        :price="currentClose"
+        :prev-close="currentPrevClose"
+        :disabled="ended || loading"
+        @trade="handleTrade"
+        @submit-order="handleSubmitOrder"
+      />
 
       <EndDialog
         v-model="endDialogVisible"
@@ -149,17 +129,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TrainingSetup from './components/TrainingSetup.vue'
 import TrainingHeader from './components/TrainingHeader.vue'
 import AssetBar from './components/AssetBar.vue'
+import TrainingCard from './components/TrainingCard.vue'
 import TrainingKline from './components/TrainingKline.vue'
 import TradingDayGrid from './components/TradingDayGrid.vue'
-import ManualTradePanel from './components/ManualTradePanel.vue'
-import ConditionOrderPanel from './components/ConditionOrderPanel.vue'
 import OrderListPanel from './components/OrderListPanel.vue'
 import TrainingStats from './components/TrainingStats.vue'
+import TradingDialog from './components/TradingDialog.vue'
 import EndDialog from './components/EndDialog.vue'
 import { useTrainingSession } from '@/composables/useTrainingSession'
 import {
@@ -186,18 +166,27 @@ const {
   trade,
   submitOrder,
   cancelOrder,
+  extendOrder,
   abandon,
 } = useTrainingSession()
 
 const creating = ref(false)
 const historyLoading = ref(false)
 const history = ref<TrainingSessionSummary[]>([])
-const orderPanelRef = ref<InstanceType<typeof ConditionOrderPanel> | null>(null)
+const tradingDialogRef = ref<InstanceType<typeof TradingDialog> | null>(null)
+const tradeDialogVisible = ref(false)
+const tradeTab = ref<'manual' | 'order'>('manual')
 
 /** 当前交易日收盘价（K 线最后一条即游标日） */
 const currentClose = computed(() => {
   const bars = view.value?.bars || []
   return bars.length ? bars[bars.length - 1].close : 0
+})
+
+/** 前一交易日收盘价：用于条件单面板展示当日涨跌幅 */
+const currentPrevClose = computed(() => {
+  const bars = view.value?.bars || []
+  return bars.length ? bars[bars.length - 1].prevClose : 0
 })
 
 const activeOrderCount = computed(
@@ -239,7 +228,7 @@ async function handleSubmitOrder(dto: CreateTrainingOrderDto): Promise<void> {
   const ok = await submitOrder(dto)
   if (ok) {
     ElMessage.success('条件单已创建，从下一交易日起检测')
-    orderPanelRef.value?.reset()
+    tradingDialogRef.value?.resetOrderForm()
   }
 }
 
@@ -285,6 +274,11 @@ async function handleRestart(): Promise<void> {
   loadHistory()
 }
 
+/** 训练结束后关闭交易弹窗，避免与结束报告叠加 */
+watch(ended, (value) => {
+  if (value) tradeDialogVisible.value = false
+})
+
 function money(value: number): string {
   return `¥${(value ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
@@ -297,20 +291,6 @@ onMounted(loadHistory)
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.history-card {
-  margin-top: 4px;
-}
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.card-head__title {
-  font-size: 13px;
-  font-weight: 600;
 }
 .training-body {
   display: grid;

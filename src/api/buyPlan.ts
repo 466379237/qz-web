@@ -2,9 +2,12 @@ import { get, post, patch } from './request'
 import type {
   BuyPlan,
   BuyPlanDetectResult,
+  ConvertDoTToBaselineDto,
+  ConvertDoTToBaselineResult,
   CreateBuyPlanDto,
   ResetBaselineDto,
   StockBaseline,
+  StockShareQuantity,
 } from '@/types'
 
 /** 创建买入计划 / 条件单 */
@@ -35,4 +38,14 @@ export function getStockBaseline(stockCode: string) {
 /** 手动转基数（填数量/余额，或指定做T记录） */
 export function resetStockBaseline(data: ResetBaselineDto) {
   return post<StockBaseline>('/buy-plans/baseline/reset', data)
+}
+
+/** 持股数量三类口径（基数 / 做T数 / 实际持仓 + 做T条目） */
+export function getShareQuantity(stockCode: string) {
+  return get<StockShareQuantity>('/buy-plans/share-quantity', { stockCode })
+}
+
+/** 做T数转基数（单条/批量，正T增加基数、反T减少基数） */
+export function convertDoTToBaseline(data: ConvertDoTToBaselineDto) {
+  return post<ConvertDoTToBaselineResult>('/buy-plans/baseline/convert', data)
 }

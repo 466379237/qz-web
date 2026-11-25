@@ -160,6 +160,7 @@ import { getLatestTradingDay } from '@/api/tradingCalendar'
 import { uploadSnapshot, checkSnapshotDate } from '@/api/holding'
 import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/operationRecord'
 import { detectBuyPlans } from '@/api/buyPlan'
+import { getMissingQuotes, confirmNewListings } from '@/composables/useNewListingConfirm'
 import { formatPrice } from '@/utils/format'
 import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
 import dayjs from 'dayjs'
@@ -329,6 +330,8 @@ async function handleSubmit() {
       let finalBatchId = batchId.value
       // 累计文本粘贴 / 操作记录导入 两种快照上传方式的渠道商匹配数量（用于最后统一提示）
       let totalChannelMatched = 0
+      // 用户已确认为「新股/新债」的证券代码：上传与建复盘共用，一次提交只确认一次
+      let newListingCodes: string[] | undefined
 
       if (!finalBatchId) {
         if (uploadType.value === 'text') {
@@ -345,8 +348,31 @@ async function handleSubmit() {
             submitting.value = false
             return
           }
-          const snapshotRes = await uploadSnapshot(content, snapshotDate, form.title || undefined, action === 'overwrite')
-          if (!snapshotRes.data) {
+          let snapshotRes = await uploadSnapshot(
+            content,
+            snapshotDate,
+            form.title || undefined,
+            action === 'overwrite',
+            newListingCodes,
+          )
+          // 存在无行情证券（新股/新债）→ 确认后带 newListingCodes 重试
+          const missing = getMissingQuotes(snapshotRes)
+          if (missing) {
+            const codes = await confirmNewListings(missing)
+            if (!codes) {
+              submitting.value = false
+              return
+            }
+            newListingCodes = codes
+            snapshotRes = await uploadSnapshot(
+              content,
+              snapshotDate,
+              form.title || undefined,
+              action === 'overwrite',
+              newListingCodes,
+            )
+          }
+          if (snapshotRes.code !== 0 || !snapshotRes.data) {
             throw new Error(snapshotRes.message || '上传快照失败，请重试')
           }
           finalBatchId = snapshotRes.data.batchId
@@ -376,12 +402,29 @@ async function handleSubmit() {
             submitting.value = false
             return
           }
-          const snapshotRes = await uploadSnapshotFromOperationRecords(
+          let snapshotRes = await uploadSnapshotFromOperationRecords(
             opsTradeDate.value,
             form.title || undefined,
             action === 'overwrite',
+            newListingCodes,
           )
-          if (!snapshotRes.data) {
+          // 存在无行情证券（新股/新债）→ 确认后带 newListingCodes 重试
+          const missing = getMissingQuotes(snapshotRes)
+          if (missing) {
+            const codes = await confirmNewListings(missing)
+            if (!codes) {
+              submitting.value = false
+              return
+            }
+            newListingCodes = codes
+            snapshotRes = await uploadSnapshotFromOperationRecords(
+              opsTradeDate.value,
+              form.title || undefined,
+              action === 'overwrite',
+              newListingCodes,
+            )
+          }
+          if (snapshotRes.code !== 0 || !snapshotRes.data) {
             throw new Error(snapshotRes.message || '操作记录上传快照失败，请重试')
           }
           finalBatchId = snapshotRes.data.batchId
@@ -402,14 +445,38 @@ async function handleSubmit() {
       }
 
       // 已有 batchId（从上传记录跳转或刚上传），直接创建复盘
-      const reviewRes = await createReview({
+      let reviewRes = await createReview({
         title: form.title,
         reviewTime: form.reviewTime || undefined,
         note: form.note || undefined,
         batchId: finalBatchId,
         overallFeeling: form.overallFeeling || undefined,
         positionPercent: form.positionPercent || undefined,
+        newListingCodes,
       })
+
+      // 从既有批次建复盘时（上传阶段未触发）同样可能遇到无行情证券 → 确认后重试
+      const missingReviewQuotes = getMissingQuotes(reviewRes)
+      if (missingReviewQuotes) {
+        const codes = await confirmNewListings(missingReviewQuotes)
+        if (!codes) {
+          submitting.value = false
+          return
+        }
+        newListingCodes = codes
+        reviewRes = await createReview({
+          title: form.title,
+          reviewTime: form.reviewTime || undefined,
+          note: form.note || undefined,
+          batchId: finalBatchId,
+          overallFeeling: form.overallFeeling || undefined,
+          positionPercent: form.positionPercent || undefined,
+          newListingCodes,
+        })
+      }
+      if (reviewRes.code !== 0 || !reviewRes.data) {
+        throw new Error(reviewRes.message || '创建复盘失败')
+      }
 
       // AI 分析在后端异步执行：跳转个人复盘页先展示「渠道商股票确认」环节，
       // 确认期间个人复盘 AI 在后台并行执行，进度在该页轮询展示

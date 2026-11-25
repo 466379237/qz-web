@@ -257,6 +257,8 @@ async function handleSetBaseline() {
     })
     ElMessage.success('已设为基数')
     await load()
+    // 通知指标网格重载基数/做T数（同页即时生效，无需切股）
+    reviewStore.bumpShareQtyRefresh()
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || error?.message || '设置失败')
   }
@@ -267,6 +269,8 @@ async function handleViolation(item: DisciplineViolation, status: 'ACKNOWLEDGED'
     await updateDisciplineStatus(item.id, { status, adoptBaseline })
     ElMessage.success(adoptBaseline ? '已忽略并把当前持仓设为基数' : '已更新')
     await load()
+    // 仅「忽略并设为基数」会改变基数，此时同步刷新指标网格
+    if (adoptBaseline) reviewStore.bumpShareQtyRefresh()
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || error?.message || '操作失败')
   }

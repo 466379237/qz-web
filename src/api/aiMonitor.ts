@@ -4,6 +4,7 @@ import type {
   AiMonitorOverview,
   AiMonitorSkillUsageItem,
   AiMonitorWorkflowRunItem,
+  SystemAlertItem,
 } from '@/types'
 
 /** 公共时间范围参数（与审计查询同口径：YYYY-MM-DD 或完整时间戳） */
@@ -48,4 +49,9 @@ export function getAiMonitorModeRuns(params: MonitorTimeRange & {
 /** 查询技能使用统计（间接推导口径，全量返回不分页） */
 export function getAiMonitorSkillUsage(params?: MonitorTimeRange & { keyword?: string }) {
   return get<AiMonitorSkillUsageItem[]>('/ai-monitor/skill-usage', params)
+}
+
+/** 查询系统告警列表（最近 N 条，按发生时间倒序） */
+export function getAiMonitorAlerts(params?: { limit?: number; alertType?: string }) {
+  return get<SystemAlertItem[]>('/ai-monitor/alerts', params)
 }

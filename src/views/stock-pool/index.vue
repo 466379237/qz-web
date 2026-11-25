@@ -99,7 +99,7 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useStockPoolStore } from '@/stores/stockPool'
-import { backfillSectors } from '@/api/stockPool'
+import { backfillSectors, getEtfTypes } from '@/api/stockPool'
 import { ListPage, SearchBar, BaseTable, ConfirmDialog, EditDialog } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import type { StockPoolItem } from '@/types'
@@ -153,6 +153,27 @@ const filters = reactive({
   industry: [] as string[],
   stockSource: '',
 })
+
+/** ETF 主动/被动分类映射（仅 ETF 页使用；key=代码） */
+const etfTypeMap = ref<Record<string, string>>({})
+
+/** 加载 ETF 分类：只读接口，失败静默（不影响列表主流程） */
+async function loadEtfTypes() {
+  if (lockedSecurityType.value !== 'ETF') {
+    etfTypeMap.value = {}
+    return
+  }
+  try {
+    const res = await getEtfTypes()
+    if (res.code === 0 && Array.isArray(res.data)) {
+      const map: Record<string, string> = {}
+      for (const item of res.data) map[item.stockCode] = item.etfType
+      etfTypeMap.value = map
+    }
+  } catch (err) {
+    console.error('加载 ETF 类型失败:', err)
+  }
+}
 
 /** 持股状态 tag 类型映射 */
 function statusTagType(status: string): 'success' | 'warning' | 'danger' | 'info' | '' {
@@ -240,6 +261,20 @@ const columns = computed<ColumnConfig[]>(() => [
     formatter: (row) => (row.withdrawalPrice ? `¥${formatPrice(row.withdrawalPrice, row.stockCode)}/股` : '-'), sortable: 'custom' },
 
   // --- 状态 & 元数据 ---
+  // ETF 页额外展示主动/被动分类（后端东财基金类型识别，只读；10 分钟缓存）
+  ...(lockedSecurityType.value === 'ETF'
+    ? [{
+        prop: 'etfType',
+        label: 'ETF类型',
+        width: 90,
+        formatter: (row: any) => {
+          const type = etfTypeMap.value[row.stockCode]
+          if (type === 'ACTIVE') return '主动'
+          if (type === 'PASSIVE') return '被动'
+          return '-'
+        },
+      }]
+    : []),
   { prop: 'stockSource', label: '股票来源', width: 100,
     formatter: (row) => {
       if (!row.stockSource) return '-'
@@ -444,9 +479,11 @@ watch(lockedSecurityType, () => {
   filters.stockSource = ''
   store.page = 1
   store.fetchList(buildListParams())
+  loadEtfTypes()
 })
 
 onMounted(() => {
   store.fetchList(buildListParams())
+  loadEtfTypes()
 })
 </script>

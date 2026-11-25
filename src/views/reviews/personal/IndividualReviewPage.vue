@@ -156,6 +156,25 @@
     :current-code="currentHolding?.stockCode || ''"
     @fix="focusReviewIssue"
   />
+
+  <!-- 卖出做T 聊天式引导：当日卖出但未登记反T首腿时提示，确认后走现有做T 预览/落库 -->
+  <DoTSellHintDialog
+    v-model="sellHintVisible"
+    :hint="sellHintData"
+    :stage="sellHintStage"
+    :qty="sellHintQty"
+    :price="sellHintPrice"
+    :preview="sellHintPreview"
+    :error="sellHintError"
+    :previewing="sellHintPreviewing"
+    :submitting="sellHintSubmitting"
+    @update:qty="handleSellHintQtyChange"
+    @update:price="handleSellHintPriceChange"
+    @preview="previewSellHint"
+    @submit="submitSellHint"
+    @back="backSellHint"
+    @dismiss="dismissSellHint"
+  />
 </template>
 
 <script setup lang="ts">
@@ -195,9 +214,11 @@ import EventReviewCard from '../components/EventReviewCard.vue'
 import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
 import ReviewRemindersDialog from '../components/ReviewRemindersDialog.vue'
 import ReviewIssueDialog from '../components/ReviewIssueDialog.vue'
+import DoTSellHintDialog from '../components/DoTSellHintDialog.vue'
 import ReviewStatusBar from '../components/ReviewStatusBar.vue'
 import StopLossPickCard from '../components/StopLossPickCard.vue'
 import { providePersonalReview } from '../composables/usePersonalReviewContext'
+import { useDoTSellHint } from '../composables/useDoTSellHint'
 
 /** 环节公共数据/导航经 store；个股域经 usePersonalReview composable */
 const store = useReviewFlowStore()
@@ -227,6 +248,73 @@ const {
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
 const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
+
+/* ===== 卖出做T 聊天式引导：当日卖出但未登记反T首腿时提示 =====
+ * 检测失败静默，不影响复盘主流程；用户忽略/登记成功后在本地记住，避免重复打扰。 */
+const sellHintStockCode = computed(() => String(currentHolding.value?.stockCode || ''))
+const sellHintTradeDate = computed(() => String(currentReviewDate.value || ''))
+const sellHintReviewUuid = computed(() => String(store.reviewId || ''))
+const {
+  visibleRef: sellHintVisible,
+  hintRef: sellHintData,
+  stageRef: sellHintStage,
+  qtyRef: sellHintQty,
+  priceRef: sellHintPrice,
+  previewRef: sellHintPreview,
+  errorRef: sellHintError,
+  previewingRef: sellHintPreviewing,
+  submittingRef: sellHintSubmitting,
+  maybeCheck: checkSellHint,
+  preview: previewSellHint,
+  submit: submitSellHint,
+  back: backSellHint,
+  dismiss: dismissSellHint,
+  close: closeSellHint,
+} = useDoTSellHint({
+  stockCode: sellHintStockCode,
+  tradeDate: sellHintTradeDate,
+  reviewUuid: sellHintReviewUuid,
+})
+
+/** 数量输入：弹窗只负责上报，状态仍由 composable 统一维护 */
+function handleSellHintQtyChange(value: number) {
+  sellHintQty.value = value
+  // 预览后改数量会让预览结论失真，退回引导步骤重新预览
+  if (sellHintStage.value === 'preview') backSellHint()
+}
+
+/** 卖出价输入：快照差值场景没有真实成交价，允许用户改成实际卖出价 */
+function handleSellHintPriceChange(value: number) {
+  sellHintPrice.value = value
+  if (sellHintStage.value === 'preview') backSellHint()
+}
+
+/** 延迟检测句柄：与提醒汇总弹窗（1.5s 收集窗口）错峰，避免两个弹窗叠加 */
+let sellHintTimer: number | null = null
+
+/**
+ * 触发检测：复盘提醒汇总弹窗打开时先挂起，关闭后再检测；
+ * 延迟时长覆盖提醒收集窗口，确保先让市场状态/价格线等提醒优先展示。
+ */
+function scheduleSellHintCheck(delay = 1800) {
+  if (sellHintTimer !== null) window.clearTimeout(sellHintTimer)
+  sellHintTimer = window.setTimeout(() => {
+    sellHintTimer = null
+    if (remindersDialogVisible.value) return
+    void checkSellHint()
+  }, delay)
+}
+
+/** 切股/切复盘日：先收起上一只的引导，再检测新股票 */
+watch([sellHintStockCode, sellHintTradeDate], ([code], [prevCode]) => {
+  if (sellHintVisible.value && code !== prevCode) closeSellHint()
+  scheduleSellHintCheck()
+}, { immediate: true })
+
+/** 提醒汇总弹窗关闭后再补一次检测（打开期间被挂起的提示） */
+watch(remindersDialogVisible, (visible) => {
+  if (!visible) scheduleSellHintCheck(200)
+})
 
 /**
  * 需更新止损价推荐卡片点击：跳转到该股票的条件交易页签（切换 + 展开 + 滚动）
@@ -264,7 +352,10 @@ function handleBeforeUnload(e: BeforeUnloadEvent) {
 }
 
 onMounted(() => window.addEventListener('beforeunload', handleBeforeUnload))
-onUnmounted(() => window.removeEventListener('beforeunload', handleBeforeUnload))
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  if (sellHintTimer !== null) window.clearTimeout(sellHintTimer)
+})
 
 /**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名（环节2 逐股复盘卡片目录）

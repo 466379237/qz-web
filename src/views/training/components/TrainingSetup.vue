@@ -12,6 +12,17 @@
         </div>
       </template>
 
+      <!-- 缓存兜底提示：行情工作流不可用时后端回退本地日K，明确告知用户数据可能滞后 -->
+      <el-alert
+        v-if="market?.stale"
+        class="cache-alert"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="当前展示的是本地缓存行情，实时行情暂时不可用"
+        :description="cacheNote"
+      />
+
       <el-form label-width="96px" label-position="left">
         <el-form-item label="训练股票">
           <div class="stock-row">
@@ -67,7 +78,7 @@
 
       <div class="actions">
         <el-button type="primary" :loading="loading" :disabled="!canStart" @click="handleStart">开始训练</el-button>
-        <span v-if="!canStart" class="tip">请先选择股票并加载行情</span>
+        <span v-if="!canStart" class="tip">{{ tipText }}</span>
       </div>
     </el-card>
 
@@ -103,12 +114,34 @@ const lossLimit = ref(30)
 const eligibleStartDates = computed(() => {
   const m = market.value
   if (!m) return []
-  // availableStartDates[j] 对应 bars 下标 8+j；需要 8+j+days-1 ≤ totalBars-1
-  const maxIndex = m.totalBars - 8 - days.value
+  // availableStartDates[j] 对应 bars 下标 leadBars+j；需要 leadBars+j+days-1 ≤ totalBars-1
+  const maxIndex = m.totalBars - m.leadBars - days.value
   return m.availableStartDates.slice(0, Math.max(0, maxIndex + 1))
 })
 
 const canStart = computed(() => !!market.value && !marketLoading.value && eligibleStartDates.value.length > 0)
+
+/** 不可开始时的提示：区分未加载行情与行情长度不足 */
+const tipText = computed(() => {
+  if (!market.value) return '请先选择股票并加载行情'
+  return `可用行情不足以展示训练前 ${market.value.leadBars} 日走势，请更换股票或缩短交易日数`
+})
+
+/** 缓存兜底说明：带上数据截至日期，避免用户误以为是实时行情 */
+const cacheNote = computed(() => {
+  const m = market.value
+  if (!m?.stale) return ''
+  const date = m.lastBarDate ? `（数据截至 ${m.lastBarDate}）` : ''
+  return `行情服务今日额度已用尽${date}，训练仍可正常进行；恢复后会自动改回实时数据。`
+})
+
+/** 把行情链路的技术错误收敛成人话，避免 QUOTA_DAILY_EXCEEDED 等原始串透出 */
+function friendlyTrainingMessage(message?: string): string {
+  const text = String(message || '')
+  if (/QUOTA_DAILY_EXCEEDED|额度已用尽/.test(text)) return '行情数据服务今日调用额度已用尽，请稍后重试'
+  if (/工作流\s+\S+\s+执行失败|数据获取失败/.test(text)) return '行情数据暂时不可用，请稍后重试'
+  return text || '获取行情失败，请稍后重试'
+}
 
 async function loadMarket(): Promise<void> {
   const code = String(stockCode.value || '').trim()
@@ -126,7 +159,7 @@ async function loadMarket(): Promise<void> {
     // 默认取最后一个可选起始日（最近的行情段）
     startDate.value = eligibleStartDates.value[eligibleStartDates.value.length - 1] || ''
   } catch (error: any) {
-    ElMessage.error(error?.message || '获取行情失败，请稍后重试')
+    ElMessage.error(friendlyTrainingMessage(error?.message))
   } finally {
     marketLoading.value = false
   }
@@ -195,6 +228,9 @@ onMounted(loadMarket)
   font-size: 12px;
   color: var(--text-secondary);
 }
+.cache-alert {
+  margin-bottom: 12px;
+}
 .stock-row {
   display: flex;
   align-items: center;
@@ -211,8 +247,7 @@ onMounted(loadMarket)
   color: var(--text-secondary);
 }
 .rules {
-  margin: 4px 0 16px;
-  padding: 10px 12px;
+  margin: 4px 0 16px;  padding: 10px 12px;
   border: 1px dashed var(--border);
   border-radius: 6px;
   font-size: 12px;

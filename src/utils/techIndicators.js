@@ -1,6 +1,6 @@
 /**
  * 技术指标本地计算（基于日K OHLCV）
- * 参数对齐通达信/东财常见默认：MACD(12,26,9)、KDJ(9,3,3)、BOLL(20,2)
+ * 参数对齐通达信/东财常见默认：MACD(12,26,9)、KDJ(9,3,3)、BOLL(20,2)、RSI(6/12/24)
  * 窗口不足处返回 null，供 ECharts 断线展示
  */
 
@@ -331,4 +331,80 @@ export function calcTechIndicators(klines) {
     boll: calcBoll(list),
     skdj: calcSkdj(list),
   }
+}
+
+/**
+ * 计算 RSI（相对强弱指标，简单移动平均口径）
+ * 为什么用 SMA：与通达信/东财默认 RSI 口径一致，且窗口内数值可直接解释为平均涨跌幅
+ * @param {Array<{ close: number }>} klines 升序日K
+ * @param {number[]} [periods=[6, 12, 24]] 计算周期
+ * @returns {Record<number, Array<number|null>>} key 为周期，序列与输入等长，窗口不足处为 null
+ */
+export function calcRsi(klines, periods = [6, 12, 24]) {
+  const list = Array.isArray(klines) ? klines : []
+  const closes = list.map((k) => Number(k.close))
+  /** @type {Record<number, Array<number|null>>} */
+  const result = {}
+
+  periods.forEach((item) => {
+    const period = Number(item)
+    const series = new Array(closes.length).fill(null)
+    if (!(period > 0)) {
+      result[period] = series
+      return
+    }
+
+    // 第 period 根之前没有足够的涨跌样本，保持 null
+    for (let i = period; i < closes.length; i++) {
+      let gain = 0
+      let loss = 0
+      let invalid = false
+      for (let t = i - period + 1; t <= i; t++) {
+        const prev = closes[t - 1]
+        const cur = closes[t]
+        if (!Number.isFinite(prev) || !Number.isFinite(cur)) {
+          invalid = true
+          break
+        }
+        const diff = cur - prev
+        if (diff > 0) gain += diff
+        else loss -= diff
+      }
+      if (invalid) continue
+
+      const avgGain = gain / period
+      const avgLoss = loss / period
+      let value = 50
+      if (avgLoss === 0 && avgGain > 0) value = 100
+      else if (avgGain + avgLoss > 0) value = (avgGain / (avgGain + avgLoss)) * 100
+      series[i] = Number(value.toFixed(2))
+    }
+
+    result[period] = series
+  })
+
+  return result
+}
+
+/**
+ * 计算 OBV（能量潮）
+ * 经典口径：收盘上涨累加当日成交量，下跌累减，持平不变
+ * @param {Array<{ close: number, volume: number }>} klines 升序日K
+ * @returns {number[]} 与输入等长的累计序列，首根为 0
+ */
+export function calcObv(klines) {
+  const list = Array.isArray(klines) ? klines : []
+  const result = new Array(list.length).fill(0)
+
+  for (let i = 1; i < list.length; i++) {
+    const prevClose = Number(list[i - 1].close)
+    const close = Number(list[i].close)
+    const volume = Number(list[i].volume) || 0
+    let delta = 0
+    if (close > prevClose) delta = volume
+    else if (close < prevClose) delta = -volume
+    result[i] = result[i - 1] + delta
+  }
+
+  return result
 }

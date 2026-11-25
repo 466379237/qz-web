@@ -31,9 +31,15 @@ export function getHoldingDetail(stockCode: string) {
   return get<any>(`/holdings/${stockCode}/detail`)
 }
 
-/** 上传快照数据（文本方式；overwrite=true 表示覆盖同日期已有快照） */
-export function uploadSnapshot(content: string, snapshotDate?: string, title?: string, overwrite?: boolean) {
-  return post<UploadSnapshotResult>('/holdings/upload-snapshot', { content, snapshotDate, title, overwrite })
+/** 上传快照数据（文本方式；overwrite=true 表示覆盖同日期已有快照；newListingCodes 为已确认的新股/新债代码） */
+export function uploadSnapshot(
+  content: string,
+  snapshotDate?: string,
+  title?: string,
+  overwrite?: boolean,
+  newListingCodes?: string[],
+) {
+  return post<UploadSnapshotResult>('/holdings/upload-snapshot', { content, snapshotDate, title, overwrite, newListingCodes })
 }
 
 /** 上传快照同日预检（一个日期只能有一个快照，返回该日期是否已有快照批次） */

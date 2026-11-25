@@ -46,6 +46,16 @@ export const BASELINE_SOURCE_LABEL: Record<StockBaselineSource, string> = {
   T_RECORD: '做T记录',
 }
 
+/** 持股数量三类口径与转换入口文案（做T方向文案复用 constants/doT.ts） */
+export const SHARE_QUANTITY_LABEL = {
+  baseline: '基数',
+  dotQty: '做T数',
+  holdingQty: '实际持仓',
+  convert: '转为基数',
+  convertBatch: '批量转为基数',
+  dotSectionTitle: '做T持股',
+} as const
+
 /** 违纪类型文案 */
 export const DISCIPLINE_TYPE_LABEL: Record<DisciplineViolationType, string> = {
   UNRECORDED_BUY: '新增股票未登记计划',

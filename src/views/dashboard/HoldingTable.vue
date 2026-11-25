@@ -299,6 +299,7 @@ import { BaseTable } from '@/components/base'
 import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
 import { useGoStockDetail } from '@/utils/stockLink'
 import { uploadSnapshot, checkSnapshotDate, batchAiAssessment, updateStockSource, updateStockTags, syncStockPrices } from '@/api/holding'
+import { getMissingQuotes, confirmNewListings } from '@/composables/useNewListingConfirm'
 import { getDataDicts } from '@/api/dataDict'
 import EditStockSourceDialog from './EditStockSourceDialog.vue'
 import WatchlistQueryDialog from '@/components/WatchlistQueryDialog.vue'
@@ -543,7 +544,18 @@ async function handleUpload() {
 
   uploading.value = true
   try {
-    const res = await uploadSnapshot(uploadContent.value, snapshotDate.value, uploadTitle.value || undefined, overwrite)
+    let res = await uploadSnapshot(uploadContent.value, snapshotDate.value, uploadTitle.value || undefined, overwrite)
+    // 存在无行情证券（新股/新债）→ 确认后带 newListingCodes 重试
+    const missing = getMissingQuotes(res)
+    if (missing) {
+      const codes = await confirmNewListings(missing)
+      if (!codes) return
+      res = await uploadSnapshot(uploadContent.value, snapshotDate.value, uploadTitle.value || undefined, overwrite, codes)
+    }
+    if (res.code !== 0 || !res.data) {
+      ElMessage.error(res.message || '上传快照失败，请检查格式')
+      return
+    }
     ElMessage.success(res.data.message)
     uploadDialogVisible.value = false
     emit('refresh')

@@ -5,6 +5,7 @@ import {
   advanceTrainingSession,
   cancelTrainingOrder,
   createTrainingOrder,
+  extendTrainingOrder,
   getTrainingSession,
   submitManualTrade,
 } from '@/api/training'
@@ -151,6 +152,20 @@ export function useTrainingSession() {
     }
   }
 
+  /** 条件单延期：已过期单会重新激活为待触发 */
+  async function extendOrder(orderId: number, days: number): Promise<void> {
+    if (!view.value || loading.value) return
+    loading.value = true
+    try {
+      applyView(await extendTrainingOrder(view.value.session.uuid, orderId, days))
+      ElMessage.success(`已延期 ${days} 个交易日`)
+    } catch (error: any) {
+      ElMessage.error(error?.message || '延期失败')
+    } finally {
+      loading.value = false
+    }
+  }
+
   /** 放弃训练（新训练前调用） */
   async function abandon(): Promise<boolean> {
     if (!view.value) return true
@@ -191,6 +206,7 @@ export function useTrainingSession() {
     trade,
     submitOrder,
     cancelOrder,
+    extendOrder,
     abandon,
   }
 }

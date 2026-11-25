@@ -63,12 +63,13 @@ const router = useRouter()
 const store = useReviewFlowStore()
 const layoutStore = useLayoutStore()
 
-/** 当前环节序号（由子路由 path 派生：0=渠道商确认 1=个股复盘 2=关注股检查 3=渠道商检查） */
+/** 当前环节序号（由子路由 path 派生：0=渠道商确认 1=个股复盘 2=关注股检查 3=渠道商检查 4=主动ETF） */
 const activePhase = computed(() => {
   const p = route.path
   if (p.endsWith('/channel-confirm')) return 0
   if (p.endsWith('/watchlist')) return 2
   if (p.endsWith('/channel-check')) return 3
+  if (p.endsWith('/active-etf')) return 4
   return 1
 })
 

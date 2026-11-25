@@ -1687,7 +1687,10 @@ export function usePersonalReview() {
       const res = await batchCompleteHoldings(reviewId.value)
       if (res.code === 0) {
         ElMessage.success('所有持股复盘已完成！')
-        router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
+        // 同步本地状态：第5环节「主动ETF」以 COMPLETED 作为进入条件
+        if (review.value) review.value.status = 'COMPLETED'
+        // 第5环节：主动ETF（后端已在完成时触发采集，页面负责轮询与展示）
+        router.push({ path: '/reviews/personal/active-etf', query: { uuid: review.value?.uuid } })
       } else {
         ElMessage.error(res.message || '保存失败，请重试')
       }

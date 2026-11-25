@@ -1,0 +1,345 @@
+/**
+ * 条件单表单统一样式（对齐东方财富条件单截图）
+ * 为什么用全局文件：5 个模式表单共用同一套区块/行/输入布局，
+ * 分散写 scoped 样式会重复且难以保证配色一致。
+ */
+
+.order-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 顶部现价 / 涨跌幅信息条 */
+.order-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+
+.order-info__value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.order-info__rise {
+  color: var(--rise);
+}
+
+.order-info__fall {
+  color: var(--fall);
+}
+
+/* 区块：触发条件浅蓝、委托设置浅粉、有效期限/高级设置白底 */
+.order-section {
+  padding: 8px 12px 10px;
+  border-radius: var(--radius);
+}
+
+.order-section--info {
+  background: var(--info-light);
+}
+
+.order-section--warning {
+  background: var(--danger-light);
+}
+
+.order-section--plain {
+  background: var(--bg-card);
+}
+
+.order-section__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.order-section__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.order-section--info .order-section__dot {
+  background: var(--info);
+}
+
+.order-section--warning .order-section__dot {
+  background: var(--warning);
+}
+
+.order-section__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.order-section__hint {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-section__extra {
+  margin-left: auto;
+}
+
+.order-section__body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 单行：标签 + 控件 + 单位 */
+.order-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-top: 1px solid var(--border-light);
+}
+
+.order-section__body > .order-row:first-child {
+  border-top: none;
+}
+
+.order-row__label {
+  flex: 0 0 84px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.order-row__control {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.order-row__unit {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* 行内小号下拉（止盈/止损的 涨幅%/价格 切换） */
+.order-row__mode {
+  flex: 0 0 78px;
+  width: 78px;
+}
+
+.order-row__value {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-align: right;
+  color: var(--text-primary);
+}
+
+.order-row__action {
+  flex: 0 0 auto;
+  font-size: 12px;
+}
+
+.order-row__action--sell {
+  color: var(--rise);
+}
+
+.order-row__action--buy {
+  color: var(--fall);
+}
+
+/* 控件宽度铺满，数字右对齐 */
+.order-form .el-input-number,
+.order-form .el-select {
+  width: 100%;
+}
+
+.order-form .el-input-number .el-input__inner {
+  text-align: right;
+}
+
+.order-tip {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.order-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--warning);
+  background: var(--warning-light);
+  border-radius: 4px;
+}
+
+/* 有效期限 */
+.order-period {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+
+.order-period__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.order-period__range {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.order-period__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-preset {
+  padding: 3px 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.order-preset--active {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary);
+}
+
+/* 高级设置白底折叠 */
+.order-advanced {
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+
+.order-advanced .el-collapse {
+  border: none;
+}
+
+.order-advanced .el-collapse-item__header {
+  height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: none;
+}
+
+.order-advanced .el-collapse-item__wrap {
+  border-bottom: none;
+}
+
+/* 提交按钮 */
+.order-submit {
+  margin-top: 2px;
+}
+
+.order-submit .el-button {
+  width: 100%;
+  height: 40px;
+  font-size: 14px;
+}
+
+/* 网格档位预览 */
+.order-preview {
+  padding: 8px 12px;
+  background: var(--bg-card);
+  border-radius: var(--radius);
+}
+
+.order-preview__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.order-preview__body {
+  display: flex;
+  gap: 10px;
+}
+
+.order-preview__col {
+  display: flex;
+  flex: 0 0 46%;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.order-preview__row {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 4px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+
+.order-preview__row--base {
+  font-weight: 600;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.order-preview__price {
+  font-family: var(--font-mono);
+}
+
+.order-preview__action--buy {
+  color: var(--rise);
+}
+
+.order-preview__action--sell {
+  color: var(--fall);
+}
+
+.order-preview__meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* 规则说明 */
+.order-help__item {
+  margin: 0 0 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}

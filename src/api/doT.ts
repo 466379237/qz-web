@@ -18,6 +18,7 @@ import type {
   DoTMarkConditionPayload,
   DoTMarkConditionResult,
   DoTRecordDetail,
+  DoTSellHint,
   DoTStats,
   DoTAddFillPayload,
   DoTWatchCreatePayload,
@@ -75,6 +76,14 @@ export function getDoTRecordDetail(id: number): Promise<ApiResponse<DoTRecordDet
 /** 创建首腿记录（幂等：重复提交后端返回 duplicated=true；source=CHAT 表示来自聊天确认卡片） */
 export function createDoTRecord(data: DoTCreatePayload): Promise<ApiResponse<DoTRecordDetail>> {
   return post<DoTRecordDetail>(`${BASE}/records`, data)
+}
+
+/** 卖出做T提示（复盘页聊天式引导：当日卖出但未登记反T首腿；无提示返回 null） */
+export function getDoTSellHint(params: {
+  tradeDate: string
+  stockCode: string
+}): Promise<ApiResponse<DoTSellHint | null>> {
+  return get<DoTSellHint | null>(`${BASE}/sell-hint`, params)
 }
 
 /** 做T 一句话解析（意图 + 抽参 + 标的识别，含歧义候选；未命中走闲聊） */

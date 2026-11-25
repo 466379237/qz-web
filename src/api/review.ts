@@ -1,5 +1,5 @@
 import { get, post, put as putReq, del } from './request'
-import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData, ChannelHoldingCheck, StopLossWatchAnalysis } from '@/types'
+import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData, ChannelHoldingCheck, StopLossWatchAnalysis, ActiveEtfCheck, ActiveEtfCheckStatus } from '@/types'
 import type { AxiosRequestConfig } from 'axios'
 
 /**
@@ -126,6 +126,22 @@ export function saveHoldingReview(
 export function batchCompleteHoldings(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/batch-complete-holdings')
   return putReq(url, {}, params ? { params } as AxiosRequestConfig : undefined)
+}
+
+/** 获取主动ETF分析结果（个人复盘第5环节，支持 uuid 或数字 id） */
+export function getActiveEtfCheck(reviewId: number | string) {
+  const { url, params } = buildReviewUrl(reviewId, '/active-etf-check')
+  return get<ActiveEtfCheck | null>(url, params)
+}
+
+/** 触发主动ETF采集（异步执行，立即返回 RUNNING） */
+export function runActiveEtfCheck(reviewId: number | string) {
+  const { url, params } = buildReviewUrl(reviewId, '/active-etf-check/run')
+  return post<{ status: ActiveEtfCheckStatus; alreadyRunning: boolean }>(
+    url,
+    {},
+    params ? { params } as AxiosRequestConfig : undefined,
+  )
 }
 
 /** 获取关注股购入检查（无则生成候选骨架） */

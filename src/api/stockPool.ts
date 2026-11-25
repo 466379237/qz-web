@@ -2,9 +2,14 @@
  * 股池管理 API
  */
 import { get, post, put, del } from './request'
-import type { StockPoolItem, StockPoolDto, PaginatedData, StockRoundRecord, SaveStockRoundRecordDto, TradingRound, RoundDetail, StockLookupResult } from '@/types'
+import type { StockPoolItem, StockPoolDto, PaginatedData, StockRoundRecord, SaveStockRoundRecordDto, TradingRound, RoundDetail, StockLookupResult, ActiveEtfType } from '@/types'
 
 // ========== 股票代码/名称互查 ==========
+
+/** 股池 ETF 主动/被动分类（只读，用于 ETF 页「ETF类型」列） */
+export function getEtfTypes() {
+  return get<Array<{ stockCode: string; etfType: ActiveEtfType }>>('/stockPool/etf-types', {}, { timeout: 60000 })
+}
 
 /** 股票代码/名称互查（输入其一，返回候选列表，用于自动补全另一项） */
 export function lookupStock(keyword: string) {

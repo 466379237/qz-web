@@ -50,6 +50,11 @@ export function cancelTrainingOrder(uuid: string, orderId: number) {
   return del<TrainingSessionView>(`/training/sessions/${uuid}/orders/${orderId}`)
 }
 
+/** 条件单延期：追加若干交易日，已过期单会重新激活 */
+export function extendTrainingOrder(uuid: string, orderId: number, days: number) {
+  return post<TrainingSessionView>(`/training/sessions/${uuid}/orders/${orderId}/extend`, { days })
+}
+
 /** 放弃当前训练 */
 export function abandonTrainingSession(uuid: string) {
   return del<{ ok: boolean }>(`/training/sessions/${uuid}`)

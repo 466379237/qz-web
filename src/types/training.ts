@@ -3,8 +3,8 @@
  * 与后端 src/types/training.ts 保持一致；由 src/types/index.ts 统一 re-export
  */
 
-/** 六种条件单模式 */
-export type TrainingMode = 'grid' | 'tp_sl' | 'dip_buy' | 'rise_sell' | 'time' | 'daily_change'
+/** 条件单模式（pullback_sell 为新增的回落卖出，与 dip_buy 镜像） */
+export type TrainingMode = 'grid' | 'tp_sl' | 'pullback_sell' | 'dip_buy' | 'rise_sell'
 
 /** 条件单状态机 */
 export type TrainingOrderStatus =
@@ -26,6 +26,61 @@ export interface TrainingBar {
   close: number
   volume: number
   prevClose: number
+}
+
+/** 网格涨跌类型：按价格差 / 按百分比 / 按日涨跌幅 */
+export type TrainingGridStepType = 'price' | 'pct' | 'dayPct'
+
+/** 网格条件单参数（与后端 TrainingGridParams 保持一致） */
+export interface TrainingGridParams {
+  stepType: TrainingGridStepType
+  /** price 模式为“元”，pct/dayPct 模式为“%”；旧订单兜底用 */
+  stepValue: number
+  basePrice: number
+  lower: number
+  upper: number
+  /** 价格一次性跨越 n 格时，是否按 n 倍增加委托量 */
+  multipleOrder: boolean
+  /** 股价每涨：上涨一格幅度，触发卖出（缺省回退 stepValue） */
+  riseStepValue?: number
+  /** 股价每跌：下跌一格幅度，触发买入（缺省回退 stepValue） */
+  fallStepValue?: number
+  /** 买入/卖出数量（缺省回退 qty） */
+  buyQty?: number
+  sellQty?: number
+  /** 买入/卖出委托价方式：触发价 / 收盘价 */
+  buyPriceType?: TrainingOrderPriceType
+  sellPriceType?: TrainingOrderPriceType
+}
+
+/** 网格/回落卖出/反弹买入的委托价方式：触发价 / 收盘价 */
+export type TrainingOrderPriceType = 'trigger' | 'close'
+
+/** 止盈止损委托价方式：触发线 / 自定义价格 */
+export type TrainingTpOrderPriceType = 'trigger' | 'custom'
+
+/** 止盈止损参数 */
+export interface TrainingTpSlParams {
+  basePrice?: number
+  tpMode?: 'pct' | 'price'
+  tpPct?: number
+  tpPrice?: number
+  slMode?: 'pct' | 'price'
+  slPct?: number
+  slPrice?: number
+  tpTrailing?: boolean
+  /** 回落幅度（%）：达到止盈线后从最高价回落到该幅度卖出 */
+  tpTrailingPct?: number
+  orderPriceType?: TrainingTpOrderPriceType
+  tpOrderPrice?: number
+  slOrderPrice?: number
+}
+
+/** 回落卖出参数 */
+export interface TrainingPullbackSellParams {
+  monitorPrice: number
+  pullbackPct: number
+  priceMode?: TrainingOrderPriceType
 }
 
 /** 会话基本信息 */
@@ -62,6 +117,10 @@ export interface TrainingOrderView {
   reservedQty: number
   validDays: number
   remainingDays: number
+  /** 有效期限起（创建交易日） */
+  validFrom: string
+  /** 有效期限止（按交易日折算；0 有效期时为训练结束日） */
+  validTo: string
   status: TrainingOrderStatus
   statusReason: string | null
   fills: number
@@ -120,7 +179,7 @@ export interface TrainingSessionView {
   session: TrainingSession
   /** 已揭晓区间（起始日 → 游标日） */
   bars: TrainingBar[]
-  /** 起始日前 8 根，仅用于算 MA8 */
+  /** 起始日前 N 根（N 由后端 TRAINING_LEAD_BARS 决定），用于训练前走势展示与均线预热 */
   leadBars: TrainingBar[]
   snapshots: TrainingSnapshotView[]
   orders: TrainingOrderView[]
@@ -153,6 +212,16 @@ export interface TrainingMarket {
   availableStartDates: string[]
   lastClose: number
   totalBars: number
+  /** 起始日前预展示的交易日数（后端常量） */
+  leadBars: number
+  /** 实际命中数据源（db-cache 表示走了本地缓存兜底） */
+  dataSource?: string | null
+  /** 是否为缓存兜底数据 */
+  stale?: boolean
+  /** 兜底原因 */
+  dataNote?: string | null
+  /** 最后一根 K 线日期（缓存兜底时用于提示数据截至日期） */
+  lastBarDate?: string
 }
 
 /** 创建会话入参 */

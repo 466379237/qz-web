@@ -66,47 +66,15 @@
           </div>
         </div>
 
-        <!-- 持仓基础信息 -->
-        <div class="panel-section">
-          <div class="section-header">
-            <span class="section-title">持仓信息</span>
-            <el-button link type="primary" @click="toggleSection('holding')">
-              <el-icon><ArrowUp v-if="expandedSections.holding" /><ArrowDown v-else /></el-icon>
-            </el-button>
-          </div>
-          <div v-show="expandedSections.holding" class="section-content">
-            <div class="info-grid">
-              <div class="info-item">
-                <span class="label">持仓数量</span>
-                <span class="value">{{ detail?.holdingQuantity || 0 }} 股</span>
-              </div>
-              <div class="info-item">
-                <span class="label">成本价</span>
-                <span class="value">¥{{ formatPrice(detail?.avgCostPrice || 0, stockCode) }}</span>
-              </div>
-              <div class="info-item">
-                <span class="label">现价</span>
-                <span class="value">¥{{ formatPrice(detail?.latestPrice || 0, stockCode) }}</span>
-              </div>
-              <div class="info-item">
-                <span class="label">市值</span>
-                <span class="value">{{ formatMoney(detail?.marketValue || 0) }}</span>
-              </div>
-              <div class="info-item" v-if="detail?.currentRound">
-                <span class="label">当前轮次</span>
-                <span class="value">第 {{ detail.currentRound.roundNumber }} 轮</span>
-              </div>
-              <div class="info-item" v-if="detail?.currentRound">
-                <span class="label">开仓时间</span>
-                <span class="value">{{ formatDate(detail.currentRound.openDate) }}</span>
-              </div>
-              <div class="info-item">
-                <span class="label">股票来源</span>
-                <span class="value">{{ stockSourceLabel }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <!-- 持仓基础信息：基数 / 做T数 / 实际持仓 三类口径 + 做T专属模块（条件渲染） -->
+        <ShareQuantitySection
+          :stock-code="stockCode"
+          :detail="detail"
+          :stock-source-label="stockSourceLabel"
+          :refresh-token="shareRefreshTokenRef"
+          @converted="handleShareConverted"
+          @view-dot="handleViewDoT"
+        />
 
         <!-- 风控评估：最新档位/警戒价格/撤离价格/股价趋势/盈亏趋势 -->
         <div class="panel-section">
@@ -289,6 +257,8 @@
       :stock-code="stockCode"
       :stock-name="stockName"
       :default-direction="dotDirection"
+      :focus-record-id="dotFocusRecordIdRef"
+      @changed="handleDoTChanged"
     />
 
   </div>
@@ -313,6 +283,7 @@ import { StockAssessment, HoldingTrendCharts } from '@/components/stock'
 import { BaseCard, BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 import DoTPanelDrawer from '@/components/do-t/DoTPanelDrawer.vue'
+import ShareQuantitySection from './components/ShareQuantitySection.vue'
 import type { DoTDirection } from '@/types'
 
 const route = useRoute()
@@ -333,9 +304,30 @@ const dotVisible = ref(false)
 const dotDirection = ref<DoTDirection>(
   route.query.openDoTDirection === 'BUY_FIRST' ? 'BUY_FIRST' : 'SELL_FIRST',
 )
+/** 做T模块点「明细」时聚焦的记录ID；顶部「做T」入口打开时置空，回到新建首腿 */
+const dotFocusRecordIdRef = ref<number | null>(null)
+/** 持仓信息区刷新令牌：做T抽屉登记/回补后递增，触发基数与做T数重新加载 */
+const shareRefreshTokenRef = ref(0)
 
 function openDoT() {
+  dotFocusRecordIdRef.value = null
   dotVisible.value = true
+}
+
+/** 做T模块「明细」：复用做T抽屉的 focusRecordId 能力查看分笔记录 */
+function handleViewDoT(recordId: number) {
+  dotFocusRecordIdRef.value = recordId
+  dotVisible.value = true
+}
+
+/** 做T抽屉内发生登记/回补/删除：刷新做T数与基数展示 */
+function handleDoTChanged() {
+  shareRefreshTokenRef.value += 1
+}
+
+/** 做T数转基数成功：实际持仓仍以快照为准，仅重新拉取详情 */
+function handleShareConverted() {
+  loadDetail()
 }
 
 /** 图表显示天数（从常用配置加载，默认 30） */
@@ -344,7 +336,6 @@ const chartDisplayDays = ref(30)
 /** 各模块展开/收起状态 */
 const expandedSections = ref({
   status: true,
-  holding: true,
   riskAssessment: true,
   latestReview: true,
   assessment: true,

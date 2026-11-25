@@ -7,6 +7,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    ActiveEtfHoldingsPanel: typeof import('./src/components/reviews/ActiveEtfHoldingsPanel.vue')['default']
     AiAnalysisDialog: typeof import('./src/components/PlanReminder/AiAnalysisDialog.vue')['default']
     AiStockAnalyzer: typeof import('./src/components/AiStockAnalyzer.vue')['default']
     AiStockAssessmentPanel: typeof import('./src/components/AiStockAssessmentPanel.vue')['default']

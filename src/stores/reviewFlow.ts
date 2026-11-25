@@ -32,14 +32,16 @@ import {
   stripStructuredLines,
   isTemplateOnlyNote,
 } from '@/composables/personalReview/noteParser'
+import { useActiveEtfCheck } from '@/composables/personalReview/useActiveEtfCheck'
 import type { ComputedRef } from 'vue'
 
-/** 4 个子路由 path（索引即环节序号，与 reviewPhases.js 的 REVIEW_PHASES 对齐） */
+/** 5 个子路由 path（索引即环节序号，与 reviewPhases.js 的 REVIEW_PHASES 对齐） */
 const PHASE_PATHS = [
   '/reviews/personal/channel-confirm',
   '/reviews/personal/individual',
   '/reviews/personal/watchlist',
   '/reviews/personal/channel-check',
+  '/reviews/personal/active-etf',
 ]
 
 /* ========== 环节进度本地持久化（sessionStorage，按复盘 ID 隔离） ==========
@@ -79,6 +81,8 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   const loading = ref(true)
   /** 复盘详情 */
   const review = ref<any>(null)
+  /** 个人复盘是否已完成（COMPLETED）：第5环节「主动ETF」的进入条件 */
+  const reviewCompleted = computed(() => review.value?.status === 'COMPLETED')
   /** 排序后的持股列表（按渠道商分组优先 + AI 建议优先级） */
   const holdings = ref<any[]>([])
   /** 复盘笔记（key = holding.id），环节 3/4 完成复盘时兜底保存也依赖它 */
@@ -106,6 +110,12 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
 
   /** 当前展示股票 */
   const currentHolding = computed(() => holdings.value[currentIndex.value] || null)
+
+  /** 持股数量口径刷新令牌：个人复盘页「设为基数 / 忽略并设为基数」后递增，指标网格据此重载基数与做T数 */
+  const shareQtyRefreshToken = ref(0)
+  function bumpShareQtyRefresh() {
+    shareQtyRefreshToken.value += 1
+  }
 
   /* ========== 会话级提醒去重 Set（跨环节存续，防止环节页来回切换重复弹窗） ========== */
 
@@ -176,6 +186,18 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     reviewId: reviewId as unknown as ComputedRef<string | number>,
     canPersonalReview: canPersonalReview as unknown as ComputedRef<boolean>,
     allDraft: allDraft as unknown as ComputedRef<boolean>,
+    manualCleanup: true,
+  })
+
+  /* ========== 主动ETF域（个人复盘第5环节，跨环节共享 + RUNNING 轮询存续） ========== */
+
+  const {
+    activeEtfCheck, activeEtfLoading, activeEtfLoaded, activeEtfRunning,
+    loadActiveEtfCheck, rerunActiveEtfCheck, refreshActiveEtfCheck,
+    stopActiveEtfPolling, resetActiveEtfState,
+  } = useActiveEtfCheck({
+    reviewId: reviewId as unknown as ComputedRef<string | number>,
+    reviewCompleted,
     manualCleanup: true,
   })
 
@@ -337,6 +359,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   /** 数据实际所处的最新环节（-1=AI 未完成锁定；拆分后环节由路由决定，此值只作门禁基准） */
   const realPhase = computed(() => {
     if (!canPersonalReview.value) return -1
+    if (reviewCompleted.value) return 4
     if (allDraft.value) return watchlistCheckConfirmed.value ? 3 : 2
     return 1
   })
@@ -362,6 +385,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
 
   /** 进度条可点击上限（关注股检查完成待人工确认时提前放开环节 4，点击即确认放行） */
   const maxClickablePhase = computed(() => {
+    if (reviewCompleted.value) return Math.max(maxReachedPhase.value, 4)
     if (canPersonalReview.value && allDraft.value && !watchlistCheckConfirmed.value) return 3
     return Math.max(maxReachedPhase.value, realPhase.value)
   })
@@ -373,11 +397,13 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   const phaseHints = computed<string[]>(() => {
     const total = holdings.value.length
     const done = holdings.value.filter((h: any) => h?.personalReviewStatus != null).length
+    const etfStatus = activeEtfCheck.value?.status
     return [
       maxReachedPhase.value >= 1 ? '已确认' : '待确认渠道股',
       total ? `${done}/${total} 已填` : '待上传持股',
       purchaseCheckReady.value ? '已就绪待确认' : (isAiRunning.value ? 'AI 分析中' : '待 AI 分析'),
       channelHoldingCheckLoaded.value ? '可查看' : '未开始',
+      etfStatus === 'DONE' ? '已生成' : etfStatus === 'RUNNING' ? '采集中' : etfStatus === 'FAILED' ? '生成失败' : '待生成',
     ]
   })
 
@@ -398,6 +424,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
    */
   function phaseBlockReason(index: number): string {
     if (!canPersonalReview.value) return 'AI 总览尚未完成，完成后才能切换环节'
+    if (index === 4 && !reviewCompleted.value) return '请先完成个人复盘，再查看主动ETF'
     if (index >= 2 && !allDraft.value) {
       const pending = holdings.value.filter((h: any) => h?.personalReviewStatus == null).length
       return `还有 ${pending} 只股票未完成个股分析，完成后才能进入关注股检查`
@@ -424,6 +451,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     router.push({ path: PHASE_PATHS[index], query: { uuid } })
     if (index === 2 && !purchaseCheckLoaded.value) loadWatchlistPurchaseCheck()
     if (index === 3 && !channelHoldingCheckLoaded.value) loadChannelHoldingCheck()
+    if (index === 4 && !activeEtfLoaded.value) loadActiveEtfCheck()
   }
 
   /* ========== 环节 1（渠道商确认）：确认退出 + AI 自动链 + 渠道股增删 ========== */
@@ -526,6 +554,8 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     autoRunStarted.value = false
     // 重置两类检查状态与轮询：切换复盘记录后允许重新触发
     resetCheckState()
+    // 重置主动ETF结果与轮询：切换复盘记录后重新加载
+    resetActiveEtfState()
     // 重置提醒去重记录：切换复盘记录后允许重新提醒
     remindedKeys.clear()
     priceBrokenPromptedCodes.clear()
@@ -612,6 +642,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   function stopAllPolling() {
     stopAiPolling()
     stopCheckPolling()
+    stopActiveEtfPolling()
   }
 
   return {
@@ -620,6 +651,8 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     notesMap, predictionMap, stockPlanMap,
     stockPoolDataMap, stockPoolLoading,
     currentStockCode, currentIndex, currentHolding,
+    // 持股数量口径刷新令牌（个人复盘指标网格联动基数/做T数）
+    shareQtyRefreshToken, bumpShareQtyRefresh,
     currentReviewDate, allDraft,
     // 提醒去重 Set（会话级，环节 2 composable 注入使用）
     remindedKeys, priceBrokenPromptedCodes, frozenRisenPromptedCodes, marketStatusPromptedCodes,
@@ -635,6 +668,9 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     channelHoldingCheckLoaded,
     loadChannelHoldingCheck, runChannelHoldingCheckAiMethod, refreshChannelHoldingCheck,
     maybeStartCheckPolling, resumeCheckPollingIfNeeded,
+    // 主动ETF域（第5环节）
+    activeEtfCheck, activeEtfLoading, activeEtfLoaded, activeEtfRunning,
+    reviewCompleted, loadActiveEtfCheck, rerunActiveEtfCheck, refreshActiveEtfCheck,
     // 事件域（全量预载 + 每股缓存）
     eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
     loadEventsByStock, loadAllEvents,
