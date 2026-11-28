@@ -141,6 +141,31 @@ export function deleteConversation(uuid: string) {
   return del<{ uuid: string }>(`/chat/conversations/${uuid}`)
 }
 
+/** 持股变动主动提示结果（个人复盘：多=正T / 少=反T） */
+export interface HoldingChangePromptResult {
+  triggered: boolean
+  /** true=聊天侧已处理（前端不要再回退卖出弹窗） */
+  handled: boolean
+  reason?: string
+  conversationUuid?: string
+  messageUuid?: string
+  content?: string
+  confirmation?: ChatConfirmation
+}
+
+/**
+ * 主动推送「持股数量较上一交易日变动」提示
+ * 后端会跑 chat_holding_change_v1 工作流，并在当前会话落一条带确认卡的 assistant 消息。
+ */
+export function promptHoldingChange(data: {
+  conversationUuid: string
+  tradeDate: string
+  stockCode: string
+  reviewUuid?: string
+}) {
+  return post<HoldingChangePromptResult>('/chat/proactive/holding-change', data)
+}
+
 /** 消息反馈（赞/踩） */
 export function feedbackMessage(uuid: string, value: number) {
   return post<{ uuid: string; feedback: number }>(`/chat/messages/${uuid}/feedback`, { value })

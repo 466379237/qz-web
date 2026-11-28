@@ -1,19 +1,23 @@
 <!--
- * 首页-周分析模块（精简版）
- * 只展示：本周板块走势迷你折线图 + ① 决策摘要 + 元信息 + 「生成周分析报告」+「查看详情」
- * 完整报告（②-⑦）跳转 /home/weekly-analysis 独立页展示，避免首页内容过多
- * 页面加载自动读取最近一次定时/手动生成的周分析报告（每交易日 10:00 定时汇总），并常显数据时间
+ * 首页-周期复盘模块（精简版，周/月紧凑切换）
+ * 只展示：当前周期板块走势迷你折线图 + ① 决策摘要 + 元信息 + 「生成复盘报告」+「查看完整复盘」
+ * 完整报告（融合六区块）跳转 /home/weekly-analysis 独立页展示（携带 query.period），避免首页内容过多
+ * 页面加载自动读取最近一次对应周期的复盘报告，并常显数据时间
 -->
 <template>
-  <BaseCard title="周分析" body-padding="8px" v-track-expose="{ target: 'home_weekly_card' }">
+  <BaseCard :title="cardTitle" body-padding="8px" v-track-expose="{ target: 'home_weekly_card' }">
     <template #header>
+      <el-radio-group v-model="periodRef" size="small">
+        <el-radio-button value="week">周</el-radio-button>
+        <el-radio-button value="month">月</el-radio-button>
+      </el-radio-group>
       <el-button
         type="primary"
         size="small"
         :loading="weeklyLoading"
         @click="handleWeeklyAnalysis"
       >
-        生成周分析报告
+        {{ generateText }}
       </el-button>
     </template>
 
@@ -44,7 +48,7 @@
       </span>
     </div>
 
-    <!-- 首页只展示 ① 决策摘要；完整报告（②-⑦）跳转详情页 -->
+    <!-- 首页只展示 ① 决策摘要；完整报告（融合六区块）跳转详情页 -->
     <div v-if="weeklyReportJson" class="weekly-report-wrap">
       <WeeklyDecisionSummary :report="weeklyReportJson" />
     </div>
@@ -59,12 +63,12 @@
     </template>
     <el-empty
       v-else-if="!weeklyLoading && !initialLoading && !weeklyError"
-      description="每交易日 10:00 自动生成，或点击「生成周分析报告」立即获取"
+      :description="emptyDesc"
       :image-size="60"
     />
 
     <div v-if="hasReport" class="weekly-detail-entry">
-      <el-button link type="primary" @click="goDetail">查看完整周报告 »</el-button>
+      <el-button link type="primary" @click="goDetail">查看完整复盘 »</el-button>
     </div>
   </BaseCard>
 </template>
@@ -72,7 +76,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'WeekAnalysisCard' })
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -85,6 +89,7 @@ import { BaseCard } from '@/components/base'
 import {
   weeklyAnalysisHotspots,
   getLatestWeeklyAnalysis,
+  type ReviewPeriod,
   type WeeklyAnalysisReportData,
 } from '@/api/hotspot'
 import { getPeriodChartData, type HotspotsChartBundle } from '@/views/investment/hotspotsChartData'
@@ -99,16 +104,34 @@ const SERIES_COLORS = [
 ]
 
 const props = defineProps<{
-  /** 服务端热点快照（chart.week 优先；无则回退静态数据） */
+  /** 服务端热点快照（按当前周期取 chart.week/chart.month；无则回退静态数据） */
   chart: HotspotsChartBundle | null
 }>()
 
 const router = useRouter()
 
-/** 跳转周分析报告详情页（完整 ②-⑦ 内容） */
+/** 复盘周期：默认周复盘，紧凑切换周/月 */
+const periodRef = ref<ReviewPeriod>('week')
+
+/** 周期文案：卡片标题/按钮/提示随周期自适应 */
+const periodName = computed(() => (periodRef.value === 'month' ? '月分析' : '周分析'))
+const cardTitle = computed(() => periodName.value)
+const generateText = computed(() => `生成${periodName.value}报告`)
+const emptyDesc = computed(() =>
+  periodRef.value === 'month'
+    ? `暂无月复盘报告，点击「${generateText.value}」立即获取`
+    : `每交易日 10:00 自动生成，或点击「${generateText.value}」立即获取`,
+)
+
+/** 跳转复盘报告详情页（携带当前周期，详情页据此初始化） */
 function goDetail() {
-  router.push({ name: 'HomeWeeklyAnalysis' })
+  router.push({ name: 'HomeWeeklyAnalysis', query: { period: periodRef.value } })
 }
+
+/** 切换周期：重新拉取对应周期的最近报告 */
+watch(periodRef, () => {
+  loadLatestWeeklyAnalysis()
+})
 
 /** 周分析报告生成状态 */
 const weeklyLoading = ref(false)
@@ -135,8 +158,8 @@ const hasReport = computed(() => !!weeklyReportJson.value || !!weeklyReportRaw.v
 /** 板块走势快照时间（服务端快照自带 fetchedAt） */
 const chartDataTime = computed(() => props.chart?.fetchedAt || '')
 
-/** 本周周期数据：服务端快照优先，回退静态 TS */
-const periodData = computed(() => props.chart?.week || getPeriodChartData('week'))
+/** 当前周期走势数据：服务端快照优先，回退静态 TS */
+const periodData = computed(() => props.chart?.[periodRef.value] || getPeriodChartData(periodRef.value))
 
 const hasData = computed(() => periodData.value.dates.length > 0 && periodData.value.series.length > 0)
 
@@ -151,7 +174,7 @@ function formatGenTime(raw: string): string {
   return `${mm}-${dd} ${hh}:${mi}`
 }
 
-/** 本周板块走势迷你折线图 */
+/** 当前周期板块走势迷你折线图 */
 const chartOption = computed<EChartsOption>(() => {
   const data = periodData.value
   const series = data.series.slice(0, 5).map((s, idx) => ({
@@ -184,36 +207,43 @@ const chartOption = computed<EChartsOption>(() => {
   }
 })
 
-/** 页面加载：自动读取最近一次定时/手动生成的周分析报告 */
+/** 加载序号：快速切换周期时丢弃过期响应，避免旧周期报告覆盖新周期 */
+let loadSeq = 0
+
+/** 页面加载/切换周期：读取最近一次对应周期的复盘报告 */
 async function loadLatestWeeklyAnalysis() {
+  const seq = ++loadSeq
   initialLoading.value = true
+  weeklyError.value = ''
   try {
-    const res = await getLatestWeeklyAnalysis()
+    const res = await getLatestWeeklyAnalysis(periodRef.value)
+    if (seq !== loadSeq) return
     const run = res.code === 0 ? res.data?.run : null
-    if (run) {
-      weeklyReportJson.value = run.report || null
-      weeklyReportRaw.value = run.report ? '' : (run.rawResult || '')
-      weeklyMeta.value = {
-        dataFetchedAt: run.dataFetchedAt,
-        dataSource: run.dataSource,
-        usedAiMode: run.usedAiMode || null,
-        usedAiModel: run.usedAiModel || null,
-        generatedAt: run.generatedAt,
-        source: run.source,
-      }
-      if (run.status === 'ERROR' && !run.report && !run.rawResult) {
-        weeklyError.value = run.errorMessage || '最近一次周分析生成失败'
-      }
+    // 无论有无报告都重置展示态，避免切换周期后残留上一周期的内容
+    weeklyReportJson.value = run?.report || null
+    weeklyReportRaw.value = run?.report ? '' : (run?.rawResult || '')
+    weeklyMeta.value = run
+      ? {
+          dataFetchedAt: run.dataFetchedAt,
+          dataSource: run.dataSource,
+          usedAiMode: run.usedAiMode || null,
+          usedAiModel: run.usedAiModel || null,
+          generatedAt: run.generatedAt,
+          source: run.source,
+        }
+      : null
+    if (run?.status === 'ERROR' && !run.report && !run.rawResult) {
+      weeklyError.value = run.errorMessage || `最近一次${periodName.value}生成失败`
     }
   } catch (e: any) {
     // 加载失败静默处理，保持空态可手动生成
-    console.warn('加载最近周分析报告失败:', e?.message || e)
+    console.warn('加载最近复盘报告失败:', e?.message || e)
   } finally {
-    initialLoading.value = false
+    if (seq === loadSeq) initialLoading.value = false
   }
 }
 
-/** 生成周分析报告：调用「周分析」智能体，固定 JSON 渲染（后端同步落库 source=MANUAL） */
+/** 生成复盘报告：按当前周期调用统一复盘工作流，固定 JSON 渲染（后端同步落库 source=MANUAL） */
 async function handleWeeklyAnalysis() {
   if (weeklyLoading.value) return
   weeklyLoading.value = true
@@ -222,11 +252,11 @@ async function handleWeeklyAnalysis() {
   weeklyReportRaw.value = ''
   weeklyMeta.value = null
   try {
-    const res = await weeklyAnalysisHotspots({})
+    const res = await weeklyAnalysisHotspots({ period: periodRef.value })
     const data = res.data
     const run = data.result?.run
     if (run?.status === 'error' || run?.errorMessage) {
-      weeklyError.value = run?.errorMessage || '周分析生成失败'
+      weeklyError.value = run?.errorMessage || `${periodName.value}生成失败`
     } else {
       // 优先展示固定 JSON（parseResult），解析失败时降级展示原文
       weeklyReportJson.value = (data.result?.parseResult as WeeklyAnalysisReportData | null) || null
@@ -242,8 +272,8 @@ async function handleWeeklyAnalysis() {
       }
     }
   } catch (e: any) {
-    weeklyError.value = e?.message || '周分析生成失败'
-    ElMessage.error(e?.message || '周分析生成失败')
+    weeklyError.value = e?.message || `${periodName.value}生成失败`
+    ElMessage.error(e?.message || `${periodName.value}生成失败`)
   } finally {
     weeklyLoading.value = false
   }

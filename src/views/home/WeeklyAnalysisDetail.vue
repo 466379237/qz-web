@@ -1,17 +1,21 @@
 <!--
- * 周分析报告详情页
- * 从首页「周分析」卡片「查看完整周报告」跳转进入，展示固定 JSON 报告的完整 ①-⑦ 区块
- * 数据加载/生成逻辑与首页卡片一致（getLatestWeeklyAnalysis / weeklyAnalysisHotspots）
- * 本页独立拉取数据（noCache），不复用首页内存状态
+ * 周期复盘报告详情页（周复盘 / 月复盘）
+ * 从首页复盘卡片「查看完整复盘」跳转进入（query.period 初始化周期），展示融合六区块报告
+ * 数据加载/生成逻辑与首页卡片一致（getLatestWeeklyAnalysis / weeklyAnalysisHotspots，按 period 切换）
+ * 本页独立拉取数据（noCache），不复用首页内存状态；周期选择落 localStorage 记忆
 -->
 <template>
   <div class="weekly-detail-page">
     <!-- 顶部操作栏 -->
     <div class="page-header">
       <el-button :icon="ArrowLeft" @click="goBack">返回</el-button>
-      <h2 class="page-title">周分析报告</h2>
+      <h2 class="page-title">{{ pageTitle }}</h2>
+      <el-radio-group v-model="periodRef" size="small" class="period-switch">
+        <el-radio-button value="week">周复盘</el-radio-button>
+        <el-radio-button value="month">月复盘</el-radio-button>
+      </el-radio-group>
       <el-button type="primary" :loading="weeklyLoading" @click="handleWeeklyAnalysis">
-        生成周分析报告
+        {{ generateText }}
       </el-button>
     </div>
 
@@ -38,7 +42,7 @@
         </span>
       </div>
 
-      <!-- 完整报告（①-⑦） -->
+      <!-- 完整报告（融合六区块） -->
       <div v-if="weeklyReportJson" class="weekly-report-wrap">
         <WeeklyAnalysisReport :report="weeklyReportJson" />
       </div>
@@ -55,7 +59,7 @@
       </template>
       <el-empty
         v-else-if="!weeklyLoading && !initialLoading && !weeklyError"
-        description="每交易日 10:00 自动生成，或点击「生成周分析报告」立即获取"
+        :description="emptyDesc"
         :image-size="80"
       />
     </BaseCard>
@@ -65,19 +69,63 @@
 <script setup lang="ts">
 defineOptions({ name: 'WeeklyAnalysisDetail' })
 
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { BaseCard } from '@/components/base'
 import {
   weeklyAnalysisHotspots,
   getLatestWeeklyAnalysis,
+  type ReviewPeriod,
   type WeeklyAnalysisReportData,
 } from '@/api/hotspot'
 import WeeklyAnalysisReport from '@/views/investment/WeeklyAnalysisReport.vue'
 
 const router = useRouter()
+const route = useRoute()
+
+/** localStorage 记忆键：与首页卡片跳转 query 共同决定初始周期 */
+const REVIEW_PERIOD_KEY = 'review-period'
+
+/** 初始周期：URL query 优先（首页卡片携带），其次本地记忆，默认周复盘 */
+function resolveInitialPeriod(): ReviewPeriod {
+  const q = route.query.period
+  if (q === 'week' || q === 'month') return q
+  try {
+    return localStorage.getItem(REVIEW_PERIOD_KEY) === 'month' ? 'month' : 'week'
+  } catch {
+    return 'week'
+  }
+}
+
+const periodRef = ref<ReviewPeriod>(resolveInitialPeriod())
+
+/** 周期文案：周分析/月分析，标题与按钮随周期自适应 */
+const periodName = computed(() => (periodRef.value === 'month' ? '月分析' : '周分析'))
+const pageTitle = computed(() => `${periodName.value}报告`)
+const generateText = computed(() => `生成${periodName.value}报告`)
+const emptyDesc = computed(() =>
+  periodRef.value === 'month'
+    ? `暂无月复盘报告，点击「${generateText.value}」立即获取`
+    : `每交易日 10:00 自动生成，或点击「${generateText.value}」立即获取`,
+)
+
+/** 持久化周期选择（隐私模式写入失败静默，不影响主流程） */
+function persistPeriod(p: ReviewPeriod) {
+  try {
+    localStorage.setItem(REVIEW_PERIOD_KEY, p)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 切换周期：记忆 + 同步 URL query（刷新/分享不丢周期）+ 重新拉取对应周期报告 */
+watch(periodRef, (p) => {
+  persistPeriod(p)
+  router.replace({ query: { ...route.query, period: p } })
+  loadLatestWeeklyAnalysis()
+})
 
 /** 周分析报告生成状态 */
 const weeklyLoading = ref(false)
@@ -117,36 +165,43 @@ function formatGenTime(raw: string): string {
   return `${mm}-${dd} ${hh}:${mi}`
 }
 
-/** 页面加载：自动读取最近一次定时/手动生成的周分析报告 */
+/** 加载序号：快速切换周期时丢弃过期响应，避免旧周期报告覆盖新周期 */
+let loadSeq = 0
+
+/** 页面加载/切换周期：读取最近一次对应周期的复盘报告 */
 async function loadLatestWeeklyAnalysis() {
+  const seq = ++loadSeq
   initialLoading.value = true
+  weeklyError.value = ''
   try {
-    const res = await getLatestWeeklyAnalysis()
+    const res = await getLatestWeeklyAnalysis(periodRef.value)
+    if (seq !== loadSeq) return
     const run = res.code === 0 ? res.data?.run : null
-    if (run) {
-      weeklyReportJson.value = run.report || null
-      weeklyReportRaw.value = run.report ? '' : (run.rawResult || '')
-      weeklyMeta.value = {
-        dataFetchedAt: run.dataFetchedAt,
-        dataSource: run.dataSource,
-        usedAiMode: run.usedAiMode || null,
-        usedAiModel: run.usedAiModel || null,
-        generatedAt: run.generatedAt,
-        source: run.source,
-      }
-      if (run.status === 'ERROR' && !run.report && !run.rawResult) {
-        weeklyError.value = run.errorMessage || '最近一次周分析生成失败'
-      }
+    // 无论有无报告都重置展示态，避免切换周期后残留上一周期的内容
+    weeklyReportJson.value = run?.report || null
+    weeklyReportRaw.value = run?.report ? '' : (run?.rawResult || '')
+    weeklyMeta.value = run
+      ? {
+          dataFetchedAt: run.dataFetchedAt,
+          dataSource: run.dataSource,
+          usedAiMode: run.usedAiMode || null,
+          usedAiModel: run.usedAiModel || null,
+          generatedAt: run.generatedAt,
+          source: run.source,
+        }
+      : null
+    if (run?.status === 'ERROR' && !run.report && !run.rawResult) {
+      weeklyError.value = run.errorMessage || `最近一次${periodName.value}生成失败`
     }
   } catch (e: any) {
     // 加载失败静默处理，保持空态可手动生成
-    console.warn('加载最近周分析报告失败:', e?.message || e)
+    console.warn('加载最近复盘报告失败:', e?.message || e)
   } finally {
-    initialLoading.value = false
+    if (seq === loadSeq) initialLoading.value = false
   }
 }
 
-/** 生成周分析报告：调用「周分析」智能体，固定 JSON 渲染（后端同步落库 source=MANUAL） */
+/** 生成复盘报告：按当前周期调用统一复盘工作流，固定 JSON 渲染（后端同步落库 source=MANUAL） */
 async function handleWeeklyAnalysis() {
   if (weeklyLoading.value) return
   weeklyLoading.value = true
@@ -155,11 +210,11 @@ async function handleWeeklyAnalysis() {
   weeklyReportRaw.value = ''
   weeklyMeta.value = null
   try {
-    const res = await weeklyAnalysisHotspots({})
+    const res = await weeklyAnalysisHotspots({ period: periodRef.value })
     const data = res.data
     const run = data.result?.run
     if (run?.status === 'error' || run?.errorMessage) {
-      weeklyError.value = run?.errorMessage || '周分析生成失败'
+      weeklyError.value = run?.errorMessage || `${periodName.value}生成失败`
     } else {
       // 优先展示固定 JSON（parseResult），解析失败时降级展示原文
       weeklyReportJson.value = (data.result?.parseResult as WeeklyAnalysisReportData | null) || null
@@ -175,14 +230,18 @@ async function handleWeeklyAnalysis() {
       }
     }
   } catch (e: any) {
-    weeklyError.value = e?.message || '周分析生成失败'
-    ElMessage.error(e?.message || '周分析生成失败')
+    weeklyError.value = e?.message || `${periodName.value}生成失败`
+    ElMessage.error(e?.message || `${periodName.value}生成失败`)
   } finally {
     weeklyLoading.value = false
   }
 }
 
-onMounted(loadLatestWeeklyAnalysis)
+onMounted(() => {
+  // query 初始化周期时也落记忆，保证下次进入沿用同一周期
+  persistPeriod(periodRef.value)
+  loadLatestWeeklyAnalysis()
+})
 </script>
 
 <style scoped>
@@ -201,6 +260,10 @@ onMounted(loadLatestWeeklyAnalysis)
   flex: 1;
   margin: 0;
   font-size: 16px;
+}
+
+.period-switch {
+  flex-shrink: 0;
 }
 
 .weekly-alert {

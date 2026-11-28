@@ -8,6 +8,7 @@ import {
   deleteConversation,
   askStream,
   confirmChat,
+  promptHoldingChange as promptHoldingChangeApi,
   type ChatConversation,
   type ChatMessage,
   type ChatContextSummary,
@@ -37,6 +38,8 @@ export const useChatStore = defineStore('chat', () => {
   const confirmationRef = ref<ChatConfirmation | null>(null)
 
   let controller: AbortController | null = null
+  /** 持股变动主动提示并发保护：同一「复盘日 + 股票」未返回前不重复请求 */
+  const proactiveInflight = new Set<string>()
 
   const currentConversation = computed(
     () => conversations.value.find((c) => c.uuid === currentUuid.value) || null,
@@ -340,6 +343,50 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * 主动推送「持股数量较上一交易日变动」提示（个人复盘进入个股页时调用）
+   *
+   * 返回值：
+   *   - triggered：后端新建了带确认卡的消息，面板已展开；
+   *   - handled：当日已推送过/已处理，前端不要再回退卖出弹窗；
+   *   - none：未启用、无变动或接口失败，由调用方决定是否走原卖出弹窗兜底。
+   */
+  async function promptHoldingChange(params: {
+    tradeDate: string
+    stockCode: string
+    reviewUuid?: string
+  }): Promise<'triggered' | 'handled' | 'none'> {
+    const key = `${params.tradeDate}:${params.stockCode}`
+    if (proactiveInflight.has(key)) return 'none'
+    proactiveInflight.add(key)
+    try {
+      await initIfNeeded()
+      if (!currentUuid.value) await createNew()
+      const uuid = currentUuid.value
+      if (!uuid) return 'none'
+
+      const res = await promptHoldingChangeApi({ conversationUuid: uuid, ...params })
+      if (res.code !== 0 || !res.data) return 'none'
+      const data = res.data
+      if (!data.triggered && !data.handled) return 'none'
+
+      const targetUuid = data.conversationUuid || uuid
+      // 主动消息必须让用户看到：展开面板并重载会话（会恢复 waiting_approval 的确认卡）
+      visible.value = true
+      if (data.triggered || targetUuid !== currentUuid.value) {
+        await selectConversation(targetUuid)
+      } else {
+        await loadConversations()
+      }
+      return data.triggered ? 'triggered' : 'handled'
+    } catch {
+      // 主动提示属增强能力，失败不能影响复盘主流程
+      return 'none'
+    } finally {
+      proactiveInflight.delete(key)
+    }
+  }
+
+  /**
    * 追加一条本地用户消息（不做任何请求）
    * 为什么：做T 卡片流程不走 SSE，但用户的指令仍要在会话里留一条气泡。
    */
@@ -386,5 +433,6 @@ export const useChatStore = defineStore('chat', () => {
     confirmAction,
     clearConfirmation,
     appendLocalMessage,
+    promptHoldingChange,
   }
 })

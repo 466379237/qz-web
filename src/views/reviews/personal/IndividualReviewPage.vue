@@ -51,7 +51,7 @@
       <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
       <EventReviewCard />
       <PlanReviewCard />
-      <!-- 买入计划 / 基数 / 违纪提醒（P0：检测 + 登记 + 提醒，不阻断复盘） -->
+      <!-- 交易记录 / 基数（P0：检测 + 登记，不阻断复盘） -->
       <BuyPlanReviewCard />
       <StockAssessmentCard />
       <StrategyConfigCard />
@@ -219,6 +219,7 @@ import ReviewStatusBar from '../components/ReviewStatusBar.vue'
 import StopLossPickCard from '../components/StopLossPickCard.vue'
 import { providePersonalReview } from '../composables/usePersonalReviewContext'
 import { useDoTSellHint } from '../composables/useDoTSellHint'
+import { useHoldingChangeChatPrompt } from '../composables/useHoldingChangeChatPrompt'
 
 /** 环节公共数据/导航经 store；个股域经 usePersonalReview composable */
 const store = useReviewFlowStore()
@@ -248,6 +249,16 @@ const {
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
 const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
+
+/* ===== 持股数量较上一交易日变动：聊天窗主动提示（多=正T / 少=反T） =====
+ * 为什么不直接弹页面内弹窗：需求要求走全局 AI 聊天窗，确认卡与聊天登记同源；
+ * 后端负责判方向与生成确认卡，本页只负责在合适时机触发一次。 */
+const { tryPrompt: tryHoldingChangePrompt } = useHoldingChangeChatPrompt({
+  stockCode: computed(() => String(currentHolding.value?.stockCode || '')),
+  tradeDate: computed(() => String(currentReviewDate.value || '')),
+  reviewUuid: computed(() => String(store.reviewId || '')),
+  canPrompt: canPersonalReview,
+})
 
 /* ===== 卖出做T 聊天式引导：当日卖出但未登记反T首腿时提示 =====
  * 检测失败静默，不影响复盘主流程；用户忽略/登记成功后在本地记住，避免重复打扰。 */
@@ -289,31 +300,32 @@ function handleSellHintPriceChange(value: number) {
   if (sellHintStage.value === 'preview') backSellHint()
 }
 
-/** 延迟检测句柄：与提醒汇总弹窗（1.5s 收集窗口）错峰，避免两个弹窗叠加 */
-let sellHintTimer: number | null = null
+/** 延迟触发句柄：与提醒汇总弹窗（1.5s 收集窗口）错峰，避免弹窗/聊天窗叠加 */
+let holdingPromptTimer: number | null = null
 
 /**
- * 触发检测：复盘提醒汇总弹窗打开时先挂起，关闭后再检测；
- * 延迟时长覆盖提醒收集窗口，确保先让市场状态/价格线等提醒优先展示。
+ * 触发持股变动聊天提示：复盘提醒汇总弹窗打开时先挂起，关闭后再触发；
+ * 聊天侧未处理（未启用 / 接口失败）时才回退到原卖出做T 弹窗兜底，避免双提示。
  */
-function scheduleSellHintCheck(delay = 1800) {
-  if (sellHintTimer !== null) window.clearTimeout(sellHintTimer)
-  sellHintTimer = window.setTimeout(() => {
-    sellHintTimer = null
+function scheduleHoldingChangePrompt(delay = 1800) {
+  if (holdingPromptTimer !== null) window.clearTimeout(holdingPromptTimer)
+  holdingPromptTimer = window.setTimeout(async () => {
+    holdingPromptTimer = null
     if (remindersDialogVisible.value) return
-    void checkSellHint()
+    const result = await tryHoldingChangePrompt()
+    if (result === 'none') void checkSellHint()
   }, delay)
 }
 
 /** 切股/切复盘日：先收起上一只的引导，再检测新股票 */
 watch([sellHintStockCode, sellHintTradeDate], ([code], [prevCode]) => {
   if (sellHintVisible.value && code !== prevCode) closeSellHint()
-  scheduleSellHintCheck()
+  scheduleHoldingChangePrompt()
 }, { immediate: true })
 
 /** 提醒汇总弹窗关闭后再补一次检测（打开期间被挂起的提示） */
 watch(remindersDialogVisible, (visible) => {
-  if (!visible) scheduleSellHintCheck(200)
+  if (!visible) scheduleHoldingChangePrompt(200)
 })
 
 /**
@@ -354,7 +366,7 @@ function handleBeforeUnload(e: BeforeUnloadEvent) {
 onMounted(() => window.addEventListener('beforeunload', handleBeforeUnload))
 onUnmounted(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
-  if (sellHintTimer !== null) window.clearTimeout(sellHintTimer)
+  if (holdingPromptTimer !== null) window.clearTimeout(holdingPromptTimer)
 })
 
 /**

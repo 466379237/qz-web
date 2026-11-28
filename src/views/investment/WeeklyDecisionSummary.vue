@@ -8,7 +8,7 @@
     <h3 class="weekly-report__title">① 决策摘要</h3>
     <div class="summary-grid">
       <div class="summary-item">
-        <div class="summary-item__label">下周方向</div>
+        <div class="summary-item__label">{{ nextDirectionLabel }}</div>
         <span :class="['direction-badge', directionClass(summary.direction)]">
           {{ ua(summary.direction) }}
         </span>
@@ -73,6 +73,11 @@ function riskClass(level?: string): string {
 }
 
 const summary = computed(() => props.report.decisionSummary ?? {})
+
+/** 方向标签随复盘周期自适应：周复盘→下周方向，月复盘→下月方向 */
+const nextDirectionLabel = computed(() =>
+  props.report.period === 'month' ? '下月方向' : '下周方向',
+)
 </script>
 
 <style scoped>

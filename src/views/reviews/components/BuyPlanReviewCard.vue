@@ -1,18 +1,18 @@
 <!--
- * BuyPlanReviewCard 买入计划 / 基数 / 违纪提醒卡片
+ * BuyPlanReviewCard 交易记录 / 基数卡片
  * 位置：环节2 个股复盘，紧跟「关联计划」卡片。
- * 口径：P0 只做检测 + 登记 + 提醒，不阻断复盘；「正T/倒T」文案复用 constants/doT.ts。
+ * 口径：P0 只做检测 + 登记，不阻断复盘；「正T/倒T」文案复用 constants/doT.ts。
+ * 违纪记录不在本卡片展示，改由股票名称行「违纪 N」标签触发只读弹窗。
 -->
 <template>
   <div class="collapse-card buy-plan-card" data-toc-key="buyPlan">
     <div class="collapse-card__header" @click="expanded = !expanded">
       <span class="collapse-card__title">
-        买入计划
-        <el-badge v-if="pendingCount > 0" :value="pendingCount" type="danger" class="buy-plan-card__badge" />
+        交易记录
       </span>
       <div class="collapse-card__actions">
         <el-button size="small" type="primary" @click.stop="dialogVisible = true">
-          <el-icon><Plus /></el-icon> 添加计划
+          <el-icon><Plus /></el-icon> 添加记录
         </el-button>
         <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': expanded }">
           <ArrowDown />
@@ -42,8 +42,8 @@
           </div>
 
           <!-- 计划列表 -->
-          <div class="buy-plan-card__section-title">买入计划（{{ plans.length }}）</div>
-          <el-empty v-if="plans.length === 0" description="该股票暂无买入计划" :image-size="48" />
+          <div class="buy-plan-card__section-title">交易记录（{{ plans.length }}）</div>
+          <el-empty v-if="plans.length === 0" description="该股票暂无交易记录" :image-size="48" />
           <div v-for="plan in plans" :key="plan.id" class="buy-plan-card__item">
             <div class="buy-plan-card__item-main">
               <el-tag size="small" :type="statusMeta(plan.conditionStatus).type" effect="light">
@@ -65,31 +65,6 @@
               :loading="cancellingId === plan.id"
               @click="handleCancelPlan(plan)"
             >撤销</el-button>
-          </div>
-
-          <!-- 违纪提醒：只提醒，不阻断复盘 -->
-          <div class="buy-plan-card__section-title">
-            违纪提醒（{{ pendingCount }}）
-          </div>
-          <el-empty v-if="violations.length === 0" description="暂无违纪提醒" :image-size="48" />
-          <div v-for="item in recentViolations" :key="item.id" class="buy-plan-card__item buy-plan-card__item--violation">
-            <div class="buy-plan-card__item-main">
-              <el-tag size="small" :type="severityMeta(item.severity).type" effect="dark">
-                {{ severityMeta(item.severity).label }}
-              </el-tag>
-              <span class="buy-plan-card__item-text">{{ typeLabel(item.violationType) }}</span>
-              <div class="buy-plan-card__detail">{{ item.operationDetail }}</div>
-              <span class="buy-plan-card__meta">
-                {{ normalizeDate(item.tradeDate) }} · 当日第 {{ item.occurrenceNo }} 条 · {{ statusLabel(item.status) }}
-              </span>
-            </div>
-            <div v-if="item.status === 'PENDING'" class="buy-plan-card__actions">
-              <el-button size="small" text @click="handleViolation(item, 'WAIVED')">豁免</el-button>
-              <el-button size="small" text type="warning" @click="handleViolation(item, 'DISMISSED')">忽略</el-button>
-              <el-button size="small" type="primary" plain @click="handleViolation(item, 'DISMISSED', true)">
-                忽略并设为基数
-              </el-button>
-            </div>
           </div>
         </template>
       </div>
@@ -114,19 +89,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useReviewFlowStore } from '@/stores/reviewFlow'
 import { getSecurityType } from '@/utils/securityType'
 import { createBuyPlan, getBuyPlans, updateBuyPlan, getStockBaseline, resetStockBaseline } from '@/api/buyPlan'
-import { getDisciplineList, updateDisciplineStatus } from '@/api/discipline'
 import {
   BASELINE_SOURCE_LABEL,
   BUY_PLAN_STATUS_META,
   BUY_PLAN_TRIGGER_LABEL,
-  DISCIPLINE_SEVERITY_META,
-  DISCIPLINE_STATUS_LABEL,
-  DISCIPLINE_TYPE_LABEL,
 } from '@/constants/buyPlan'
 import type {
   BuyPlan,
   CreateBuyPlanDto,
-  DisciplineViolation,
   StockBaseline,
 } from '@/types'
 import BuyPlanFormDialog from './BuyPlanFormDialog.vue'
@@ -138,7 +108,7 @@ const reviewStore = useReviewFlowStore()
 const currentHolding = computed(() => reviewStore.currentHolding)
 const currentReviewDate = computed(() => reviewStore.currentReviewDate)
 
-/** 卡片默认展开：买入计划是新能力，收起会让用户找不到 */
+/** 卡片默认展开：交易记录是新能力，收起会让用户找不到 */
 const expanded = ref(true)
 const loading = ref(false)
 const planSubmitting = ref(false)
@@ -147,13 +117,9 @@ const dialogVisible = ref(false)
 
 const plans = ref<BuyPlan[]>([])
 const baseline = ref<StockBaseline | null>(null)
-const violations = ref<DisciplineViolation[]>([])
 
 const stockCode = computed(() => String(currentHolding.value?.stockCode || ''))
 const securityType = computed(() => getSecurityType(stockCode.value))
-const pendingCount = computed(() => violations.value.filter((v) => v.status === 'PENDING').length)
-/** 列表只展示最近 5 条，避免历史违纪把卡片撑长 */
-const recentViolations = computed(() => violations.value.slice(0, 5))
 const baselineSourceLabel = computed(() => (
   baseline.value ? BASELINE_SOURCE_LABEL[baseline.value.baselineSource] || baseline.value.baselineSource : ''
 ))
@@ -162,9 +128,6 @@ const reviewUuid = computed(() => String(reviewStore.reviewId || ''))
 
 const statusMeta = (status: string) => BUY_PLAN_STATUS_META[status as BuyPlan['conditionStatus']] || { label: status, type: 'info' }
 const triggerLabel = (type: string) => BUY_PLAN_TRIGGER_LABEL[type as BuyPlan['triggerType']] || type
-const severityMeta = (severity: string) => DISCIPLINE_SEVERITY_META[severity as DisciplineViolation['severity']] || { label: severity, type: 'info' }
-const typeLabel = (type: string) => DISCIPLINE_TYPE_LABEL[type as DisciplineViolation['violationType']] || type
-const statusLabel = (status: string) => DISCIPLINE_STATUS_LABEL[status as DisciplineViolation['status']] || status
 const canCancel = (plan: BuyPlan) => plan.conditionStatus === 'PENDING' || plan.conditionStatus === 'PARTIAL_FILLED'
 
 /** 后端 DATE 列可能返回 ISO 时间串，这里统一截成 YYYY-MM-DD */
@@ -177,19 +140,16 @@ async function load() {
   if (!code) {
     plans.value = []
     baseline.value = null
-    violations.value = []
     return
   }
   loading.value = true
   try {
-    const [planRes, baseRes, violationRes] = await Promise.all([
+    const [planRes, baseRes] = await Promise.all([
       getBuyPlans({ stockCode: code }),
       getStockBaseline(code),
-      getDisciplineList({ stockCode: code }),
     ])
     plans.value = planRes.data || []
     baseline.value = baseRes.data || null
-    violations.value = violationRes.data || []
   } catch {
     // 提醒卡片失败不影响复盘主流程，静默降级
   } finally {
@@ -203,7 +163,7 @@ async function handlePlanConfirm(data: CreateBuyPlanDto) {
   planSubmitting.value = true
   try {
     await createBuyPlan(data)
-    ElMessage.success('买入计划已创建')
+    ElMessage.success('交易记录已创建')
     await load()
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || error?.message || '创建失败')
@@ -214,7 +174,7 @@ async function handlePlanConfirm(data: CreateBuyPlanDto) {
 
 async function handleCancelPlan(plan: BuyPlan) {
   try {
-    await ElMessageBox.confirm(`确认撤销 ${plan.stockName} ${plan.stockCode} 的买入计划？`, '撤销计划', { type: 'warning' })
+    await ElMessageBox.confirm(`确认撤销 ${plan.stockName} ${plan.stockCode} 的交易记录？`, '撤销记录', { type: 'warning' })
   } catch {
     return
   }
@@ -263,18 +223,6 @@ async function handleSetBaseline() {
     ElMessage.error(error?.response?.data?.message || error?.message || '设置失败')
   }
 }
-
-async function handleViolation(item: DisciplineViolation, status: 'ACKNOWLEDGED' | 'DISMISSED' | 'WAIVED', adoptBaseline = false) {
-  try {
-    await updateDisciplineStatus(item.id, { status, adoptBaseline })
-    ElMessage.success(adoptBaseline ? '已忽略并把当前持仓设为基数' : '已更新')
-    await load()
-    // 仅「忽略并设为基数」会改变基数，此时同步刷新指标网格
-    if (adoptBaseline) reviewStore.bumpShareQtyRefresh()
-  } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || error?.message || '操作失败')
-  }
-}
 </script>
 
 <style scoped>
@@ -282,10 +230,6 @@ async function handleViolation(item: DisciplineViolation, status: 'ACKNOWLEDGED'
 
 .buy-plan-card {
   margin-bottom: 6px;
-}
-
-.buy-plan-card__badge {
-  margin-left: 8px;
 }
 
 .buy-plan-card__loading {
@@ -339,10 +283,6 @@ async function handleViolation(item: DisciplineViolation, status: 'ACKNOWLEDGED'
   border-radius: 4px;
 }
 
-.buy-plan-card__item--violation {
-  border-left: 3px solid var(--el-color-danger, #f56c6c);
-}
-
 .buy-plan-card__item-main {
   flex: 1;
   min-width: 0;
@@ -355,19 +295,5 @@ async function handleViolation(item: DisciplineViolation, status: 'ACKNOWLEDGED'
 .buy-plan-card__item-text {
   font-size: 13px;
   color: var(--text-primary, #303133);
-}
-
-.buy-plan-card__detail {
-  width: 100%;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-regular, #606266);
-}
-
-.buy-plan-card__actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
 }
 </style>

@@ -417,7 +417,7 @@ export interface MemoDto {
 export type ScheduledRecurType = 'WEEKLY' | 'MONTHLY' | 'DELIVERY' | 'WORKDAY'
 
 /** 定时计划任务类型 */
-export type ScheduledTaskType = 'PLAN' | 'HOTSPOT_REFRESH' | 'AI_ANALYSIS'
+export type ScheduledTaskType = 'PLAN' | 'HOTSPOT_REFRESH' | 'AI_ANALYSIS' | 'WEEKLY_ANALYSIS' | 'MONTHLY_ANALYSIS'
 
 /** 定时计划当日执行状态 */
 export type ScheduledRunStatus = 'PENDING' | 'DONE'

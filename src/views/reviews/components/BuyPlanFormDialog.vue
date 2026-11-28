@@ -1,12 +1,12 @@
 <!--
- * BuyPlanFormDialog 买入计划 / 条件单表单
+ * BuyPlanFormDialog 交易记录 / 条件单表单
  * 与 PlanFormDialog（周计划，action 固定 WATCH）完全独立，避免污染周计划语义。
  * 标的由当前复盘股票锁定；用户只填触发方式、触发价、数量、有效期与备注。
 -->
 <template>
   <EditDialog
     v-model="visible"
-    title="添加买入计划"
+    title="添加交易记录"
     width="520px"
     :submitting="submitting"
     @confirm="handleConfirm"

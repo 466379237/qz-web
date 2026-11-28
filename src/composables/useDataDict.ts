@@ -10,6 +10,9 @@ import type { SelectOption } from '@/components/base/types'
 /** 模块级缓存：dictKey -> SelectOption[] */
 const dictCache = new Map<string, SelectOption[]>()
 
+/** 字典缓存版本号：dictCache 是普通 Map（非响应式），加载完成后自增，驱动依赖它的 computed 重算 */
+const dictCacheVersion = ref(0)
+
 /** 正在进行的请求（防重复） */
 const pendingRequests = new Map<string, Promise<void>>()
 
@@ -37,6 +40,8 @@ export async function loadDictOptions(dictKey: string, forceRefresh = false): Pr
         dictCache.set(dictKey, [])
       }
     } finally {
+      // 无论成功/失败兜底，都通知依赖字典的 computed 重算，避免列表停留在原始值
+      dictCacheVersion.value += 1
       pendingRequests.delete(dictKey)
     }
   })()
@@ -99,6 +104,8 @@ export function useDictData(dictKeys: string[]) {
   const loading = ref(false)
 
   const dataMap = computed(() => {
+    // 读取版本号建立响应依赖，字典异步加载完成后列表能自动从原始值刷新为中文标签
+    void dictCacheVersion.value
     const map = new Map<string, SelectOption[]>()
     uniqueKeys.forEach(key => {
       const opts = dictCache.get(key)

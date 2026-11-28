@@ -155,6 +155,8 @@ const searchFields: FieldConfig[] = [
       { label: '计划待办', value: 'PLAN' },
       { label: '刷新热点', value: 'HOTSPOT_REFRESH' },
       { label: '盘中AI分析', value: 'AI_ANALYSIS' },
+      { label: '周复盘', value: 'WEEKLY_ANALYSIS' },
+      { label: '月复盘', value: 'MONTHLY_ANALYSIS' },
     ],
   },
   {
@@ -217,6 +219,8 @@ const pagedList = computed(() => {
 function taskTypeLabel(t?: string) {
   if (t === 'HOTSPOT_REFRESH') return '刷新热点'
   if (t === 'AI_ANALYSIS') return '盘中AI分析'
+  if (t === 'WEEKLY_ANALYSIS') return '周复盘'
+  if (t === 'MONTHLY_ANALYSIS') return '月复盘'
   return '计划待办'
 }
 

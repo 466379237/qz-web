@@ -109,6 +109,7 @@ declare module 'vue' {
     PreTradeReviewContent: typeof import('./src/components/PreTradeReview/PreTradeReviewContent.vue')['default']
     PreTradeReviewGate: typeof import('./src/components/PreTradeReview/PreTradeReviewGate.vue')['default']
     ProfitDrawdownChart: typeof import('./src/components/stock/ProfitDrawdownChart.vue')['default']
+    ReviewEventSupplementDialog: typeof import('./src/components/reviews/ReviewEventSupplementDialog.vue')['default']
     ReviewNoteView: typeof import('./src/components/reviews/ReviewNoteView.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

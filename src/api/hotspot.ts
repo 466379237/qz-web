@@ -112,10 +112,36 @@ export function aiQueryHotspots(data: HotspotAiQueryDto) {
   return post<HotspotAiQueryResult>('/investment/hotspots/ai-query', data, { timeout: 1800000 })
 }
 
-/** 周分析固定输出 JSON 结构（前端固定 HTML 模板渲染，缺失字段显示「暂无法确认」） */
+/** 统一复盘周期：周复盘 / 月复盘 */
+export type ReviewPeriod = 'week' | 'month'
+
+/** 统一周期复盘融合输出结构（三大块 + 决策摘要/个股评分/操作策略精华；缺失字段显示「暂无法确认」） */
 export interface WeeklyAnalysisReportData {
+  /** 复盘周期 week|month */
+  period?: ReviewPeriod
   /** 报告日期 YYYY-MM-DD */
   reportDate?: string
+  /** 回顾窗口起止 */
+  periodRange?: { start?: string; end?: string }
+  /** 块A：全市场热点板块/题材 */
+  hotspotSectors?: {
+    overview?: string
+    topSectors?: Array<{ name?: string; code?: string; changePct?: string; theme?: string; logic?: string }>
+    rotation?: string
+  }
+  /** 块B：自选关注池个股区间统计 */
+  watchlistStats?: {
+    summary?: string
+    stocks?: Array<{ code?: string; name?: string; periodReturn?: string; volatility?: string; maxDrawdown?: string; vsMarket?: string; comment?: string }>
+    comparison?: string
+  }
+  /** 块C：未来事件/政策/催化 + 跟踪方向（events/suggestedEvents 由服务端确定性注入） */
+  forwardEvents?: {
+    events?: Array<{ date?: string; title?: string; type?: string; impact?: string; sources?: string[] }>
+    suggestedEvents?: Array<{ date?: string; title?: string; type?: string; impact?: string; suggestedTarget?: 'calendar' | 'memo' }>
+    trackingDirection?: string
+    focusTargets?: Array<{ code?: string; name?: string; reason?: string }>
+  }
   /** ① 决策摘要 */
   decisionSummary?: {
     /** 看多 | 看空 | 震荡 */
@@ -202,7 +228,7 @@ export interface WeeklyAnalysisReportData {
     /** 评级，如 "积极关注" */
     rating?: string
   }>
-  /** ⑦ 下周操作策略 */
+  /** ⑦ 下周操作策略（旧结构，兼容历史报告） */
   nextWeekStrategy?: {
     /** 持仓比例 */
     positionRatio?: string
@@ -211,6 +237,13 @@ export interface WeeklyAnalysisReportData {
     /** 防御方向 */
     defenseDirection?: string
     /** 关键观察点 */
+    keyObservations?: string[]
+  }
+  /** ⑥ 操作策略（统一复盘，泛化下周/下月） */
+  nextPeriodStrategy?: {
+    positionRatio?: string
+    attackDirection?: string
+    defenseDirection?: string
     keyObservations?: string[]
   }
 }
@@ -228,8 +261,8 @@ export interface WeeklyAnalysisResult {
   result: AiModeRunResult
 }
 
-/** 调用周分析 AI 查询（刷新周度数据 + 交易团队模式报告，超时放宽到 30 分钟） */
-export function weeklyAnalysisHotspots(data: { question?: string }) {
+/** 调用统一周期复盘 AI 查询（period=week|month，刷新对应周期数据 + 融合报告，超时放宽到 30 分钟） */
+export function weeklyAnalysisHotspots(data: { question?: string; period?: ReviewPeriod }) {
   return post<WeeklyAnalysisResult>('/investment/hotspots/weekly-analysis', data, { timeout: 1800000 })
 }
 
@@ -237,6 +270,8 @@ export function weeklyAnalysisHotspots(data: { question?: string }) {
 export interface WeeklyAnalysisRunRecord {
   /** 执行日 YYYY-MM-DD */
   planDate: string
+  /** 复盘周期 week|month */
+  period?: ReviewPeriod
   /** SCHEDULE=定时 / MANUAL=手动 */
   source: 'SCHEDULE' | 'MANUAL'
   /** 权威数据时间 */
@@ -255,7 +290,7 @@ export interface WeeklyAnalysisRunRecord {
   generatedAt?: string | null
 }
 
-/** 读取最近一次周分析报告（定时/手动落库结果） */
-export function getLatestWeeklyAnalysis() {
-  return get<{ run: WeeklyAnalysisRunRecord | null }>('/investment/hotspots/weekly-analysis/latest')
+/** 读取最近一次指定周期的复盘报告（定时/手动落库结果） */
+export function getLatestWeeklyAnalysis(period: ReviewPeriod = 'week') {
+  return get<{ run: WeeklyAnalysisRunRecord | null }>('/investment/hotspots/weekly-analysis/latest', { period })
 }

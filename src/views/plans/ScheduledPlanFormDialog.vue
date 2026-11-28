@@ -26,6 +26,8 @@
             <el-option label="计划待办" value="PLAN" />
             <el-option label="刷新热点风向" value="HOTSPOT_REFRESH" />
             <el-option label="盘中AI分析" value="AI_ANALYSIS" />
+            <el-option label="周复盘" value="WEEKLY_ANALYSIS" />
+            <el-option label="月复盘" value="MONTHLY_ANALYSIS" />
           </el-select>
         </el-form-item>
 
@@ -85,6 +87,29 @@
           <el-form-item label="说明">
             <span style="font-size: 13px; color: var(--text-secondary);">
               到期执行完整「AI 查询」链路（拉数 + 个股短评 + 整页解读），写入服务端快照；打开热点页即可看到最新数据。
+            </span>
+          </el-form-item>
+        </template>
+
+        <template v-else-if="form.taskType === 'WEEKLY_ANALYSIS' || form.taskType === 'MONTHLY_ANALYSIS'">
+          <el-form-item label="周期类型">
+            <el-input :model-value="form.taskType === 'MONTHLY_ANALYSIS' ? '每月首个交易日' : '交易日（周一至周五）'" disabled />
+          </el-form-item>
+          <el-form-item label="执行时刻" prop="runTime">
+            <el-time-select
+              v-model="form.runTime"
+              start="09:00"
+              step="00:15"
+              end="15:00"
+              placeholder="选择时刻"
+              style="width: 100%;"
+            />
+          </el-form-item>
+          <el-form-item label="说明">
+            <span style="font-size: 13px; color: var(--text-secondary);">
+              {{ form.taskType === 'MONTHLY_ANALYSIS'
+                ? '每月首个交易日自动生成月复盘（热点板块/自选池统计/未来事件），写入复盘报告。'
+                : '每交易日自动生成周复盘（热点板块/自选池统计/未来事件），写入复盘报告。' }}
             </span>
           </el-form-item>
         </template>
@@ -332,6 +357,10 @@ function onTaskTypeChange() {
   if (form.taskType === 'AI_ANALYSIS') {
     form.recurType = 'WORKDAY'
     if (!form.runTime) form.runTime = '09:35'
+  }
+  if (form.taskType === 'WEEKLY_ANALYSIS' || form.taskType === 'MONTHLY_ANALYSIS') {
+    form.recurType = 'WORKDAY'
+    if (!form.runTime) form.runTime = '10:00'
   }
   formRef.value?.clearValidate()
 }

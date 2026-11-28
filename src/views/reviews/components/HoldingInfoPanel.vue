@@ -12,6 +12,15 @@
             <span class="stock-name">{{ currentHolding.stockName }}</span>
             <el-tag size="small" :type="currentSecurityTypeMeta.tagType">{{ currentSecurityTypeMeta.label }}</el-tag>
             <el-tag size="small" type="info">{{ currentHolding.stockCode }}</el-tag>
+            <!-- 违纪次数：点击查看该股票违纪明细（只读弹窗） -->
+            <el-tag
+              v-if="violationCount > 0"
+              size="small"
+              type="danger"
+              effect="plain"
+              class="stock-violation-tag"
+              @click="violationDialogVisible = true"
+            >违纪 {{ violationCount }}</el-tag>
             <!-- 复盘状态标签：仅展示草稿/已完成，未编辑状态不展示标签 -->
             <el-tag v-if="currentHolding.personalReviewStatus === 'DRAFT'" size="small" type="warning">草稿</el-tag>
             <el-tag v-else-if="currentHolding.personalReviewStatus === 'COMPLETED'" size="small" type="success">已完成</el-tag>
@@ -60,17 +69,27 @@
 
     <!-- 指标网格（收盘价/成本/警戒撤离价/最高盈利/档位/趋势等） -->
     <HoldingMetricsGrid @adjust-profit="emit('adjust-profit')" />
+
+    <!-- 违纪明细只读弹窗：由名称行「违纪 N」标签触发 -->
+    <DisciplineViolationDialog
+      v-model="violationDialogVisible"
+      :stock-name="currentHolding?.stockName || ''"
+      :stock-code="currentHolding?.stockCode || ''"
+      :violations="violations"
+    />
   </div>
 </template>
 
 <script setup>
 defineOptions({ name: 'HoldingInfoPanel' })
 
-import { computed, ref, nextTick, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { getSecurityTypeMeta } from '@/utils/securityType'
 import { getPriceDigits } from '@/utils/format'
 import { MARKET_STATUS_TAG_TYPE_MAP } from '@/constants/marketStatus'
+import { getDisciplineList } from '@/api/discipline'
 import HoldingMetricsGrid from './HoldingMetricsGrid.vue'
+import DisciplineViolationDialog from './DisciplineViolationDialog.vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 
 /** 点击「调整」按钮：由父页面打开调整最高盈利弹窗 */
@@ -99,6 +118,27 @@ const lastPriceText = computed(() => {
   if (!Number.isFinite(p) || p <= 0) return '-'
   return p.toFixed(getPriceDigits(currentHolding.value?.stockCode))
 })
+
+/* ========== 违纪次数：按当前股票拉取全部违纪记录，名称行展示次数，点击查看只读明细 ========== */
+const violations = ref([])
+const violationDialogVisible = ref(false)
+const violationCount = computed(() => violations.value.length)
+
+async function loadViolations(code) {
+  if (!code) {
+    violations.value = []
+    return
+  }
+  try {
+    const res = await getDisciplineList({ stockCode: code })
+    violations.value = res.data || []
+  } catch {
+    // 违纪明细属于辅助信息，加载失败静默降级，不影响复盘主流程
+    violations.value = []
+  }
+}
+
+watch(() => currentHolding.value?.stockCode, (code) => loadViolations(code), { immediate: true })
 
 /* ========== 持仓信息条滚动吸顶：滚出视口时冻结在顶栏+页签下方，全程保持可见 ========== */
 const isStuck = ref(false)
@@ -221,6 +261,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 违纪次数标签：可点击，提示可查看明细 */
+.stock-violation-tag {
+  cursor: pointer;
 }
 
 .stock-name {

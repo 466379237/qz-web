@@ -61,21 +61,25 @@ export default defineConfig(({ mode }) => {
     },
     // 预览服务器代理（npm run preview 时生效）
     preview: {
-      port: 4173,
+      port: 6173,
       proxy: {
         '/api': {
-          target: env.VITE_API_TARGET || 'http://localhost:3000',
+          target: env.VITE_API_TARGET || 'http://localhost:6080',
           changeOrigin: true,
+          // 转发真实客户端 IP，后端限流才能按 IP 分桶（否则本地全部落到 'local' 共用一个桶）
+          xfwd: true,
         },
       },
     },
     // 开发服务器代理（npm run dev 时生效）
     server: {
-      port: 3001,
+      port: 6081,
       proxy: {
         '/api': {
-          target: env.VITE_API_TARGET || 'http://localhost:3000',
+          target: env.VITE_API_TARGET || 'http://localhost:6080',
           changeOrigin: true,
+          // 转发真实客户端 IP，后端限流才能按 IP 分桶（否则本地全部落到 'local' 共用一个桶）
+          xfwd: true,
         },
       },
     },

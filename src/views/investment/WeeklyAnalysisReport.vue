@@ -1,105 +1,134 @@
 <!--
- * 周分析报告 — 固定 HTML 模板渲染
- * 由后端「周分析」智能体输出的固定 JSON（WeeklyAnalysisReportData）驱动，
+ * 统一周期复盘报告 — 固定 HTML 模板渲染（周/月由 report.period 驱动）
+ * 由后端「周期复盘」智能体输出的固定 JSON（WeeklyAnalysisReportData）驱动，
+ * 融合六区块：①决策摘要 ②热点板块/题材 ③自选池个股统计 ④未来事件与跟踪方向 ⑤个股综合评分 ⑥操作策略
  * 缺失字段统一显示「暂无法确认」，保证每次展示结构统一。
 -->
 <template>
   <div class="weekly-report">
-    <!-- ① 决策摘要（抽离为独立组件，与首页周分析卡片共用） -->
+    <!-- ① 决策摘要（抽离为独立组件，与首页复盘卡片共用） -->
     <WeeklyDecisionSummary :report="report" />
 
-    <!-- ② 五维数据速览 -->
-    <section v-if="fiveDimItems.length" class="weekly-report__section">
-      <h3 class="weekly-report__title">② 五维数据速览</h3>
-      <div class="dim-grid">
-        <div v-for="item in fiveDimItems" :key="item.key" class="dim-card">
-          <div class="dim-card__label">{{ item.label }}</div>
-          <div class="dim-card__value">{{ ua(item.value) }}</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ③ 市场多空辩论 -->
-    <section v-if="report.bullBearDebate" class="weekly-report__section">
-      <h3 class="weekly-report__title">③ 市场多空辩论</h3>
-      <div class="debate-grid">
-        <div class="debate-col debate-col--bull">
-          <div class="debate-col__title">🟢 多头理由</div>
-          <ul v-if="bullList.length" class="debate-col__list">
-            <li v-for="(reason, idx) in bullList" :key="idx">{{ reason }}</li>
-          </ul>
-          <p v-else class="debate-col__empty">暂无数据</p>
-        </div>
-        <div class="debate-col debate-col--bear">
-          <div class="debate-col__title">🔴 空头理由</div>
-          <ul v-if="bearList.length" class="debate-col__list">
-            <li v-for="(reason, idx) in bearList" :key="idx">{{ reason }}</li>
-          </ul>
-          <p v-else class="debate-col__empty">暂无数据</p>
-        </div>
-      </div>
-      <div v-if="debateVerdict" class="verdict">
-        <span class="verdict__label">研究主管判决</span>
-        <span class="verdict__text">{{ debateVerdict }}</span>
-      </div>
-    </section>
-
-    <!-- ④ 风险评估 -->
-    <section v-if="report.riskAssessment" class="weekly-report__section">
-      <h3 class="weekly-report__title">④ 风险评估</h3>
-      <div class="dim-grid">
-        <div v-if="riskItems.length" v-for="item in riskItems" :key="item.key" class="dim-card">
-          <div class="dim-card__label">{{ item.label }}</div>
-          <div class="dim-card__value">{{ ua(item.value) }}</div>
-        </div>
-      </div>
-      <div v-if="riskVerdict" class="verdict">
-        <span class="verdict__label">风险主管裁决</span>
-        <span class="verdict__text">{{ riskVerdict }}</span>
-      </div>
-    </section>
-
-    <!-- ⑤ 个股深度分析 -->
-    <section v-if="report.stockAnalysis" class="weekly-report__section">
-      <h3 class="weekly-report__title">⑤ 个股深度分析</h3>
-      <div v-if="report.stockAnalysis.length" class="table-wrap">
+    <!-- ② 热点板块/题材 -->
+    <section v-if="report.hotspotSectors" class="weekly-report__section">
+      <h3 class="weekly-report__title">② 热点板块/题材</h3>
+      <p v-if="periodRangeText" class="weekly-report__range">回顾窗口：{{ periodRangeText }}</p>
+      <p class="weekly-report__text">{{ ua(hotspotSectors.overview) }}</p>
+      <div v-if="topSectors.length" class="table-wrap">
         <table class="report-table">
           <thead>
             <tr>
+              <th>板块</th>
               <th>代码</th>
-              <th>名称</th>
-              <th>标签</th>
-              <th>优先级</th>
-              <th>周涨幅</th>
-              <th>技术面</th>
-              <th>资金面</th>
-              <th>催化事件</th>
-              <th>多空判断</th>
-              <th>操作建议</th>
+              <th>区间涨跌</th>
+              <th>题材</th>
+              <th>逻辑</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, idx) in report.stockAnalysis" :key="row.code || idx">
-              <td>{{ ua(row.code) }}</td>
+            <tr v-for="(row, idx) in topSectors" :key="row.code || row.name || idx">
               <td class="cell-strong">{{ ua(row.name) }}</td>
-              <td>{{ ua(row.tags) }}</td>
-              <td>{{ ua(row.priority) }}</td>
-              <td>{{ ua(row.weeklyChange) }}</td>
-              <td>{{ ua(row.trend) }}</td>
-              <td>{{ ua(row.capital) }}</td>
-              <td>{{ ua(row.catalyst) }}</td>
-              <td>{{ ua(row.judgment) }}</td>
-              <td>{{ ua(row.suggestion) }}</td>
+              <td>{{ ua(row.code) }}</td>
+              <td :class="pctClass(row.changePct)">{{ ua(row.changePct) }}</td>
+              <td>{{ ua(row.theme) }}</td>
+              <td>{{ ua(row.logic) }}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p v-else class="empty-tip">暂无数据</p>
+      <div v-if="hotspotSectors.rotation" class="verdict">
+        <span class="verdict__label">板块轮动</span>
+        <span class="verdict__text">{{ hotspotSectors.rotation }}</span>
+      </div>
     </section>
 
-    <!-- ⑥ 个股综合评分 -->
+    <!-- ③ 自选池个股统计 -->
+    <section v-if="report.watchlistStats" class="weekly-report__section">
+      <h3 class="weekly-report__title">③ 自选池个股统计</h3>
+      <p class="weekly-report__text">{{ ua(watchlistStats.summary) }}</p>
+      <div v-if="watchlistStocks.length" class="table-wrap">
+        <table class="report-table">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>代码</th>
+              <th>区间收益</th>
+              <th>波动率</th>
+              <th>最大回撤</th>
+              <th>相对大盘</th>
+              <th>点评</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, idx) in watchlistStocks" :key="row.code || idx">
+              <td class="cell-strong">{{ ua(row.name) }}</td>
+              <td>{{ ua(row.code) }}</td>
+              <td :class="pctClass(row.periodReturn)">{{ ua(row.periodReturn) }}</td>
+              <td>{{ ua(row.volatility) }}</td>
+              <td>{{ ua(row.maxDrawdown) }}</td>
+              <td :class="pctClass(row.vsMarket)">{{ ua(row.vsMarket) }}</td>
+              <td>{{ ua(row.comment) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="empty-tip">暂无数据</p>
+      <div v-if="watchlistStats.comparison" class="verdict">
+        <span class="verdict__label">对比结论</span>
+        <span class="verdict__text">{{ watchlistStats.comparison }}</span>
+      </div>
+    </section>
+
+    <!-- ④ 未来事件与跟踪方向 -->
+    <section v-if="report.forwardEvents" class="weekly-report__section">
+      <h3 class="weekly-report__title">④ 未来事件与跟踪方向</h3>
+      <!-- 日历/备忘录未记录的候选事件：打开补齐弹窗逐条/批量写入 -->
+      <el-button
+        v-if="pendingSuggestedRef.length"
+        type="warning"
+        plain
+        size="small"
+        class="weekly-report__supplement-btn"
+        @click="supplementVisibleRef = true"
+      >
+        发现 {{ pendingSuggestedRef.length }} 个日历/备忘录未记录的事件，点击补充
+      </el-button>
+      <el-timeline v-if="eventList.length" class="weekly-report__timeline">
+        <el-timeline-item
+          v-for="(ev, idx) in eventList"
+          :key="`${ev.date || ''}-${ev.title || ''}-${idx}`"
+          :timestamp="ua(ev.date)"
+          placement="top"
+        >
+          <div class="event-item__head">
+            <span class="event-item__title">{{ ua(ev.title) }}</span>
+            <el-tag v-if="ev.type" size="small">{{ ev.type }}</el-tag>
+          </div>
+          <p class="event-item__impact">{{ ua(ev.impact) }}</p>
+          <div v-if="ev.sources && ev.sources.length" class="event-item__sources">
+            <el-tag v-for="(src, sIdx) in ev.sources" :key="sIdx" size="small" type="info">
+              {{ src }}
+            </el-tag>
+          </div>
+        </el-timeline-item>
+      </el-timeline>
+      <p v-else class="empty-tip">暂无数据</p>
+      <div v-if="forwardEvents.trackingDirection" class="verdict">
+        <span class="verdict__label">跟踪方向</span>
+        <span class="verdict__text">{{ forwardEvents.trackingDirection }}</span>
+      </div>
+      <div v-if="focusTargets.length" class="strategy-block">
+        <div class="strategy-block__label">重点关注标的</div>
+        <ul class="strategy-block__list">
+          <li v-for="(t, idx) in focusTargets" :key="t.code || idx">{{ focusText(t) }}</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ⑤ 个股综合评分 -->
     <section v-if="report.stockScores" class="weekly-report__section">
-      <h3 class="weekly-report__title">⑥ 个股综合评分（合格线 6.0）</h3>
+      <h3 class="weekly-report__title">⑤ 个股综合评分（合格线 6.0）</h3>
       <div v-if="report.stockScores.length" class="table-wrap">
         <table class="report-table">
           <thead>
@@ -133,9 +162,9 @@
       <p v-else class="empty-tip">暂无数据</p>
     </section>
 
-    <!-- ⑦ 下周操作策略 -->
-    <section v-if="report.nextWeekStrategy" class="weekly-report__section">
-      <h3 class="weekly-report__title">⑦ 下周操作策略</h3>
+    <!-- ⑥ 操作策略（周期文案随 report.period 自适应：下周/下月） -->
+    <section v-if="report.nextPeriodStrategy" class="weekly-report__section">
+      <h3 class="weekly-report__title">⑥ {{ nextPeriodLabel }}操作策略</h3>
       <div class="summary-grid">
         <div class="summary-item">
           <div class="summary-item__label">持仓比例</div>
@@ -159,19 +188,38 @@
     </section>
 
     <p class="weekly-report__disclaimer">⚠️ 本报告由 AI 基于公开信息和实时数据整理，仅供参考，不构成投资建议。</p>
+
+    <!-- 事件补齐弹窗：添加成功后逐条移除候选并向父级抛出 events-added（可选刷新） -->
+    <ReviewEventSupplementDialog
+      v-model="supplementVisibleRef"
+      :suggested-events="pendingSuggestedRef"
+      :period="report.period || 'week'"
+      @added="handleEventAdded"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { WeeklyAnalysisReportData } from '@/api/hotspot'
 import WeeklyDecisionSummary from './WeeklyDecisionSummary.vue'
+import ReviewEventSupplementDialog from '@/components/reviews/ReviewEventSupplementDialog.vue'
 
 defineOptions({ name: 'WeeklyAnalysisReport' })
 
 const props = defineProps<{
   report: WeeklyAnalysisReportData
 }>()
+
+const emit = defineEmits<{
+  /** 补齐弹窗添加成功：父级可选刷新数据 */
+  (e: 'events-added'): void
+}>()
+
+/** 候选事件（与服务端注入的 forwardEvents.suggestedEvents 元素一致） */
+type SuggestedEvent = NonNullable<
+  NonNullable<WeeklyAnalysisReportData['forwardEvents']>['suggestedEvents']
+>[number]
 
 /** 空值兜底：统一显示「暂无法确认」 */
 function ua(value: string | number | null | undefined): string {
@@ -192,41 +240,62 @@ function scoreClass(total?: number): string {
   return Number(total) >= 6 ? 'score--up' : 'score--down'
 }
 
+/** 涨跌幅着色：解析文本首个数字，正红负绿（A 股红涨绿跌习惯），非数字不着色 */
+function pctClass(text?: string): string {
+  const num = parseFloat(String(text ?? ''))
+  if (Number.isNaN(num) || num === 0) return ''
+  return num > 0 ? 'score--up' : 'score--down'
+}
+
 /** 过滤空字符串的列表项 */
 function listText(list?: string[] | null): string[] {
   if (!Array.isArray(list)) return []
   return list.map((x) => String(x).trim()).filter(Boolean)
 }
 
-const debateVerdict = computed(() => props.report.bullBearDebate?.verdict ?? '')
-const bullList = computed(() => listText(props.report.bullBearDebate?.bullReasons))
-const bearList = computed(() => listText(props.report.bullBearDebate?.bearReasons))
-const riskVerdict = computed(() => props.report.riskAssessment?.verdict ?? '')
-const strategy = computed(() => props.report.nextWeekStrategy ?? {})
-const observationList = computed(() => listText(props.report.nextWeekStrategy?.keyObservations))
+/** 重点标的文案：名称(代码)：理由 */
+function focusText(t: { code?: string; name?: string; reason?: string }): string {
+  const label = t.code ? `${ua(t.name)}（${t.code}）` : ua(t.name)
+  return `${label}：${ua(t.reason)}`
+}
 
-/** 五维数据速览 4 个字段卡片 */
-const fiveDimItems = computed(() => {
-  const d = props.report.fiveDimensions
-  if (!d) return []
-  return [
-    { key: 'marketOverview', label: '市场概览', value: d.marketOverview },
-    { key: 'weeklyTech', label: '周线技术', value: d.weeklyTech },
-    { key: 'policyNews', label: '政策与事件', value: d.policyNews },
-    { key: 'capitalSentiment', label: '资金情绪', value: d.capitalSentiment },
-  ]
+const hotspotSectors = computed(() => props.report.hotspotSectors ?? {})
+const topSectors = computed(() => hotspotSectors.value.topSectors ?? [])
+const watchlistStats = computed(() => props.report.watchlistStats ?? {})
+const watchlistStocks = computed(() => watchlistStats.value.stocks ?? [])
+const forwardEvents = computed(() => props.report.forwardEvents ?? {})
+const eventList = computed(() => forwardEvents.value.events ?? [])
+const focusTargets = computed(() => forwardEvents.value.focusTargets ?? [])
+const strategy = computed(() => props.report.nextPeriodStrategy ?? {})
+const observationList = computed(() => listText(props.report.nextPeriodStrategy?.keyObservations))
+
+/** 周期文案：week→下周，month→下月 */
+const nextPeriodLabel = computed(() => (props.report.period === 'month' ? '下月' : '下周'))
+
+/** 回顾窗口起止（缺失端显示「暂无法确认」） */
+const periodRangeText = computed(() => {
+  const r = props.report.periodRange
+  if (!r || (!r.start && !r.end)) return ''
+  return `${ua(r.start)} ~ ${ua(r.end)}`
 })
 
-/** 风险评估三方卡片 */
-const riskItems = computed(() => {
-  const r = props.report.riskAssessment
-  if (!r) return []
-  return [
-    { key: 'aggressive', label: '🔥 激进派', value: r.aggressive },
-    { key: 'conservative', label: '🛡️ 保守派', value: r.conservative },
-    { key: 'neutral', label: '⚖️ 中性派', value: r.neutral },
-  ]
-})
+const supplementVisibleRef = ref(false)
+/** 本地剩余候选事件：添加成功后逐条移除，按钮数量实时递减 */
+const pendingSuggestedRef = ref<SuggestedEvent[]>([])
+
+watch(
+  () => props.report,
+  (r) => {
+    pendingSuggestedRef.value = [...(r.forwardEvents?.suggestedEvents ?? [])]
+  },
+  { immediate: true },
+)
+
+/** 弹窗添加成功：移除对应候选并通知父级（可选刷新） */
+function handleEventAdded(ev: SuggestedEvent) {
+  pendingSuggestedRef.value = pendingSuggestedRef.value.filter((e) => e !== ev)
+  emit('events-added')
+}
 </script>
 
 <style scoped>
@@ -244,6 +313,25 @@ const riskItems = computed(() => {
   margin: 0 0 10px;
   font-size: 14px;
   line-height: 1.4;
+}
+
+.weekly-report__range {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.weekly-report__text {
+  margin: 0 0 8px;
+}
+
+.weekly-report__supplement-btn {
+  margin-bottom: 10px;
+}
+
+.weekly-report__timeline {
+  margin: 4px 0 0;
+  padding-left: 2px;
 }
 
 /* 决策摘要 / 策略网格卡片 */
@@ -270,70 +358,29 @@ const riskItems = computed(() => {
   font-weight: 600;
 }
 
-/* 五维 / 风险卡片 */
-.dim-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
+/* 未来事件时间线条目 */
+.event-item__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.dim-card {
-  padding: 8px 10px;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color);
-  border-radius: 6px;
-}
-
-.dim-card__label {
-  margin-bottom: 2px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-/* 多空辩论两栏 */
-.debate-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.debate-col {
-  padding: 8px 10px;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color);
-  border-radius: 6px;
-}
-
-.debate-col__title {
-  margin-bottom: 4px;
+.event-item__title {
   font-weight: 600;
 }
 
-.debate-col--bull .debate-col__title {
-  color: var(--rise);
+.event-item__impact {
+  margin: 2px 0 0;
 }
 
-.debate-col--bear .debate-col__title {
-  color: var(--fall);
+.event-item__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
 }
 
-.debate-col__list,
-.strategy-block__list {
-  margin: 0;
-  padding-left: 10px;
-}
-
-.debate-col__list li + li,
-.strategy-block__list li + li {
-  margin-top: 2px;
-}
-
-.debate-col__empty {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-}
-
-/* 裁决条 */
+/* 结论条（轮动/对比/跟踪方向） */
 .verdict {
   display: flex;
   gap: 8px;
@@ -393,7 +440,7 @@ const riskItems = computed(() => {
   color: var(--el-text-color-secondary);
 }
 
-/* 下周策略观察点 */
+/* 策略观察点 / 重点标的 */
 .strategy-block {
   margin-top: 10px;
 }
@@ -404,16 +451,19 @@ const riskItems = computed(() => {
   color: var(--el-text-color-secondary);
 }
 
+.strategy-block__list {
+  margin: 0;
+  padding-left: 10px;
+}
+
+.strategy-block__list li + li {
+  margin-top: 2px;
+}
+
 /* 免责声明 */
 .weekly-report__disclaimer {
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-@media (max-width: 960px) {
-  .debate-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

@@ -138,12 +138,27 @@ const sectorOptions = computed(() => {
   return Array.from(set).map(name => ({ label: name, value: name }))
 })
 
-/** 查询栏字段配置（类型由路由锁定，不再提供筛选） */
+/** 查询栏字段配置（证券类型由路由锁定；此处提供股票类型 / ETF 主动被动等筛选） */
 const searchFields = computed<FieldConfig[]>(() => [
   { prop: 'stockCode', label: '股票代码', type: 'input', width: '150px', placeholder: '股票代码' },
   { prop: 'stockName', label: '股票名称', type: 'input', width: '150px', placeholder: '股票名称' },
   { prop: 'industry', label: '板块', type: 'tagsSelect', options: sectorOptions.value, width: '220px', placeholder: '选择/输入板块（可多选）' },
   { prop: 'stockSource', label: '股票来源', type: 'select', width: '140px', placeholder: '股票来源', dictKey: 'stock_source' },
+  { prop: 'stockType', label: '类型', type: 'select', width: '140px', placeholder: '类型', dictKey: 'stock_type' },
+  // ETF 主动/被动分类仅 ETF 页展示，且不落库（后端实时分类）
+  ...(lockedSecurityType.value === 'ETF'
+    ? [{
+        prop: 'etfType',
+        label: 'ETF类型',
+        type: 'select',
+        width: '120px',
+        placeholder: '主动/被动',
+        options: [
+          { label: '主动', value: 'ACTIVE' },
+          { label: '被动', value: 'PASSIVE' },
+        ],
+      } as FieldConfig]
+    : []),
 ])
 
 /** 查询条件 */
@@ -152,6 +167,8 @@ const filters = reactive({
   stockName: '',
   industry: [] as string[],
   stockSource: '',
+  stockType: '',
+  etfType: '',
 })
 
 /** ETF 主动/被动分类映射（仅 ETF 页使用；key=代码） */
@@ -315,6 +332,9 @@ function buildListParams() {
     stockName: filters.stockName || undefined,
     industry: filters.industry?.length ? filters.industry.join(',') : undefined,
     stockSource: filters.stockSource || undefined,
+    stockType: filters.stockType || undefined,
+    // ETF类型仅在 ETF 页传参，避免影响股票/转债查询
+    etfType: lockedSecurityType.value === 'ETF' ? (filters.etfType || undefined) : undefined,
     securityType: lockedSecurityType.value,
   }
 }
@@ -331,6 +351,8 @@ function handleReset() {
   filters.stockName = ''
   filters.industry = []
   filters.stockSource = ''
+  filters.stockType = ''
+  filters.etfType = ''
   store.page = 1
   store.fetchList(buildListParams())
 }
@@ -477,6 +499,8 @@ watch(lockedSecurityType, () => {
   filters.stockName = ''
   filters.industry = []
   filters.stockSource = ''
+  filters.stockType = ''
+  filters.etfType = ''
   store.page = 1
   store.fetchList(buildListParams())
   loadEtfTypes()
