@@ -19,6 +19,7 @@ import 'element-plus/theme-chalk/el-loading.css'
 import App from './App.vue'
 import router from './router'
 import { useAuthStore } from './stores/auth'
+import { useThemeStore } from './stores/theme'
 import { initTrack, markPageEnter, markPageLeave, track } from './utils/track'
 import { vTrack, vTrackExpose } from './directives/track'
 import './assets/styles/main.css'
@@ -28,6 +29,9 @@ const pinia = createPinia()
 
 app.use(pinia)
 app.use(router)
+
+/* 主题色：挂载前先按本地缓存上色，避免首屏/登录页出现默认色闪烁 */
+useThemeStore(pinia).applyCached()
 
 /* 埋点：全局错误捕获 + 指令注册 */
 app.directive('track', vTrack)

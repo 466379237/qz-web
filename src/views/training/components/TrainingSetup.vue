@@ -19,7 +19,7 @@
         type="warning"
         :closable="false"
         show-icon
-        title="当前展示的是本地缓存行情，实时行情暂时不可用"
+        :title="cacheAlertTitle"
         :description="cacheNote"
       />
 
@@ -127,12 +127,22 @@ const tipText = computed(() => {
   return `可用行情不足以展示训练前 ${market.value.leadBars} 日走势，请更换股票或缩短交易日数`
 })
 
-/** 缓存兜底说明：带上数据截至日期，避免用户误以为是实时行情 */
+/** 缓存告警标题：正常盘后缓存不暗示「实时行情不可用」，仅故障/配额兜底才提示 */
+const cacheAlertTitle = computed(() => {
+  const note = String(market.value?.dataNote || '')
+  return note ? '当前展示的是本地缓存行情，实时行情暂时不可用' : '当前展示的是本地缓存行情'
+})
+
+/** 缓存说明：按原因分三态，避免周末/盘后正常缓存被误标为「额度已用尽」 */
 const cacheNote = computed(() => {
   const m = market.value
   if (!m?.stale) return ''
   const date = m.lastBarDate ? `（数据截至 ${m.lastBarDate}）` : ''
-  return `行情服务今日额度已用尽${date}，训练仍可正常进行；恢复后会自动改回实时数据。`
+  const note = String(m.dataNote || '')
+  // 真实配额触顶兜底才提「额度」（后端 staleReason 带关键字）
+  if (note.includes('额度')) return `行情服务今日额度已用尽${date}，训练仍可正常进行；恢复后会自动改回实时数据。`
+  if (note) return `实时行情暂时不可用，已回退本地缓存${date}，训练仍可正常进行。`
+  return `当前为非交易时段，展示本地缓存行情${date}。`
 })
 
 /** 把行情链路的技术错误收敛成人话，避免 QUOTA_DAILY_EXCEEDED 等原始串透出 */

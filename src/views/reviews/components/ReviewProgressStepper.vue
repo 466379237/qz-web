@@ -161,7 +161,7 @@ const handleClick = (i) => {
   font-size: 14px;
   color: #fff;
   background: var(--el-color-primary);
-  box-shadow: 0 2px 6px rgba(56, 123, 255, 0.25);
+  box-shadow: 0 2px 6px rgba(var(--primary-rgb), 0.25);
 }
 
 .review-step--current .review-step__label {

@@ -93,6 +93,29 @@
       </BaseCard>
     </div>
 
+    <!-- 右侧外观设置：系统主题色（全系统统一，走专属面板而非通用配置列表） -->
+    <div v-else-if="activeGroup === 'appearance'" class="common-setting__main common-setting__main--appearance">
+      <el-alert
+        type="info"
+        show-icon
+        :closable="false"
+        class="appearance-hint"
+        title="主题色为全系统统一设置，切换后所有登录用户同步生效；当前主题会缓存到本地，刷新无明显闪烁。"
+      />
+      <BaseCard title="系统主题色" class="appearance-panel">
+        <ThemePresetGrid
+          :model-value="themeStore.themeKey"
+          :disabled="themeStore.saving"
+          @select="handleThemeSelect"
+        />
+        <template #footer>
+          <span class="appearance-panel__legend">
+            当前主题：{{ themeStore.currentPreset.name }}（{{ themeStore.currentPreset.desc }}）
+          </span>
+        </template>
+      </BaseCard>
+    </div>
+
     <!-- 右侧配置列表（首页配置除外，其余通用配置走此列表） -->
     <div v-else class="common-setting__main">
       <SearchBar
@@ -188,6 +211,9 @@ import { getAiModes } from '@/api/aiMode'
 import { getAiModels } from '@/api/aiModel'
 import { SearchBar, BaseCard, BaseTable, EditDialog } from '@/components/base'
 import type { FieldConfig, ColumnConfig } from '@/components/base'
+import ThemePresetGrid from '@/components/theme/ThemePresetGrid.vue'
+import { useThemeStore } from '@/stores/theme'
+import { THEME_CONFIG_KEY, type ThemeKey } from '@/constants/theme'
 import type { AiModeRecord, AiModelRecord } from '@/types'
 import { setTrackEnabled } from '@/utils/track'
 import {
@@ -235,6 +261,8 @@ const CHAT_AI_MODE_CONFIG_KEY = 'chat_ai_mode_id'
 /** 聊天窗口选用的大模型配置键（空=跟随智能体/全局默认） */
 const CHAT_AI_MODEL_CONFIG_KEY = 'chat_ai_model_id'
 
+const themeStore = useThemeStore()
+
 const configs = ref<any[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -253,6 +281,7 @@ const activeGroup = ref('all')
 /** 已知分组映射（含未知组兜底时用原始 key） */
 const GROUP_MAP: Record<string, string> = {
   system: '系统参数',
+  appearance: '外观设置',
   notification: '通知设置',
   grid_trading: '网格交易',
   ai: 'AI 设置',
@@ -263,7 +292,7 @@ const GROUP_MAP: Record<string, string> = {
 }
 
 /** 已知分组展示顺序 */
-const KNOWN_GROUP_ORDER = ['system', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot', 'sector', 'home']
+const KNOWN_GROUP_ORDER = ['system', 'appearance', 'notification', 'grid_trading', 'ai', 'holding', 'hotspot', 'sector', 'home']
 
 function groupLabel(key: string) {
   return GROUP_MAP[key] || key
@@ -502,7 +531,10 @@ const filters = ref({ searchQuery: '', keyword: '' })
 
 /** 按当前分组筛选后的列表 */
 const groupFilteredConfigs = computed(() => {
-  if (activeGroup.value === 'all') return configs.value
+  if (activeGroup.value === 'all') {
+    // 主题色配置走「外观设置」专属面板，不在通用列表以原始文本呈现，避免被误改
+    return configs.value.filter((item) => item.configKey !== THEME_CONFIG_KEY)
+  }
   return configs.value.filter((item) => item.configGroup === activeGroup.value)
 })
 
@@ -686,6 +718,11 @@ async function saveHomeOrder() {
   }
 }
 
+/** 切换系统主题色：store 内部完成即时生效与落库，失败自动回滚 */
+async function handleThemeSelect(key: ThemeKey) {
+  await themeStore.saveTheme(key)
+}
+
 watch(activeGroup, async (key) => {
   if (key === 'home') {
     await loadHomeOrder()
@@ -695,6 +732,8 @@ watch(activeGroup, async (key) => {
   } else {
     // 离开首页配置分组时销毁拖拽实例
     destroyHomeSortable()
+    // 进入外观设置时确保与后端主题同步（store 内幂等，重复调用直接返回）
+    if (key === 'appearance') themeStore.loadFromServer()
   }
 })
 
@@ -992,6 +1031,18 @@ onMounted(async () => {
 .common-setting__main {
   flex: 1;
   min-width: 0;
+}
+
+/* 外观设置 · 系统主题色 */
+.appearance-hint {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.appearance-panel__legend {
+  font-size: 12px;
+  color: var(--text-tertiary);
 }
 
 /* 首页配置 · 专属排序面板 */

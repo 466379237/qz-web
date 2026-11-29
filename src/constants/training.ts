@@ -155,11 +155,29 @@ export const TRAINING_RANGE_OPTIONS = [
   { label: '60 个交易日', value: 60 },
 ]
 
-/** 播放倍速 */
+/** 播放倍速（已下线，保留常量仅供历史代码引用；新 UI 改用半场时长） */
 export const TRAINING_SPEED_OPTIONS = [0.5, 1, 2, 4]
 
-/** 播放基准间隔（毫秒），实际间隔 = 基准 / 倍速 */
+/** 播放基准间隔（毫秒）：仅日K兜底模式使用（分时不可用时） */
 export const TRAINING_PLAY_BASE_MS = 1200
+
+/** 每半场 5 分钟档数（09:30–11:30 / 13:00–15:00 各 24 档） */
+export const TRAINING_MINUTE_BARS_PER_HALF = 24
+
+/** 半场播放时长档位（秒）：默认 120s → 每档 5s */
+export const TRAINING_HALF_DURATION_OPTIONS = [60, 120, 180, 240]
+
+/** 半场播放时长默认值（秒） */
+export const TRAINING_HALF_DURATION_DEFAULT = 120
+
+/** 半场时长本地偏好 key（只影响播放手感，不参与训练结果） */
+export const TRAINING_HALF_DURATION_STORAGE_KEY = 'training_half_duration_sec'
+
+/** 分时开关配置 key（由系统配置下发，默认关闭时回退日K播放） */
+export const TRAINING_MINUTE_FLAG_KEY = 'training_minute_playback_enabled'
+
+/** 打开交易弹窗时的自动暂停时长（秒） */
+export const TRAINING_TRADE_PAUSE_SEC = 10
 
 /** 行情走势工具栏指标选项（顺序即展示顺序） */
 export const TRAINING_KLINE_INDICATORS = [

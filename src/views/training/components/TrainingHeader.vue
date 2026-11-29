@@ -1,5 +1,6 @@
 <!--
- * 训练控制条：进度 + 下一日 / 快进 5 日 / 播放暂停 / 倍速 / 新训练
+ * 训练控制条：进度 + 场次/时刻 + 下一日 / 快进 5 日 / 播放暂停 / 半场时长 / 交易 / 新训练
+ * 分时模式下播放中禁止跳日：必须先播完当日，避免撮合与画面不一致。
 -->
 <template>
   <div class="training-header">
@@ -15,21 +16,32 @@
     <div class="training-header__mid">
       <span class="progress-text">第 {{ progress.index }} / {{ progress.total }} 日</span>
       <span class="progress-date">{{ session.cursorDate }}</span>
+      <template v-if="minuteMode">
+        <span class="progress-divider" aria-hidden="true" />
+        <span class="progress-half">{{ halfLabel }}</span>
+        <span class="progress-clock">{{ clockText }}</span>
+      </template>
     </div>
 
     <div class="training-header__right">
       <el-button size="small" :disabled="disabledNext" @click="emit('next')">下一日</el-button>
       <el-button size="small" :disabled="disabledNext" @click="emit('fast')">快进 5 日</el-button>
-      <el-button size="small" type="primary" :disabled="disabledNext" @click="emit('toggle')">
+      <el-button size="small" type="primary" :disabled="disabledPlay" @click="emit('toggle')">
         {{ playing ? '暂停' : '播放' }}
       </el-button>
       <el-select
-        :model-value="speed"
+        v-if="minuteMode"
+        :model-value="halfDuration"
         size="small"
-        style="width: 84px"
-        @update:model-value="handleSpeed"
+        style="width: 116px"
+        @update:model-value="handleDuration"
       >
-        <el-option v-for="item in TRAINING_SPEED_OPTIONS" :key="item" :label="`${item}×`" :value="item" />
+        <el-option
+          v-for="item in TRAINING_HALF_DURATION_OPTIONS"
+          :key="item"
+          :label="`半场 ${item} 秒`"
+          :value="item"
+        />
       </el-select>
       <el-button
         size="small"
@@ -47,7 +59,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { TRAINING_SPEED_OPTIONS } from '@/constants/training'
+import { TRAINING_HALF_DURATION_OPTIONS } from '@/constants/training'
 import type { TrainingSession } from '@/types'
 
 defineOptions({ name: 'TrainingHeader' })
@@ -56,7 +68,11 @@ const props = defineProps<{
   session: TrainingSession
   progress: { index: number; total: number }
   playing: boolean
-  speed: number
+  /** 是否处于分时模式（关闭开关时隐藏分时相关控件） */
+  minuteMode: boolean
+  halfDuration: number
+  halfLabel: string
+  clockText: string
   loading: boolean
 }>()
 
@@ -64,18 +80,23 @@ const emit = defineEmits<{
   next: []
   fast: []
   toggle: []
-  speed: [value: number]
+  halfDuration: [value: number]
   reset: []
   openTrade: []
 }>()
 
-/** 已结束或已到末日，都不能再推进 */
+/** 已结束或已到末日，都不能再推进；分时播放中也不允许跳日 */
 const disabledNext = computed(
-  () => props.session.status === 'ENDED' || props.progress.index >= props.progress.total,
+  () => props.session.status === 'ENDED'
+    || props.progress.index >= props.progress.total
+    || props.playing,
 )
 
-function handleSpeed(value: number): void {
-  emit('speed', value)
+/** 播放按钮：结束后不可播放；结算中由父级 loading 控制 */
+const disabledPlay = computed(() => props.session.status === 'ENDED' || props.loading)
+
+function handleDuration(value: number): void {
+  emit('halfDuration', value)
 }
 </script>
 
@@ -113,5 +134,19 @@ function handleSpeed(value: number): void {
 .progress-date {
   font-size: 12px;
   color: var(--text-secondary);
+}
+.progress-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+}
+.progress-half {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.progress-clock {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 </style>

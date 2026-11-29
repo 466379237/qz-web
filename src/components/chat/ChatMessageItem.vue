@@ -216,19 +216,19 @@ async function share() {
   font-weight: 600;
 }
 .chat-msg__avatar--user {
-  background: #387bff;
+  background: var(--el-color-primary);
   color: #fff;
 }
 .chat-msg__avatar--assistant {
-  background: #eef3ff;
-  color: #387bff;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
 }
 .chat-msg__body {
   max-width: calc(100% - 40px);
   min-width: 0;
 }
 .chat-msg__user {
-  background: #387bff;
+  background: var(--el-color-primary);
   color: #fff;
   padding: 8px 12px;
   border-radius: 10px 2px 10px 10px;

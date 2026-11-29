@@ -3,6 +3,7 @@ import type {
   CreateTrainingOrderDto,
   CreateTrainingSessionDto,
   TrainingMarket,
+  TrainingMinuteSeries,
   TrainingSessionSummary,
   TrainingSessionView,
 } from '@/types'
@@ -33,6 +34,14 @@ export function getTrainingSession(uuid: string) {
 /** 推进交易日：days=1 或 5 */
 export function advanceTrainingSession(uuid: string, days: 1 | 5) {
   return post<TrainingSessionView>(`/training/sessions/${uuid}/advance`, { days })
+}
+
+/**
+ * 单日 5 分钟分时（服务端校验 date <= 游标日）
+ * 训练回放只需按日懒加载，不能一次性取整段，避免暴露未来行情
+ */
+export function getTrainingMinutes(uuid: string, date: string) {
+  return get<TrainingMinuteSeries>(`/training/sessions/${uuid}/minutes`, { date })
 }
 
 /** 手动买卖（按当前交易日收盘价成交） */

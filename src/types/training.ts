@@ -245,3 +245,44 @@ export interface CreateTrainingOrderDto {
   maxFills?: number
   params?: Record<string, any>
 }
+
+/** 分时单档（5 分钟K，time 为区间结束时刻） */
+export interface TrainingMinutePoint {
+  time: string
+  open: number
+  high: number
+  low: number
+  close: number
+  /** 成交量（手） */
+  volume: number
+  amount: number
+}
+
+/** 盘中触价提示（后端预计算；仅示意，成交仍以收盘撮合为准） */
+export interface TrainingMinuteTrigger {
+  orderId: number
+  mode: string
+  side: 'buy' | 'sell'
+  /** 触发所在档时刻 HH:mm */
+  time: string
+  /** 条件单触发价 */
+  triggerPrice: number
+  /** 触发档收盘价 */
+  barPrice: number
+}
+
+/** 单日分时序列（后端 GET /training/sessions/:uuid/minutes） */
+export interface TrainingMinuteSeries {
+  code: string
+  date: string
+  granularity: '5m' | '1m'
+  /** 当日开盘价（曲线基准） */
+  open: number
+  /** sina-5m / eastmoney-5m / synthetic */
+  source: string
+  /** 是否日K插值示意（前端必须标注"示意"） */
+  synthetic: boolean
+  points: TrainingMinutePoint[]
+  /** 当日盘中触价提示（仅游标日下发） */
+  triggers?: TrainingMinuteTrigger[]
+}

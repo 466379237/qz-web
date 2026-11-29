@@ -63,13 +63,16 @@
       <TrainingHeader
         :session="view.session"
         :progress="view.progress"
-        :playing="playing"
-        :speed="speed"
-        :loading="loading"
-        @next="advance(1)"
-        @fast="advance(5)"
-        @toggle="togglePlay"
-        @speed="setSpeed"
+        :playing="isPlaying"
+        :minute-mode="minuteEnabled"
+        :half-duration="halfDurationSec"
+        :half-label="halfLabel"
+        :clock-text="clockText"
+        :loading="loading || playPhase === 'settling' || playPhase === 'waitingConfirm'"
+        @next="handleAdvanceDay(1)"
+        @fast="handleAdvanceDay(5)"
+        @toggle="handleTogglePlay"
+        @half-duration="setHalfDuration"
         @reset="handleRestart"
         @open-trade="tradeDialogVisible = true"
       />
@@ -79,7 +82,25 @@
       <div class="training-body">
         <div class="training-body__main">
           <TrainingCard title="行情走势" storage-key="kline">
-            <TrainingKline :bars="view.bars" :lead-bars="view.leadBars" />
+            <template #extra>
+              <div v-if="minuteEnabled" class="chart-switch">
+                <el-radio-group v-model="chartMode" size="small">
+                  <el-radio-button label="kline">日K</el-radio-button>
+                  <el-radio-button label="minute">分时</el-radio-button>
+                </el-radio-group>
+                <span v-if="minuteError" class="muted">{{ minuteError }}</span>
+              </div>
+            </template>
+            <TrainingMinuteChart
+              v-if="minuteEnabled && chartMode === 'minute'"
+              :points="revealedPoints"
+              :prev-close="currentPrevClose"
+              :synthetic="minuteSynthetic"
+              :source="minuteSeries?.source || ''"
+              :half="playHalf"
+              :clock-text="clockText"
+            />
+            <TrainingKline v-else :bars="view.bars" :lead-bars="view.leadBars" />
           </TrainingCard>
           <TrainingCard title="交易日格子" storage-key="dayGrid">
             <template #extra><span class="muted">收盘后账户快照</span></template>
@@ -111,11 +132,18 @@
         v-model:tab="tradeTab"
         :session="view.session"
         :close="currentClose"
-        :price="currentClose"
+        :price="tradePrice"
         :prev-close="currentPrevClose"
+        :pause-remain-sec="tradePauseRemain"
         :disabled="ended || loading"
         @trade="handleTrade"
         @submit-order="handleSubmitOrder"
+      />
+
+      <ConditionTriggerDialog
+        :triggers="activeTriggers"
+        :stock-code="view.session.stockCode"
+        @close="acknowledgeTriggers"
       />
 
       <EndDialog
@@ -136,12 +164,15 @@ import TrainingHeader from './components/TrainingHeader.vue'
 import AssetBar from './components/AssetBar.vue'
 import TrainingCard from './components/TrainingCard.vue'
 import TrainingKline from './components/TrainingKline.vue'
+import TrainingMinuteChart from './components/TrainingMinuteChart.vue'
 import TradingDayGrid from './components/TradingDayGrid.vue'
 import OrderListPanel from './components/OrderListPanel.vue'
 import TrainingStats from './components/TrainingStats.vue'
 import TradingDialog from './components/TradingDialog.vue'
+import ConditionTriggerDialog from './components/ConditionTriggerDialog.vue'
 import EndDialog from './components/EndDialog.vue'
 import { useTrainingSession } from '@/composables/useTrainingSession'
+import { useTrainingPlayback } from '@/composables/useTrainingPlayback'
 import {
   abandonTrainingSession,
   createTrainingSession,
@@ -154,21 +185,47 @@ defineOptions({ name: 'TrainingPage' })
 const {
   view,
   loading,
-  playing,
-  speed,
   ended,
   endDialogVisible,
   load,
   setView,
   advance,
-  togglePlay,
-  setSpeed,
   trade,
   submitOrder,
   cancelOrder,
   extendOrder,
   abandon,
 } = useTrainingSession()
+
+/** 分时播放引擎：两场节奏 + 当日结算，撮合仍由服务端 advance 负责 */
+const {
+  enabled: minuteEnabled,
+  mode: playMode,
+  phase: playPhase,
+  half: playHalf,
+  series: minuteSeries,
+  minuteError,
+  halfDurationSec,
+  revealedPoints,
+  currentPoint,
+  synthetic: minuteSynthetic,
+  clockText,
+  halfLabel,
+  isPlaying,
+  tradePauseRemain,
+  activeTriggers,
+  loadFlag,
+  toggle,
+  pauseForTrade,
+  resumeFromTrade,
+  acknowledgeTriggers,
+  setHalfDuration,
+  handleAdvance,
+  reset: resetPlayback,
+} = useTrainingPlayback({ view, loading, advance })
+
+/** 图表模式：播放时自动切分时，停播保持分时，可手动切回日K */
+const chartMode = ref<'kline' | 'minute'>('kline')
 
 const creating = ref(false)
 const historyLoading = ref(false)
@@ -187,6 +244,15 @@ const currentClose = computed(() => {
 const currentPrevClose = computed(() => {
   const bars = view.value?.bars || []
   return bars.length ? bars[bars.length - 1].prevClose : 0
+})
+
+/**
+ * 交易弹窗使用价格：播放中取当前分时档收盘价，否则取当日收盘价。
+ * 手动交易成交价仍是收盘价（见 ManualTradePanel 提示），此处只影响展示与条件单默认价。
+ */
+const tradePrice = computed(() => {
+  const minutePrice = currentPoint.value?.close
+  return typeof minutePrice === 'number' && minutePrice > 0 ? minutePrice : currentClose.value
 })
 
 const activeOrderCount = computed(
@@ -218,6 +284,19 @@ async function handleStart(dto: CreateTrainingSessionDto): Promise<void> {
   } finally {
     creating.value = false
   }
+}
+
+/** 播放/暂停：只要走分时模式，就把图表切到分时（需求：点播放切分时） */
+async function handleTogglePlay(): Promise<void> {
+  await toggle()
+  if (playMode.value === 'minute') chartMode.value = 'minute'
+  // 分时不可用（超窗且关闭示意 / 接口失败）→ 回到日K并保留错误提示，避免空图播放
+  else if (minuteError.value) chartMode.value = 'kline'
+}
+
+/** 下一日 / 快进 5 日：播放中由控制条禁用，推进后清空当日分时 */
+function handleAdvanceDay(days: 1 | 5): void {
+  void handleAdvance(days)
 }
 
 async function handleTrade(side: 'buy' | 'sell', qty: number): Promise<void> {
@@ -269,6 +348,8 @@ async function handleRestart(): Promise<void> {
     }
   }
   await abandon()
+  resetPlayback()
+  chartMode.value = 'kline'
   setView(null)
   endDialogVisible.value = false
   loadHistory()
@@ -279,11 +360,21 @@ watch(ended, (value) => {
   if (value) tradeDialogVisible.value = false
 })
 
+/** 打开交易弹窗自动暂停播放，10 秒后自动继续；关闭则立即继续 */
+watch(tradeDialogVisible, (open) => {
+  if (open) pauseForTrade()
+  else resumeFromTrade()
+})
+
 function money(value: number): string {
   return `¥${(value ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-onMounted(loadHistory)
+onMounted(() => {
+  loadHistory()
+  // 开关由系统配置控制；关闭时完全回退日K播放，不请求分时接口
+  void loadFlag()
+})
 </script>
 
 <style scoped>
@@ -316,6 +407,11 @@ onMounted(loadHistory)
 .muted {
   font-size: 12px;
   color: var(--text-secondary);
+}
+.chart-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .up {
   color: var(--el-color-danger);

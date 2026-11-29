@@ -972,7 +972,7 @@ onUnmounted(() => {
 .sector-card--selected {
   border-color: var(--info);
   box-shadow: 0 0 0 1px var(--info) inset;
-  background: rgba(56, 123, 255, 0.06);
+  background: rgba(var(--primary-rgb), 0.06);
 }
 
 .sector-card--disabled {

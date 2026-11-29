@@ -84,8 +84,8 @@
     </el-aside>
 
     <el-container style="flex: 1; overflow: hidden;" direction="vertical">
-      <!-- 顶部栏 -->
-      <el-header style="background: var(--header); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; height: 56px; flex-shrink: 0;">
+      <!-- 顶部栏：背景与多页签栏同取主题主色阶，切换主题时整块头部一起变色 -->
+      <el-header style="background: var(--el-color-primary-light-7); border-bottom: 1px solid var(--el-color-primary-light-5); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; height: 56px; flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 12px;">
           <el-icon @click="isCollapse = !isCollapse" style="cursor: pointer; font-size: 18px;"><Fold /></el-icon>
           <h2 style="font-size: 18px; font-weight: 500;">{{ pageTitle }}</h2>
@@ -99,6 +99,7 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item @click="themeDialogVisible = true">主题色</el-dropdown-item>
                 <el-dropdown-item @click="passwordDialogVisible = true">修改密码</el-dropdown-item>
                 <el-dropdown-item @click="handleLogout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -148,6 +149,9 @@
       </template>
     </el-dialog>
 
+    <!-- 主题色选择：顶栏快捷入口 -->
+    <ThemePickerDialog v-model="themeDialogVisible" />
+
     <!-- AI 聊天悬浮窗：全站可用 -->
     <ChatWidget />
   </el-container>
@@ -158,9 +162,11 @@ import { ref, computed, onMounted, watch, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import ChatWidget from '@/components/chat/ChatWidget.vue'
+import ThemePickerDialog from '@/components/theme/ThemePickerDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useLayoutStore } from '@/stores/layout'
 import { useTabsStore } from '@/stores/tabs'
+import { useThemeStore } from '@/stores/theme'
 import TagsView from '@/components/TagsView.vue'
 import PlanReminderHost from '@/components/PlanReminder/PlanReminderHost.vue'
 import TradingAlertHost from '@/components/TradingAlert/TradingAlertHost.vue'
@@ -175,7 +181,10 @@ const router = useRouter()
 const authStore = useAuthStore()
 const layoutStore = useLayoutStore()
 const tabsStore = useTabsStore()
+const themeStore = useThemeStore()
 const isCollapse = ref(false)
+/* 主题色弹窗显隐 */
+const themeDialogVisible = ref(false)
 /* 顶部栏最后更新时间 */
 const lastUpdateTime = ref('')
 
@@ -289,6 +298,8 @@ function updateTime() {
 onMounted(() => {
   updateTime()
   tabsStore.addTab(route)
+  // 登录后同步后端保存的全系统主题色（失败静默，保留本地缓存主题）
+  themeStore.loadFromServer()
 })
 
 /* 路由切换时更新时间，并登记页签 */
@@ -361,7 +372,7 @@ async function handleLogout() {
 }
 
 .el-menu-item.is-active {
-  background: rgba(56, 123, 255, 0.15) !important;
+  background: rgba(var(--primary-rgb), 0.15) !important;
   border-right: 3px solid var(--info);
 }
 </style>

@@ -21,7 +21,7 @@
       <el-button size="small" type="success" :disabled="disabled" @click="submit('sell')">卖出</el-button>
     </div>
     <div class="trade-hint">
-      按收盘价 ¥{{ close }} 成交 · 最多可买 {{ maxBuyQty }} 股 · 可卖 {{ maxSellable }} 股（占用 {{ session.reservedPosition }} 股）
+      按当日收盘价 ¥{{ close }} 成交（当前分时价 ¥{{ currentText }} 仅作决策参考）· 最多可买 {{ maxBuyQty }} 股 · 可卖 {{ maxSellable }} 股（占用 {{ session.reservedPosition }} 股）
     </div>
   </div>
 </template>
@@ -29,6 +29,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { priceDigitsOf } from '@/utils/trainingGrid'
 import type { TrainingSession } from '@/types'
 
 defineOptions({ name: 'TrainingManualTrade' })
@@ -36,6 +37,8 @@ defineOptions({ name: 'TrainingManualTrade' })
 const props = defineProps<{
   session: TrainingSession
   close: number
+  /** 当前分时价：仅展示，手动交易仍以收盘价成交（一期口径） */
+  currentPrice?: number
   disabled: boolean
 }>()
 
@@ -43,6 +46,10 @@ const emit = defineEmits<{ trade: [side: 'buy' | 'sell', qty: number] }>()
 
 const buyQty = ref<number | undefined>(undefined)
 const sellQty = ref<number | undefined>(undefined)
+
+const currentText = computed(() =>
+  (Number(props.currentPrice) || 0).toFixed(priceDigitsOf(props.session.stockCode)),
+)
 
 const maxSellable = computed(() =>
   Math.max(0, props.session.availablePosition - props.session.reservedPosition),

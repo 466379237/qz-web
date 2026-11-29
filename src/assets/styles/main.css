@@ -31,6 +31,7 @@
   /* ========== 状态色 - 信息/主色 - 源力 primary-yuanliBlue ========== */
   --info: #387bff;                    /* 源力 primary-yuanliBlue-5 (isPrimary) */
   --info-light: #ebf1ff;              /* 源力 primary-yuanliBlue-2 */
+  --primary-rgb: 56, 123, 255;        /* 主色 RGB 分量：供 rgba(var(--primary-rgb), .15) 半透明场景使用（跟随主题切换） */
 
   /* ========== 状态色 - 成功 - 源力 status-yuanliSuccess ========== */
   --success: #1ebf6f;                 /* 源力 status-yuanliSuccess-5 (isPrimary) */

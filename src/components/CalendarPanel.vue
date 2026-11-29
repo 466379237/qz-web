@@ -277,7 +277,7 @@ function handleDblclick(dateStr: string) {
   border-radius: 10px;
   min-width: 16px;
   text-align: center;
-  box-shadow: 0 1px 3px rgba(56, 123, 255, 0.3);
+  box-shadow: 0 1px 3px rgba(var(--primary-rgb), 0.3);
 }
 
 /* ========== 计划列表 ========== */

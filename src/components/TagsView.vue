@@ -124,8 +124,9 @@ onBeforeUnmount(() => {
   position: relative;
   flex-shrink: 0;
   height: 36px;
-  background: var(--header);
-  border-bottom: 1px solid var(--border);
+  /* 底纹取主题主色阶：切换「正常/轻松/警戒」时整条页签栏一起变色，主题变化更直观 */
+  background: var(--el-color-primary-light-7);
+  border-bottom: 1px solid var(--el-color-primary-light-5);
   padding: 0 12px;
 }
 
@@ -165,7 +166,7 @@ onBeforeUnmount(() => {
 
 .tags-view__item:hover {
   color: var(--info);
-  background: rgba(56, 123, 255, 0.04);
+  background: rgba(var(--primary-rgb), 0.1);
 }
 
 .tags-view__item.is-active {
@@ -230,7 +231,7 @@ onBeforeUnmount(() => {
 }
 
 .tags-view__menu li:hover {
-  background: rgba(56, 123, 255, 0.08);
+  background: rgba(var(--primary-rgb), 0.08);
   color: var(--info);
 }
 </style>

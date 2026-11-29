@@ -240,13 +240,13 @@ defineExpose({ refresh })
 
 .floating-toc__item:hover {
   color: var(--info, var(--info));
-  background: rgba(56, 123, 255, 0.06);
+  background: rgba(var(--primary-rgb), 0.06);
 }
 
 .floating-toc__item.is-active {
   color: var(--info, var(--info));
   font-weight: 600;
-  background: rgba(56, 123, 255, 0.1);
+  background: rgba(var(--primary-rgb), 0.1);
   border-right: 3px solid var(--info, var(--info));
 }
 
@@ -270,7 +270,7 @@ defineExpose({ refresh })
 
 .floating-toc__subitem:hover {
   color: var(--info, var(--info));
-  background: rgba(56, 123, 255, 0.06);
+  background: rgba(var(--primary-rgb), 0.06);
 }
 
 .floating-toc__subitem.is-active {
