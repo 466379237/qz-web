@@ -116,6 +116,7 @@
               :stock-code="view.session.stockCode"
               @cancel="cancelOrder"
               @extend="extendOrder"
+              @resume-buy="resumeBuy"
             />
           </TrainingCard>
         </div>
@@ -194,6 +195,7 @@ const {
   submitOrder,
   cancelOrder,
   extendOrder,
+  resumeBuy,
   abandon,
 } = useTrainingSession()
 

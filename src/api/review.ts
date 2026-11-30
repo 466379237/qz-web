@@ -1,4 +1,4 @@
-import { get, post, put as putReq, del } from './request'
+﻿import { get, post, put as putReq, del } from './request'
 import type { ReviewRecord, CreateReviewDto, UpdateReviewDto, UpdateHoldingNoteDto, SavePersonalReviewsDto, PaginatedData, ChannelHoldingCheck, StopLossWatchAnalysis, ActiveEtfCheck, ActiveEtfCheckStatus } from '@/types'
 import type { AxiosRequestConfig } from 'axios'
 
@@ -187,4 +187,45 @@ export function runChannelHoldingCheckAi(reviewId: number | string) {
   const config: AxiosRequestConfig = { timeout: 900000 }
   if (params) config.params = params
   return post<ChannelHoldingCheck>(url, {}, config)
+}
+/** 持仓做T对账单项检查结果 */
+export interface ReconcileCheckItem {
+  code: string
+  label: string
+  status: 'PASS' | 'WARN' | 'FAIL' | 'SKIP'
+  level: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'
+  detail: string
+}
+
+/** 持仓做T对账结果（进入个股页自动触发） */
+export interface ReconcileCheckResult {
+  disabled?: boolean
+  error?: string
+  recordId?: number | null
+  runId?: number | null
+  balanced?: boolean
+  skipped?: boolean
+  skipReason?: string
+  residualQty?: number
+  expectedQty?: number
+  riskLevel?: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'
+  suggestion?: string
+  anomalies?: Array<{ code: string; label: string; status: string; detail: string }>
+  checks?: ReconcileCheckItem[]
+  stockCode?: string
+  stockName?: string
+  tradeDate?: string
+}
+
+/** 触发持仓做T对账（纯规则工作流，页面异步调用，不阻塞交互） */
+export function runReconcileCheck(
+  data: { stockCode: string; tradeDate: string },
+  config?: AxiosRequestConfig,
+) {
+  return post<ReconcileCheckResult>('/reviews/personal/reconcile-check', data, config)
+}
+
+/** 最近一次对账记录（页面标签/排查） */
+export function getReconcileCheck(params: { stockCode: string; tradeDate: string }) {
+  return get<ReconcileCheckResult | null>('/reviews/personal/reconcile-check', params)
 }

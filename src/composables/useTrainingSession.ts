@@ -7,6 +7,7 @@ import {
   createTrainingOrder,
   extendTrainingOrder,
   getTrainingSession,
+  resumeTrainingOrderBuy,
   submitManualTrade,
 } from '@/api/training'
 import type { ApiResponse } from '@/types'
@@ -119,6 +120,20 @@ export function useTrainingSession() {
     }
   }
 
+  /** 网格买入暂停后手动恢复（仅清除暂停标记，下次触发重新校验资金） */
+  async function resumeBuy(orderId: number): Promise<void> {
+    if (!view.value || loading.value) return
+    loading.value = true
+    try {
+      applyView(await resumeTrainingOrderBuy(view.value.session.uuid, orderId))
+      ElMessage.success('已恢复买入')
+    } catch (error: any) {
+      ElMessage.error(error?.message || '恢复买入失败')
+    } finally {
+      loading.value = false
+    }
+  }
+
   /** 放弃训练（新训练前调用） */
   async function abandon(): Promise<boolean> {
     if (!view.value) return true
@@ -150,6 +165,7 @@ export function useTrainingSession() {
     submitOrder,
     cancelOrder,
     extendOrder,
+    resumeBuy,
     abandon,
   }
 }

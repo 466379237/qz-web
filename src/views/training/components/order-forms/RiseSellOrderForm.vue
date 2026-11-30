@@ -54,28 +54,6 @@
 
     <ValidPeriodField v-model="form.validDays" :start-date="session.cursorDate" :end-date="session.endDate" :disabled="disabled" />
 
-    <div class="order-advanced">
-      <el-collapse>
-        <el-collapse-item title="高级设置" name="advanced">
-          <div class="order-row">
-            <span class="order-row__label">触发次数</span>
-            <div class="order-row__control">
-              <el-select v-model="form.repeatPolicy" :disabled="disabled">
-                <el-option label="仅触发一次" value="once" />
-                <el-option label="重复触发" value="repeat" />
-              </el-select>
-            </div>
-          </div>
-          <div class="order-row">
-            <span class="order-row__label">最多成交次数</span>
-            <div class="order-row__control">
-              <el-input-number v-model="form.maxFills" :min="1" :max="50" :disabled="disabled || form.repeatPolicy !== 'repeat'" />
-            </div>
-          </div>
-        </el-collapse-item>
-      </el-collapse>
-    </div>
-
     <div class="order-submit">
       <el-button type="primary" :disabled="disabled" @click="submit">提交创建</el-button>
     </div>
@@ -108,8 +86,6 @@ const form = reactive({
   targetPrice: 0,
   gainPct: 8,
   qty: 100,
-  repeatPolicy: 'once' as 'once' | 'repeat',
-  maxFills: 3,
   validDays: 5,
 })
 
@@ -133,8 +109,6 @@ function submit() {
     mode: 'rise_sell',
     qty: Number(form.qty),
     validDays: form.validDays,
-    repeatPolicy: form.repeatPolicy,
-    maxFills: form.maxFills,
     params: {
       riseType: form.riseType,
       basis: form.basis,

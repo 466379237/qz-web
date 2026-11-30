@@ -33,6 +33,7 @@
         <template #default="{ row }">
           <span class="num">{{ formatPrice(row.openPrice, row.stockCode) }}</span>
           <div class="dot-list__sub">× {{ row.openQty }} 股</div>
+          <div v-if="formatDoTTrigger(row)" class="dot-list__sub">{{ formatDoTTrigger(row) }}</div>
         </template>
       </el-table-column>
 
@@ -111,6 +112,7 @@
 defineOptions({ name: 'DoTRecordList' })
 
 import { DOT_DIRECTION_META, dotConditionLabel, dotStatusLabel, dotStatusTagType, isActiveStatus } from '@/constants/doT'
+import { formatDoTTrigger } from '@/constants/doTEntry'
 import { formatMoney, formatPrice } from '@/utils/format'
 import { profitClass } from '@/utils/doT'
 import type { DoTDirection, DoTRecord } from '@/types/doT'

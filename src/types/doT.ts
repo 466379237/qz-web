@@ -12,6 +12,8 @@ export type DoTStatus = 'OPEN' | 'PARTIAL' | 'FILLED' | 'ABANDONED' | 'EXPIRED'
 export type DoTConditionOrderStatus = 'NONE' | 'PENDING' | 'PLACED' | 'CANCELLED'
 export type DoTSecurityType = 'STOCK' | 'ETF' | 'CB'
 export type DoTTargetMode = 'RATE' | 'AMOUNT'
+/** 触发条件：聊天回复或训练条件单带入，空=不设条件 */
+export type DoTTriggerMode = 'DIP_BUY' | 'PULLBACK_SELL' | 'RISE_SELL' | 'GRID' | 'TP_SL'
 
 /** 单边费用明细（元） */
 export interface DoTFee {
@@ -69,6 +71,14 @@ export interface DoTRecord {
   conditionOrderStatus: DoTConditionOrderStatus
   conditionOrderNote: string | null
   conditionOrderUpdatedAt: string | null
+  /** 触发条件（可空） */
+  triggerMode?: DoTTriggerMode | null
+  /** 条件单参数：与股感训练 trigger_params 同名同义 */
+  triggerParams?: Record<string, any> | null
+  triggerMonitorPrice?: number | null
+  triggerPct?: number | null
+  triggerTargetPrice?: number | null
+  trainingOrderId?: number | null
   note: string | null
   createdAt: string | null
   updatedAt: string | null
@@ -191,6 +201,14 @@ export interface DoTCreatePayload {
   }
   note?: string
   force?: boolean
+  /** 触发条件（聊天回复或训练条件单带入，可空） */
+  triggerMode?: DoTTriggerMode
+  /** 条件单参数：与股感训练 trigger_params 同名同义 */
+  triggerParams?: Record<string, any> | null
+  triggerMonitorPrice?: number
+  triggerPct?: number
+  triggerTargetPrice?: number
+  trainingOrderId?: number
   /** 来源渠道：表单（默认）或聊天确认卡片（后端据此写入 source_channel） */
   source?: 'FORM' | 'CHAT'
 }

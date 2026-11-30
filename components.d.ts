@@ -35,6 +35,7 @@ declare module 'vue' {
     DoTStockDetailDialog: typeof import('./src/components/do-t/DoTStockDetailDialog.vue')['default']
     DoTWatchDialog: typeof import('./src/components/do-t/DoTWatchDialog.vue')['default']
     DynamicConfirmCard: typeof import('./src/components/chat/DynamicConfirmCard.vue')['default']
+    DynamicRecordItem: typeof import('./src/components/chat/DynamicRecordItem.vue')['default']
     EditDialog: typeof import('./src/components/base/EditDialog.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAside: typeof import('element-plus/es')['ElAside']

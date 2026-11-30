@@ -26,9 +26,12 @@ export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOp
   const { stockCode, tradeDate, reviewUuid, canPrompt } = options
   const chatStore = useChatStore()
 
-  /** 本地确认标记：同一复盘 + 日期 + 股票只提示一次 */
+  /**
+   * 本地「已处理」标记：同一复盘 + 日期 + 股票，用户确认或取消过就不再提示
+   * 为什么带 _v2：旧版在刚推送（用户尚未选择）时就写标记，导致刷新后不再提示；换前缀让旧标记失效
+   */
   function ackKey(): string {
-    return `holding_change_chat_ack:${reviewUuid.value}:${tradeDate.value}:${stockCode.value}`
+    return `holding_change_chat_ack_v2:${reviewUuid.value}:${tradeDate.value}:${stockCode.value}`
   }
 
   function isAcked(): boolean {
@@ -49,7 +52,7 @@ export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOp
 
   /**
    * 尝试推送一次
-   * @returns triggered=已新建消息；handled=聊天侧已处理（不要再回退卖出弹窗）；none=未处理
+   * @returns triggered=确认卡待处理（新建或复用原卡重新展开）；handled=聊天侧已处理（不要再回退卖出弹窗）；none=未处理
    */
   async function tryPrompt(): Promise<HoldingChangePromptOutcome> {
     const code = String(stockCode.value || '')
@@ -62,7 +65,8 @@ export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOp
       stockCode: code,
       reviewUuid: reviewUuid.value || undefined,
     })
-    if (result === 'triggered' || result === 'handled') markAck()
+    // 只在用户真正处理（确认/取消）后记住；triggered 时用户还没选，刷新后要能再提示
+    if (result === 'handled') markAck()
     return result
   }
 

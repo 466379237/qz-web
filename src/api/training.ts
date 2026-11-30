@@ -64,6 +64,11 @@ export function extendTrainingOrder(uuid: string, orderId: number, days: number)
   return post<TrainingSessionView>(`/training/sessions/${uuid}/orders/${orderId}/extend`, { days })
 }
 
+/** 网格因可用资金不足暂停买入后，用户手动恢复买入 */
+export function resumeTrainingOrderBuy(uuid: string, orderId: number) {
+  return post<TrainingSessionView>(`/training/sessions/${uuid}/orders/${orderId}/resume-buy`)
+}
+
 /** 放弃当前训练 */
 export function abandonTrainingSession(uuid: string) {
   return del<{ ok: boolean }>(`/training/sessions/${uuid}`)

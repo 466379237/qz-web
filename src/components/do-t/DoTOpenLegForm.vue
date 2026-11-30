@@ -58,6 +58,35 @@
       <el-input v-model="form.note" maxlength="255" show-word-limit placeholder="可选，例如挂单思路" />
     </el-form-item>
 
+    <el-divider content-position="left" class="dot-open-form__divider">条件单（可选）</el-divider>
+    <el-form-item label="条件单类型">
+      <el-select v-model="form.triggerMode" clearable placeholder="不设置" size="small" style="width: 160px;">
+        <el-option
+          v-for="item in DOT_TRIGGER_MODE_OPTIONS"
+          :key="item.value"
+          :label="item.label"
+          :value="item.value"
+        />
+      </el-select>
+    </el-form-item>
+    <el-row v-if="form.triggerMode" :gutter="8">
+      <el-col :span="12">
+        <el-form-item label="监控价" label-width="72px">
+          <el-input-number v-model="form.triggerMonitorPrice" :precision="priceDigits" :step="priceStep" :min="0" controls-position="right" style="width: 100%;" />
+        </el-form-item>
+      </el-col>
+      <el-col :span="12">
+        <el-form-item label="幅度(%)" label-width="72px">
+          <el-input-number v-model="form.triggerPct" :precision="2" :step="0.1" :min="0" :max="100" controls-position="right" style="width: 100%;" />
+        </el-form-item>
+      </el-col>
+      <el-col :span="12">
+        <el-form-item label="目标价" label-width="72px">
+          <el-input-number v-model="form.triggerTargetPrice" :precision="priceDigits" :step="priceStep" :min="0" controls-position="right" style="width: 100%;" />
+        </el-form-item>
+      </el-col>
+    </el-row>
+
     <el-collapse class="dot-open-form__fees">
       <el-collapse-item name="fees">
         <template #title>
@@ -108,8 +137,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import { DOT_DIRECTION_META, DOT_TARGET_PRESETS } from '@/constants/doT'
+import { DOT_TRIGGER_MODE_OPTIONS } from '@/constants/doTEntry'
 import { getPriceDigits } from '@/utils/format'
-import type { DoTCreatePayload, DoTDirection, DoTRecord, DoTSecurityType, DoTTargetMode } from '@/types/doT'
+import type { DoTCreatePayload, DoTDirection, DoTRecord, DoTSecurityType, DoTTargetMode, DoTTriggerMode } from '@/types/doT'
 
 const props = withDefaults(defineProps<{
   direction: DoTDirection
@@ -136,6 +166,12 @@ const form = reactive({
   note: '',
   feeOverride: false,
   fees: { commission: 0, stamp: 0, transfer: 0, other: 0 },
+  /** 条件单（可选，只做记录，不参与算价；手工表单沿用旧摘要字段） */
+  triggerMode: null as DoTTriggerMode | null,
+  triggerMonitorPrice: null as number | null,
+  triggerPct: null as number | null,
+  triggerTargetPrice: null as number | null,
+  trainingOrderId: null as number | null,
 })
 const targetRatePct = ref<number | null>(0.5)
 
@@ -171,6 +207,11 @@ function applyDefaults() {
       other: record.openFee?.other ?? 0,
     }
     targetRatePct.value = record.targetRate != null ? record.targetRate * 100 : 0.5
+    form.triggerMode = record.triggerMode ?? null
+    form.triggerMonitorPrice = record.triggerMonitorPrice ?? null
+    form.triggerPct = record.triggerPct ?? null
+    form.triggerTargetPrice = record.triggerTargetPrice ?? null
+    form.trainingOrderId = record.trainingOrderId ?? null
     return
   }
   form.openPrice = 10
@@ -183,6 +224,11 @@ function applyDefaults() {
   form.feeOverride = false
   form.fees = { commission: 0, stamp: 0, transfer: 0, other: 0 }
   targetRatePct.value = 0.5
+  form.triggerMode = null
+  form.triggerMonitorPrice = null
+  form.triggerPct = null
+  form.triggerTargetPrice = null
+  form.trainingOrderId = null
 }
 
 function handleSubmit() {
@@ -230,6 +276,15 @@ function handleSubmit() {
         }
       : undefined,
     note: form.note?.trim() || undefined,
+    ...(form.triggerMode
+      ? {
+          triggerMode: form.triggerMode,
+          triggerMonitorPrice: form.triggerMonitorPrice ?? undefined,
+          triggerPct: form.triggerPct ?? undefined,
+          triggerTargetPrice: form.triggerTargetPrice ?? undefined,
+          trainingOrderId: form.trainingOrderId ?? undefined,
+        }
+      : {}),
   })
 }
 </script>

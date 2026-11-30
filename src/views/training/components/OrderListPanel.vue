@@ -6,9 +6,12 @@
     <div v-for="order in sortedOrders" :key="order.id" class="order" :class="{ 'order--active': isActive(order) }">
       <div class="order__head">
         <span class="order__title">#{{ order.id }} {{ modeName(order.mode) }}</span>
-        <el-tag size="small" :type="statusType(order.status)" effect="plain">
-          {{ TRAINING_ORDER_STATUS_LABEL[order.status] }}
-        </el-tag>
+        <span class="order__tags">
+          <el-tag v-if="order.buyPaused" size="small" type="danger" effect="plain">买入暂停</el-tag>
+          <el-tag size="small" :type="statusType(order.status)" effect="plain">
+            {{ TRAINING_ORDER_STATUS_LABEL[order.status] }}
+          </el-tag>
+        </span>
       </div>
       <div class="order__desc">{{ summary(order) }}</div>
       <div class="order__meta">
@@ -16,8 +19,23 @@
         <span>{{ order.validDays > 0 ? `剩余 ${order.remainingDays} 日` : '训练结束前有效' }}</span>
         <span v-if="order.reservedQty > 0">预留 {{ order.reservedQty }} 股</span>
       </div>
-      <div v-if="order.statusReason" class="order__reason">{{ order.statusReason }}</div>
+      <div v-if="order.buyPaused" class="order__reason">
+        买入暂停于 {{ order.buyPausedAt || '-' }}：{{ order.buyPausedReason || '可用资金不足' }}（卖出不受影响）
+      </div>
+      <div v-else-if="order.buyResumedAt" class="order__reason order__reason--info">
+        已于 {{ order.buyResumedAt }} 手动恢复买入
+      </div>
+      <div v-else-if="order.statusReason" class="order__reason">{{ order.statusReason }}</div>
       <div v-if="isActive(order) || canExtend(order)" class="order__actions">
+        <el-button
+          v-if="order.buyPaused && isActive(order)"
+          link
+          type="warning"
+          size="small"
+          @click="emit('resume-buy', order.id)"
+        >
+          恢复买入
+        </el-button>
         <el-dropdown
           v-if="canExtend(order)"
           trigger="click"
@@ -53,7 +71,11 @@ import type { TrainingMode, TrainingOrderStatus, TrainingOrderView } from '@/typ
 defineOptions({ name: 'TrainingOrderList' })
 
 const props = defineProps<{ orders: TrainingOrderView[]; stockCode: string }>()
-const emit = defineEmits<{ cancel: [orderId: number]; extend: [orderId: number, days: number] }>()
+const emit = defineEmits<{
+  cancel: [orderId: number]
+  extend: [orderId: number, days: number]
+  'resume-buy': [orderId: number]
+}>()
 
 const sortedOrders = computed(() =>
   [...props.orders].sort((a, b) => {
@@ -199,6 +221,11 @@ function summary(order: TrainingOrderView): string {
 .order__title {
   font-weight: 600;
 }
+.order__tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .order__desc {
   line-height: 1.6;
 }
@@ -214,6 +241,9 @@ function summary(order: TrainingOrderView): string {
   margin-top: 4px;
   font-size: 11px;
   color: var(--el-color-warning);
+}
+.order__reason--info {
+  color: var(--text-secondary);
 }
 .order__actions {
   display: flex;

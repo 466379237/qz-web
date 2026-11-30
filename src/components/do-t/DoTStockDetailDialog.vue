@@ -82,6 +82,9 @@
               <span v-if="log.note"> · {{ log.note }}</span>
             </div>
           </div>
+          <div v-if="formatDoTTrigger(record)" class="dot-detail__row">
+            <span class="dot-detail__text">条件单：{{ formatDoTTrigger(record) }}</span>
+          </div>
         </section>
 
         <div class="dot-detail__hint">行情超过 90 秒未更新即视为过期；非交易时段不取价，此时现价与浮盈显示「-」并标注原因。</div>
@@ -125,6 +128,7 @@ import {
   isActiveStatus,
 } from '@/constants/doT'
 import { formatMoney, formatPercent, formatPrice } from '@/utils/format'
+import { formatDoTTrigger } from '@/constants/doTEntry'
 import { formatChangePct, priceDirectionClass } from '@/utils/doTEntryDisplay'
 import type { DoTDetailQuote, DoTRecord } from '@/types/doT'
 

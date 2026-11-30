@@ -126,6 +126,14 @@ export interface TrainingOrderView {
   fills: number
   lastFillDate: string | null
   armed: boolean
+  /** 网格买入是否因可用资金不足暂停（暂停后卖出仍正常执行） */
+  buyPaused: boolean
+  /** 最近一次暂停买入的交易日 */
+  buyPausedAt: string | null
+  /** 暂停买入原因 */
+  buyPausedReason: string | null
+  /** 最近一次手动恢复买入时间 */
+  buyResumedAt: string | null
   anchorPrice: number
   tpPrice: number
   slPrice: number

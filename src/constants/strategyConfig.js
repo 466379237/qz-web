@@ -66,7 +66,7 @@ export const CONDITION_TRADING_GROUPS = [
   { key: 'stopProfitLoss', label: '止盈止损', props: ['takeProfitPrice', 'isPullbackSell', 'pullbackSellPercent', 'stopLossPrice', 'orderQuantity'] },
   { key: 'pullbackSell', label: '回落卖出', props: ['pullbackSellPeak', 'pullbackSellCumulative'] },
   { key: 'bounceBuy', label: '反弹买入', props: ['bounceBuyLow', 'bounceBuyCumulative'] },
-  { key: 'gridTrading', label: '网格交易', props: ['gridTradingDown', 'gridTradingUp', 'gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty', 'gridFrozenQty', 'gridPriceLowerLimit', 'gridFreezePoints'] },
+  { key: 'gridTrading', label: '网格', props: ['gridTradingDown', 'gridTradingUp', 'gridTrading', 'gridBasePrice', 'gridSellQty', 'gridBuyQty', 'gridFrozenQty', 'gridPriceLowerLimit', 'gridFreezePoints'] },
   { key: 'lock', label: '锁定', props: ['stockLock', 'amountLock'] },
 ]
 

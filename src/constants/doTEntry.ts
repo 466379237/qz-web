@@ -1,5 +1,106 @@
 import type { ColumnConfig } from '@/components/base'
-import type { DoTEntryStatus, DoTEntryType, DoTEntryTypeFilter } from '@/types/doT'
+import type { DoTEntryStatus, DoTEntryType, DoTEntryTypeFilter, DoTRecord, DoTTriggerMode } from '@/types/doT'
+
+/** 条件单模式文案（与股感训练 TRAINING_MODES 一致） */
+export const DOT_TRIGGER_MODE_LABEL: Record<DoTTriggerMode, string> = {
+  DIP_BUY: '反弹买入',
+  PULLBACK_SELL: '回落卖出',
+  RISE_SELL: '上涨卖出',
+  GRID: '网格',
+  TP_SL: '止盈止损',
+}
+
+/** 条件单下拉顺序（与股感训练一致：网格/止盈止损/回落卖出/反弹买入/上涨卖出） */
+const DOT_TRIGGER_MODE_ORDER: DoTTriggerMode[] = ['GRID', 'TP_SL', 'PULLBACK_SELL', 'DIP_BUY', 'RISE_SELL']
+
+/** 条件单下拉选项（表单与筛选共用） */
+export const DOT_TRIGGER_MODE_OPTIONS: Array<{ label: string; value: DoTTriggerMode }> = (
+  DOT_TRIGGER_MODE_ORDER
+).map((value) => ({ value, label: DOT_TRIGGER_MODE_LABEL[value] }))
+
+/** 价格/幅度转为展示文案：非法或空值返回空串，避免出现 NaN */
+function fmt(value: unknown): string {
+  const n = Number(value)
+  return Number.isFinite(n) && n !== 0 ? String(n) : ''
+}
+
+type DoTTriggerPick = Pick<
+  DoTRecord,
+  'triggerMode' | 'triggerParams' | 'triggerMonitorPrice' | 'triggerPct' | 'triggerTargetPrice'
+>
+
+/** 提取条件单详情片段（不含类型前缀）；空数组表示无详情 */
+function triggerDetailParts(record: DoTTriggerPick | null | undefined): string[] {
+  if (!record?.triggerMode) return []
+  const params = record.triggerParams || null
+  const parts: string[] = []
+
+  if (params) {
+    if (record.triggerMode === 'GRID') {
+      const unit = params.stepType === 'price' ? '元' : '%'
+      if (fmt(params.basePrice)) parts.push(`基准 ${params.basePrice}`)
+      if (fmt(params.riseStepValue)) parts.push(`每涨 ${params.riseStepValue}${unit}卖`)
+      if (fmt(params.fallStepValue)) parts.push(`每跌 ${params.fallStepValue}${unit}买`)
+      if (fmt(params.lower) && fmt(params.upper)) parts.push(`区间 ${params.lower}–${params.upper}`)
+    } else if (record.triggerMode === 'TP_SL') {
+      if (fmt(params.basePrice)) parts.push(`基准 ${params.basePrice}`)
+      if (params.tpMode === 'price' && fmt(params.tpPrice)) {
+        parts.push(`止盈 ${params.tpPrice}`)
+      } else if (fmt(params.tpPct)) {
+        const trailing = params.tpTrailing && fmt(params.tpTrailingPct)
+          ? `（回落 ${params.tpTrailingPct}% 卖出）`
+          : ''
+        parts.push(`止盈 +${params.tpPct}%${trailing}`)
+      }
+      if (params.slMode === 'price' && fmt(params.slPrice)) {
+        parts.push(`止损 ${params.slPrice}`)
+      } else if (fmt(params.slPct)) {
+        parts.push(`止损 -${params.slPct}%`)
+      }
+    } else if (record.triggerMode === 'DIP_BUY') {
+      if (fmt(params.monitorPrice)) parts.push(`监控 ${params.monitorPrice}`)
+      if (fmt(params.bouncePct)) parts.push(`反弹 ${params.bouncePct}%`)
+    } else if (record.triggerMode === 'PULLBACK_SELL') {
+      if (fmt(params.monitorPrice)) parts.push(`监控 ${params.monitorPrice}`)
+      if (fmt(params.pullbackPct)) parts.push(`回落 ${params.pullbackPct}%`)
+    } else if (record.triggerMode === 'RISE_SELL') {
+      if (params.riseType === 'gain') {
+        if (fmt(params.gainPct)) parts.push(`较成本 +${params.gainPct}%`)
+      } else if (fmt(params.targetPrice)) {
+        parts.push(`目标 ${params.targetPrice}`)
+      }
+      if (params.basis === 'close') parts.push('收盘确认')
+    }
+  }
+
+  // 历史记录没有 triggerParams：回退旧三列
+  if (!parts.length) {
+    if (record.triggerMonitorPrice) parts.push(`监控价 ${record.triggerMonitorPrice}`)
+    if (record.triggerPct) parts.push(`幅度 ${record.triggerPct}%`)
+    if (record.triggerTargetPrice) parts.push(`目标价 ${record.triggerTargetPrice}`)
+  }
+
+  return parts
+}
+
+/**
+ * 条件单详情文案（不含「类型」前缀）；无详情返回空串。
+ * 供行内「类型 tag + 详情」拆分展示，避免与类型 tag 文案重复。
+ */
+export function formatDoTTriggerDetail(record: DoTTriggerPick | null | undefined): string {
+  return triggerDetailParts(record).join(' / ')
+}
+
+/**
+ * 格式化为一行条件单文案；未设置返回空串（列表里显示「-」）
+ * 优先用 triggerParams（股感训练同名参数），历史记录回退旧三列。
+ */
+export function formatDoTTrigger(record: DoTTriggerPick | null | undefined): string {
+  if (!record?.triggerMode) return ''
+  const label = DOT_TRIGGER_MODE_LABEL[record.triggerMode] ?? record.triggerMode
+  const parts = triggerDetailParts(record)
+  return parts.length ? `${label}（${parts.join(' / ')}）` : label
+}
 
 /**
  * 统一列表（做T 记录 + 监听股票）的类型/状态文案与颜色（唯一来源）

@@ -481,7 +481,9 @@ onMounted(() => {
 
 /* ---------- 消息区 ---------- */
 .chat-body {
-  flex: 1;
+  flex: 1 1 auto;
+  /* 卡片按上限占高后，消息区保留至少一行多的高度 */
+  min-height: 96px;
   overflow-y: auto;
   padding: 12px;
   background: #fff;

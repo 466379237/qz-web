@@ -220,6 +220,7 @@ import StopLossPickCard from '../components/StopLossPickCard.vue'
 import { providePersonalReview } from '../composables/usePersonalReviewContext'
 import { useDoTSellHint } from '../composables/useDoTSellHint'
 import { useHoldingChangeChatPrompt } from '../composables/useHoldingChangeChatPrompt'
+import { useHoldingReconcileCheck } from '../composables/useHoldingReconcileCheck'
 
 /** 环节公共数据/导航经 store；个股域经 usePersonalReview composable */
 const store = useReviewFlowStore()
@@ -259,6 +260,26 @@ const { tryPrompt: tryHoldingChangePrompt } = useHoldingChangeChatPrompt({
   reviewUuid: computed(() => String(store.reviewId || '')),
   canPrompt: canPersonalReview,
 })
+
+/* ===== 持仓做T对账：进入个股页先跑纯规则对账，失衡才提示聊天回复 =====
+ * 对账在工作流里执行（0 次大模型），这里只做异步触发与结果分流：
+ *   disabled/skipped/balanced → 不打扰；unbalanced → 交给聊天窗发总结；
+ *   接口异常 → 回退旧检测（持股变动提示 → 卖出做T弹窗），保证不丢能力。 */
+const { check: runReconcile } = useHoldingReconcileCheck()
+
+async function runReconcileThenPrompt(delay = 200) {
+  const code = String(currentHolding.value?.stockCode || '')
+  const date = String(currentReviewDate.value || '')
+  if (!canPersonalReview.value || !/^\d{6}$/.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
+  const result = await runReconcile(code, date)
+  if (!result || result.error) {
+    // 对账不可用：回退旧检测，延迟避让提醒汇总弹窗
+    scheduleHoldingChangePrompt(1800)
+    return
+  }
+  if (result.disabled || result.skipped || result.balanced) return
+  scheduleHoldingChangePrompt(delay)
+}
 
 /* ===== 卖出做T 聊天式引导：当日卖出但未登记反T首腿时提示 =====
  * 检测失败静默，不影响复盘主流程；用户忽略/登记成功后在本地记住，避免重复打扰。 */
@@ -317,15 +338,15 @@ function scheduleHoldingChangePrompt(delay = 1800) {
   }, delay)
 }
 
-/** 切股/切复盘日：先收起上一只的引导，再检测新股票 */
+/** 切股/切复盘日：先收起上一只的引导，再跑对账（失衡才提示） */
 watch([sellHintStockCode, sellHintTradeDate], ([code], [prevCode]) => {
   if (sellHintVisible.value && code !== prevCode) closeSellHint()
-  scheduleHoldingChangePrompt()
+  void runReconcileThenPrompt()
 }, { immediate: true })
 
 /** 提醒汇总弹窗关闭后再补一次检测（打开期间被挂起的提示） */
 watch(remindersDialogVisible, (visible) => {
-  if (!visible) scheduleHoldingChangePrompt(200)
+  if (!visible) void runReconcileThenPrompt(200)
 })
 
 /**

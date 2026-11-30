@@ -58,28 +58,6 @@
 
     <div class="order-advanced">
       <el-collapse>
-        <el-collapse-item title="高级设置" name="advanced">
-          <div class="order-row">
-            <span class="order-row__label">触发次数</span>
-            <div class="order-row__control">
-              <el-select v-model="form.repeatPolicy" :disabled="disabled">
-                <el-option label="仅触发一次" value="once" />
-                <el-option label="重复触发" value="repeat" />
-              </el-select>
-            </div>
-          </div>
-          <div class="order-row">
-            <span class="order-row__label">最多成交次数</span>
-            <div class="order-row__control">
-              <el-input-number v-model="form.maxFills" :min="1" :max="50" :disabled="disabled || form.repeatPolicy !== 'repeat'" />
-            </div>
-          </div>
-        </el-collapse-item>
-      </el-collapse>
-    </div>
-
-    <div class="order-advanced">
-      <el-collapse>
         <el-collapse-item title="规则说明" name="help">
           <p v-for="item in TRAINING_DIP_HELP" :key="item.title" class="order-help__item">
             <strong>{{ item.title }}：</strong>{{ item.text }}
@@ -124,8 +102,6 @@ const form = reactive({
   bouncePct: 3,
   priceMode: 'trigger' as TrainingOrderPriceType,
   qty: 100,
-  repeatPolicy: 'once' as 'once' | 'repeat',
-  maxFills: 3,
   validDays: 5,
 })
 
@@ -153,8 +129,6 @@ function submit() {
     mode: 'dip_buy',
     qty: Number(form.qty),
     validDays: form.validDays,
-    repeatPolicy: form.repeatPolicy,
-    maxFills: form.maxFills,
     params: { monitorPrice, bouncePct, priceMode: form.priceMode },
   })
 }
