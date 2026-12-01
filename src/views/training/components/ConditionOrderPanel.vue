@@ -1,7 +1,7 @@
 <!--
- * 条件单面板：模式 tab + 动态表单
- * 布局与配色对齐东方财富条件单页：顶部现价/涨跌幅，触发条件浅蓝、委托设置浅粉
- * 各模式表单自行校验并构造 DTO，服务端仍会二次校验
+ * 条件单面板：模式 tab + 统一表单
+ * 训练场景只保留模式选择、现价/涨跌幅、网格预览与规则说明；
+ * 字段、默认值与校验全部交给 ConditionOrderForm，提交 DTO 由 toTrainingDto 转换。
 -->
 <template>
   <div class="order-panel">
@@ -28,25 +28,59 @@
       </span>
     </div>
 
-    <component
-      :is="activeForm"
+    <ConditionOrderForm
+      ref="formRef"
       :key="formKey"
-      :session="session"
+      :mode="conditionMode"
+      :stock-code="session.stockCode"
+      :stock-name="session.stockName"
       :price="price"
       :disabled="disabled"
-      @submit="emit('submit', $event)"
-    />
+      hide-submit
+      hide-mode-switch
+      hide-info
+      @update:mode="handleConditionModeChange"
+    >
+      <template v-if="conditionMode === 'GRID'" #preview="{ form }">
+        <div class="order-cash">
+          <span>可用资金</span>
+          <strong>¥{{ money(session.cash) }}</strong>
+        </div>
+        <GridLevelPreview
+          :anchor="form.stepType === 'dayPct' ? price : Number(form.basePrice) || 0"
+          :step-type="form.stepType"
+          :rise-step-value="Number(form.riseStepValue) || 0"
+          :fall-step-value="Number(form.fallStepValue) || 0"
+          :lower="Number(form.lower) || 0"
+          :upper="Number(form.upper) || 0"
+          :qty="Number(form.buyQty) || 0"
+          :digits="digits"
+        />
+        <div class="order-advanced">
+          <el-collapse>
+            <el-collapse-item title="规则说明" name="help">
+              <p v-for="item in TRAINING_GRID_HELP" :key="item.title" class="order-help__item">
+                <strong>{{ item.title }}：</strong>{{ item.text }}
+              </p>
+            </el-collapse-item>
+          </el-collapse>
+        </div>
+      </template>
+    </ConditionOrderForm>
+
+    <div class="order-submit">
+      <el-button type="primary" :disabled="disabled" @click="submit">提交创建</el-button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import GridOrderForm from './order-forms/GridOrderForm.vue'
-import TpSlOrderForm from './order-forms/TpSlOrderForm.vue'
-import PullbackSellOrderForm from './order-forms/PullbackSellOrderForm.vue'
-import DipBuyOrderForm from './order-forms/DipBuyOrderForm.vue'
-import RiseSellOrderForm from './order-forms/RiseSellOrderForm.vue'
-import { TRAINING_MODES } from '@/constants/training'
+import ConditionOrderForm from '@/components/condition-order/ConditionOrderForm.vue'
+import GridLevelPreview from './order-forms/GridLevelPreview.vue'
+import { TRAINING_GRID_HELP, TRAINING_MODES } from '@/constants/training'
+import type { ConditionMode } from '@/constants/conditionOrderSchema'
+import { CONDITION_MODE_TO_TRAINING, toTrainingDto } from '@/utils/conditionOrderAdapters'
 import { priceDigitsOf } from '@/utils/trainingGrid'
 import './order-forms/orderForm.css'
 import type { CreateTrainingOrderDto, TrainingMode, TrainingSession } from '@/types'
@@ -63,19 +97,20 @@ const props = defineProps<{
 
 const emit = defineEmits<{ submit: [dto: CreateTrainingOrderDto] }>()
 
-const FORM_COMPONENTS = {
-  grid: GridOrderForm,
-  tp_sl: TpSlOrderForm,
-  pullback_sell: PullbackSellOrderForm,
-  dip_buy: DipBuyOrderForm,
-  rise_sell: RiseSellOrderForm,
-} as const
+/** 训练小写模式 → 统一大写模式 */
+const CONDITION_MODE_OF: Record<TrainingMode, ConditionMode> = {
+  grid: 'GRID',
+  tp_sl: 'TP_SL',
+  pullback_sell: 'PULLBACK_SELL',
+  dip_buy: 'DIP_BUY',
+}
 
 const mode = ref<TrainingMode>('grid')
 /** 递增后强制重挂载表单，实现提交成功后的默认值重置 */
 const formKey = ref(0)
+const formRef = ref<InstanceType<typeof ConditionOrderForm> | null>(null)
 
-const activeForm = computed(() => FORM_COMPONENTS[mode.value])
+const conditionMode = computed(() => CONDITION_MODE_OF[mode.value])
 const currentModeDesc = computed(
   () => TRAINING_MODES.find((item) => item.key === mode.value)?.desc || '',
 )
@@ -95,9 +130,23 @@ const changeClass = computed(() => (changePct.value > 0
   ? 'order-info__rise'
   : changePct.value < 0 ? 'order-info__fall' : ''))
 
+function money(value: number): string {
+  return Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
 function switchMode(next: TrainingMode): void {
   mode.value = next
-  formKey.value += 1
+}
+
+/** 统一表单内切换模式时反向同步训练 tab */
+function handleConditionModeChange(next: ConditionMode): void {
+  mode.value = CONDITION_MODE_TO_TRAINING[next]
+}
+
+function submit(): void {
+  const values = formRef.value?.validate()
+  if (!values) return
+  emit('submit', toTrainingDto(values))
 }
 
 function reset(): void {
@@ -115,7 +164,7 @@ defineExpose({ reset })
 }
 .mode-tabs {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
 .mode-tab {
@@ -138,5 +187,20 @@ defineExpose({ reset })
   font-size: 11px;
   line-height: 1.6;
   color: var(--text-secondary);
+}
+.order-cash {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.order-cash strong {
+  font-family: var(--font-mono, monospace);
+  color: var(--text-primary);
+}
+.order-advanced {
+  margin-top: 4px;
 }
 </style>

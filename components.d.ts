@@ -22,6 +22,7 @@ declare module 'vue' {
     ChatMessageItem: typeof import('./src/components/chat/ChatMessageItem.vue')['default']
     ChatWidget: typeof import('./src/components/chat/ChatWidget.vue')['default']
     ChipDistributionCard: typeof import('./src/components/stock/ChipDistributionCard.vue')['default']
+    ConditionOrderForm: typeof import('./src/components/condition-order/ConditionOrderForm.vue')['default']
     ConfirmDialog: typeof import('./src/components/base/ConfirmDialog.vue')['default']
     DictPickerDialog: typeof import('./src/components/base/DictPickerDialog.vue')['default']
     DictPickerInput: typeof import('./src/components/base/DictPickerInput.vue')['default']

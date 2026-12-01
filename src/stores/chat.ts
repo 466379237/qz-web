@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import { useReviewFlowStore } from '@/stores/reviewFlow'
 import {
   listConversations,
   createConversation,
@@ -9,6 +11,7 @@ import {
   askStream,
   confirmChat,
   promptHoldingChange as promptHoldingChangeApi,
+  invalidatePendingCards as invalidatePendingCardsApi,
   type ChatConversation,
   type ChatMessage,
   type ChatContextSummary,
@@ -41,6 +44,46 @@ export const useChatStore = defineStore('chat', () => {
   /** 持股变动主动提示并发保护：同一「复盘日 + 股票」未返回前不重复请求 */
   const proactiveInflight = new Set<string>()
 
+  /**
+   * 当前内存数据属于哪个账号（user.id）
+   *
+   * 为什么需要：登录/退出在本项目里是 SPA 内跳转（router.push('/login')），
+   * Pinia 单例不会随页面卸载而重建。上一个账号的会话列表和消息会留在内存里，
+   * 新账号点开聊天窗时 inited 仍为 true，直接跳过加载 → 看到别人的对话内容。
+   * 这里记下数据归属，账号一变就整体重建。
+   */
+  let ownerUserId: number | null = null
+  /** 数据代次：reset 时自增，用来丢弃在途请求的迟到响应（防止旧账号数据回填） */
+  let epoch = 0
+  /** 是否已拉过会话列表（reset 时归零，新账号重新初始化） */
+  let inited = false
+
+  const currentUserId = () => useAuthStore().user?.id ?? null
+
+  /**
+   * 清空聊天内存态（账号切换 / 登出时调用）
+   * 只清内存，不发任何请求：新账号的会话列表由下一次 initIfNeeded 重新拉取
+   */
+  function reset() {
+    epoch += 1
+    controller?.abort()
+    controller = null
+    visible.value = false
+    conversations.value = []
+    currentUuid.value = null
+    messages.value = []
+    loading.value = false
+    streaming.value = false
+    currentContext.value = null
+    errorMsg.value = ''
+    routeRef.value = null
+    stepsRef.value = []
+    confirmationRef.value = null
+    proactiveInflight.clear()
+    inited = false
+    ownerUserId = null
+  }
+
   const currentConversation = computed(
     () => conversations.value.find((c) => c.uuid === currentUuid.value) || null,
   )
@@ -57,10 +100,12 @@ export const useChatStore = defineStore('chat', () => {
     visible.value = false
   }
 
-  let inited = false
   async function initIfNeeded() {
+    const uid = currentUserId()    // 换账号兜底：即使登出入口漏调 reset，这里也能保证只加载当前账号的数据
+    if (inited && ownerUserId !== uid) reset()
     if (inited) return
     inited = true
+    ownerUserId = uid
     await loadConversations()
     if (!currentUuid.value) {
       if (conversations.value.length) {
@@ -72,7 +117,10 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function loadConversations() {
+    const myEpoch = epoch
     const res = await listConversations(1, 50)
+    // 请求期间切换了账号：这批数据属于上一个账号，直接丢弃
+    if (myEpoch !== epoch) return
     if (res.code === 0 && res.data) {
       conversations.value = res.data.list || []
     }
@@ -94,7 +142,26 @@ export const useChatStore = defineStore('chat', () => {
     throw new Error(res.message || '新建会话失败')
   }
 
-  async function selectConversation(uuid: string) {
+  /** 从消息编排里取出涉及的股票代码（做T卡可能在 records[] 或 route.args.stockCode） */
+  function messageStockCodes(orch: Record<string, any> | null): string[] {
+    const o = orch ?? {}
+    const codes: string[] = []
+    const push = (v: any) => {
+      const s = String(v ?? '').trim()
+      if (/^\d{6}$/.test(s)) codes.push(s)
+    }
+    push(o?.proactive?.stockCode)
+    push(o?.route?.args?.stockCode)
+    const records = o?.route?.args?.records
+    if (Array.isArray(records)) records.forEach((r: any) => push(r?.stockCode))
+    return codes
+  }
+
+  /**
+   * @param stockCode 当前个股代码；传入时只恢复属于该股的待确认卡，避免切股串单
+   */
+  async function selectConversation(uuid: string, stockCode?: string) {
+    const myEpoch = epoch
     currentUuid.value = uuid
     currentContext.value = null
     errorMsg.value = ''
@@ -104,18 +171,25 @@ export const useChatStore = defineStore('chat', () => {
     loading.value = true
     try {
       const res = await getConversation(uuid, 50)
+      // 请求期间切换了账号：消息属于上一个账号，丢弃
+      if (myEpoch !== epoch) return
       if (res.code === 0 && res.data) {
         messages.value = res.data.messages || []
-        // 刷新/重进会话：恢复未处理的确认卡片
+        // 刷新/重进会话：恢复未处理的确认卡片（按当前股票过滤，别股的卡不显示）
         const waitingMessage = [...messages.value]
           .reverse()
-          .find((item) => item.status === 'waiting_approval' && item.orchestration?.confirmation?.approvalId)
+          .find((item) => {
+            if (item.status !== 'waiting_approval' || !item.orchestration?.confirmation?.approvalId) return false
+            if (!stockCode) return true
+            return messageStockCodes(item.orchestration).includes(stockCode)
+          })
         confirmationRef.value = waitingMessage?.orchestration?.confirmation ?? null
         routeRef.value = waitingMessage?.orchestration?.route ?? null
         stepsRef.value = waitingMessage?.orchestration?.executions ?? []
       }
     } finally {
-      loading.value = false
+      // 只有还是同一代数据时才落 loading，避免旧请求把新账号的加载态提前关掉
+      if (myEpoch === epoch) loading.value = false
     }
   }
 
@@ -185,6 +259,7 @@ export const useChatStore = defineStore('chat', () => {
     streaming.value = true
     currentContext.value = null
     controller = new AbortController()
+    const myEpoch = epoch
 
     try {
       await askStream(
@@ -267,12 +342,15 @@ export const useChatStore = defineStore('chat', () => {
       }
       if (!aborted) errorMsg.value = e?.message || '生成失败'
     } finally {
-      streaming.value = false
-      controller = null
-      const m = messages.value[aiIndex]
-      if (m) m.pending = false
-      // 标题和消息数由后端更新，这里刷新一下列表
-      void loadConversations()
+      // 中途切换账号时 reset 已经接管了状态，不要再把旧一轮的结果写回去
+      if (myEpoch === epoch) {
+        streaming.value = false
+        controller = null
+        const m = messages.value[aiIndex]
+        if (m) m.pending = false
+        // 标题和消息数由后端更新，这里刷新一下列表
+        void loadConversations()
+      }
     }
   }
 
@@ -289,6 +367,50 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * 做T 写接口落库成功后通知列表页刷新
+   *
+   * 为什么需要：聊天窗是全局的，用户停在「日内做T」页面直接确认时，该页不会自己重载；
+   * 而收盘后的自动轮询只在交易时段跑，结果就是要手动 F5 才看得到新记录。
+   */
+  const DOT_WRITE_TOOL_KEY = 'write.dot.createRecords'
+  function notifyDoTRecordsChanged() {
+    // 复盘页指标网格的「基数 / 做T数」是快照值，登记完必须重拉一次，
+    // 不然要手动 F5 才看到做T数变化（之前只有「设为基数」会触发这个令牌）
+    try {
+      // 延迟取 store：聊天窗全局挂载，复盘 store 未必已创建
+      useReviewFlowStore().bumpShareQtyRefresh()
+    } catch {
+      // 不在复盘流程里（或 store 未初始化）时忽略
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('qz:dot-records-changed'))
+    } catch {
+      // 非浏览器环境（测试/SSR）忽略
+    }
+  }
+
+  /**
+   * 这次确认是否会改动做T / 条件单数据。
+   *
+   * 主路径：聊天直连写接口 + 总工作流子流程确认卡，toolKey 都是 write.dot.createRecords。
+   * 这里额外兜底：子流程查询不到时后端会把 toolKey 回退成总流程 key（不含 dot），
+   * 此时靠 workflowKey / nodeKey / 表单标题 / 提示语里的「dot / 做T」也能认出来，
+   * 免得换了工作流版本就漏发刷新事件。
+   */
+  function confirmationTouchesDoTRecords(conf: ChatConfirmation | null): boolean {
+    if (!conf) return false
+    if (String(conf.toolKey || '') === DOT_WRITE_TOOL_KEY) return true
+    const markers = [
+      conf.workflowKey,
+      conf.summary?.workflowKey,
+      conf.summary?.nodeKey,
+      conf.formSchema?.title,
+      conf.prompt,
+    ]
+    return markers.some((marker) => typeof marker === 'string' && /dot|做\s*T/i.test(marker))
+  }
+
+  /**
    * 确认/取消写接口确认单
    * payload 为通用动态表单回填结果（后端按工具 formSchema 白名单校验后落库）
    */
@@ -296,6 +418,7 @@ export const useChatStore = defineStore('chat', () => {
     const conf = confirmationRef.value
     const uuid = currentUuid.value
     if (!conf || !conf.approvalId || !uuid) throw new Error('当前没有待确认的操作')
+    const touchesDoTRecords = confirmationTouchesDoTRecords(conf)
 
     const messageUuid = conf.messageUuid
       || [...messages.value].reverse().find((item) => item.role === 'assistant')?.uuid
@@ -315,6 +438,7 @@ export const useChatStore = defineStore('chat', () => {
           await selectConversation(uuid)
           confirmationRef.value = null
         }
+        if (touchesDoTRecords && action === 'approve') notifyDoTRecordsChanged()
         return {
           ...res,
           code: 0,
@@ -323,6 +447,7 @@ export const useChatStore = defineStore('chat', () => {
       }
       throw new Error(message)
     }
+    if (touchesDoTRecords && action === 'approve') notifyDoTRecordsChanged()
 
     const message = messages.value.find((item) => item.uuid === messageUuid)
     if (message) {
@@ -373,7 +498,7 @@ export const useChatStore = defineStore('chat', () => {
       // 主动消息必须让用户看到：展开面板并重载会话（会恢复 waiting_approval 的确认卡）
       visible.value = true
       if (data.triggered || targetUuid !== currentUuid.value) {
-        await selectConversation(targetUuid)
+        await selectConversation(targetUuid, params.stockCode)
       } else {
         await loadConversations()
       }
@@ -383,6 +508,25 @@ export const useChatStore = defineStore('chat', () => {
       return 'none'
     } finally {
       proactiveInflight.delete(key)
+    }
+  }
+
+  /**
+   * 切股时作废指定股票遗留的待确认卡（后端收敛消息状态 + 让询问去重失效）。
+   * 本地 ack 标记由 useHoldingChangeChatPrompt 负责清，那里才知道完整的 key。
+   */
+  async function invalidatePendingForStock(stockCode: string): Promise<boolean> {
+    const code = String(stockCode || '')
+    if (!/^\d{6}$/.test(code)) return false
+    try {
+      await initIfNeeded()
+      const uuid = currentUuid.value
+      if (!uuid) return false
+      const res = await invalidatePendingCardsApi({ conversationUuid: uuid, stockCode: code })
+      return res.code === 0 && !!res.data && !!(res.data.cancelled || res.data.inquiryInvalidated)
+    } catch {
+      // 作废属清理能力，失败不能影响切股主流程
+      return false
     }
   }
 
@@ -423,6 +567,7 @@ export const useChatStore = defineStore('chat', () => {
     confirmationRef,
     toggle,
     close,
+    reset,
     loadConversations,
     createNew,
     selectConversation,
@@ -434,5 +579,6 @@ export const useChatStore = defineStore('chat', () => {
     clearConfirmation,
     appendLocalMessage,
     promptHoldingChange,
+    invalidatePendingForStock,
   }
 })

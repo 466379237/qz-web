@@ -6,7 +6,8 @@
  * 散落在组件里会让模板与计算互相缠绕、单文件超限；抽出来后父组件只负责拼装 UI。
  *
  * 数据源：DoT 记录（intraday_t_records）中带 triggerMode 的条件单。
- * 4 类在库类型 = 网格 / 止盈止损 / 回落卖出 / 反弹买入；历史「上涨卖出」做展示降级，不再提供入口。
+ * 在库 4 类 = 网格 / 止盈止损 / 回落卖出 / 反弹买入；其中「网格交易」不进条件单口径（见 EXCLUDED_MODES），
+ * 历史「上涨卖出」做展示降级，不再提供入口。
  */
 import { computed, ref, type Ref } from 'vue'
 import type { DoTDirection, DoTRecord, DoTTriggerMode } from '@/types/doT'
@@ -44,6 +45,16 @@ export const CONDITION_SORT_OPTIONS: Array<{ label: string; value: SortKey }> = 
 /** 在库 4 类条件单（不含已下线的上涨卖出） */
 export type KeptConditionMode = Extract<DoTTriggerMode, 'DIP_BUY' | 'PULLBACK_SELL' | 'TP_SL' | 'GRID'>
 
+/**
+ * 不进条件单口径的模式：网格交易。
+ *
+ * 为什么排除：网格没有「定量」—— 它是一组按档位反复买卖的规则（每格买多少/卖多少），
+ * 没有一笔计划股数，也不计入做T数（T 数只统计有明确股数的条件单）。
+ * 塞进列表会让「计划/已成交/剩余/进度」这些 KPI 失真，所以列表、状态分布、数量汇总全部不参与；
+ * 网格本身仍在卡片下方「条件交易配置」里维护。
+ */
+const EXCLUDED_MODES = new Set<string>(['GRID'])
+
 /** 条件单表单产出的草稿：父组件据此调用 createDoTRecord 落库 */
 export interface ConditionOrderDraft {
   triggerMode: KeptConditionMode
@@ -73,6 +84,8 @@ export interface ConditionOrderVM {
   remainingQty: number
   /** 异常：成交数量超过计划数量（类比 buy_plans 的 EXCEEDED） */
   anomaly: boolean
+  /** 这笔做T数是否已并入基数（并入后不再给「转换」入口） */
+  converted: boolean
 }
 
 function num(value: unknown): number | null {
@@ -144,11 +157,6 @@ function extractPrices(record: DoTRecord): { triggerPrice: number | null; range:
   const p = record.triggerParams || {}
   const base = num(p.basePrice)
   switch (record.triggerMode) {
-    case 'GRID': {
-      const lower = num(p.lower)
-      const upper = num(p.upper)
-      return { triggerPrice: base ?? lower ?? null, range: [lower, upper].filter((v): v is number => v != null) }
-    }
     case 'TP_SL': {
       const vals: number[] = []
       const tp = num(p.tpPrice)
@@ -198,6 +206,7 @@ function buildVM(record: DoTRecord): ConditionOrderVM {
     executedQty,
     remainingQty: Math.max(0, planQty - executedQty),
     anomaly: executedQty > planQty,
+    converted: Boolean(record.baselineConvertedAt),
   }
 }
 
@@ -247,9 +256,11 @@ export function useConditionOrders(records: Ref<DoTRecord[]>) {
   /** 点击临期提醒后仅高亮临期行 */
   const highlightExpiring = ref(false)
 
-  /** 全部条件单（已派生） */
+  /** 全部条件单（已派生；网格交易没有定量，不进条件单口径） */
   const orders = computed<ConditionOrderVM[]>(() =>
-    records.value.filter((r) => !!r.triggerMode).map(buildVM),
+    records.value
+      .filter((r) => !!r.triggerMode && !EXCLUDED_MODES.has(r.triggerMode))
+      .map(buildVM),
   )
 
   /** 命中当前筛选的条件单 */

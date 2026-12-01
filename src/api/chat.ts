@@ -166,6 +166,14 @@ export function promptHoldingChange(data: {
   return post<HoldingChangePromptResult>('/chat/proactive/holding-change', data)
 }
 
+/** 切股时作废上一只股票遗留的待确认做T卡（避免串单，切回时重新询问） */
+export function invalidatePendingCards(data: {
+  conversationUuid: string
+  stockCode: string
+}) {
+  return post<{ cancelled: number; inquiryInvalidated: number }>('/chat/proactive/invalidate-pending', data)
+}
+
 /** 消息反馈（赞/踩） */
 export function feedbackMessage(uuid: string, value: number) {
   return post<{ uuid: string; feedback: number }>(`/chat/messages/${uuid}/feedback`, { value })

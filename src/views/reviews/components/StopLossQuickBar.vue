@@ -61,6 +61,12 @@
 defineOptions({ name: 'StopLossQuickBar' })
 
 import { computed, ref, watch } from 'vue'
+
+const props = defineProps({
+  /** strategy=写复盘表单（原行为）；emit=只抛 fill 事件，给条件单弹框用 */
+  target: { type: String, default: 'strategy' },
+})
+const emit = defineEmits({ fill: null })
 import { ElMessage } from 'element-plus'
 import { isChannelStockSource } from '@/constants/strategyConfig'
 import { getPriceDigits } from '@/utils/format'
@@ -242,6 +248,12 @@ function handleFill() {
   const src = selectedSource.value
   if (!canFill.value || !src) {
     ElMessage.warning(fillTip.value)
+    return
+  }
+  // target=emit：本组件被「添加条件单」弹框复用时，只把值抛给弹框，不写复盘表单
+  if (props.target === 'emit') {
+    emit('fill', { price: src.price, qty: holdingQty.value, source: src.key })
+    ElMessage.success(`已填入止损价 ${priceText(src.price)}、委托数量 ${holdingQty.value} 股`)
     return
   }
   strategyForm.stopLossPrice = src.price

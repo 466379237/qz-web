@@ -10,8 +10,8 @@ export const DOT_TRIGGER_MODE_LABEL: Record<DoTTriggerMode, string> = {
   TP_SL: '止盈止损',
 }
 
-/** 条件单下拉顺序（与股感训练一致：网格/止盈止损/回落卖出/反弹买入/上涨卖出） */
-const DOT_TRIGGER_MODE_ORDER: DoTTriggerMode[] = ['GRID', 'TP_SL', 'PULLBACK_SELL', 'DIP_BUY', 'RISE_SELL']
+/** 条件单下拉顺序（与股感训练一致；上涨卖出已下线，仅历史记录仍显示该标签） */
+const DOT_TRIGGER_MODE_ORDER: DoTTriggerMode[] = ['GRID', 'TP_SL', 'PULLBACK_SELL', 'DIP_BUY']
 
 /** 条件单下拉选项（表单与筛选共用） */
 export const DOT_TRIGGER_MODE_OPTIONS: Array<{ label: string; value: DoTTriggerMode }> = (

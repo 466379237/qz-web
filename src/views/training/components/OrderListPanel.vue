@@ -113,7 +113,8 @@ function statusType(status: TrainingOrderStatus): 'success' | 'warning' | 'info'
 /** 各模式专属文案（与后端 fillPriceRule 口径一致） */
 function summary(order: TrainingOrderView): string {
   const p = order.params || {}
-  switch (order.mode) {
+  // 用字符串比较：历史订单可能带已下线模式（rise_sell），仍要给出摘要避免空白
+  switch (String(order.mode)) {
     case 'grid': {
       const stepType = p.stepType === 'price' ? 'price' : p.stepType === 'dayPct' ? 'dayPct' : 'pct'
       // 新单拆成股价每涨/每跌，旧单只有 stepValue/stepPct
@@ -187,7 +188,7 @@ function summary(order: TrainingOrderView): string {
       const condition = p.riseType === 'gain'
         ? `较成本上涨 ${p.gainPct}%（目标价 ¥${order.targetPrice}）`
         : `涨到 ¥${order.targetPrice}`
-      return `${condition} 卖出 ${order.qty} 股（${p.basis === 'close' ? '收盘确认' : '最高价触及'}）`
+      return `${condition} 卖出 ${order.qty} 股（${p.basis === 'close' ? '收盘确认' : '最高价触及'}，已下线）`
     }
     default:
       // 历史遗留模式（时间单/日涨跌幅）已下线，不再展示专属摘要

@@ -123,8 +123,6 @@ const COPY_KEYS = [
   'slMode', 'slPct', 'slPrice', 'orderPriceType', 'tpOrderPrice', 'slOrderPrice',
   // 回落卖出 / 反弹买入
   'monitorPrice', 'pullbackPct', 'bouncePct', 'priceMode',
-  // 上涨卖出
-  'riseType', 'basis', 'targetPrice', 'gainPct',
 ]
 
 const title = computed(() => props.formSchema?.title || '操作确认')
@@ -178,9 +176,12 @@ function splitTechFields(source: Record<string, any>): { model: Record<string, a
 /** records 形态初始化：空 draft 也要给一笔，避免用户面对空白卡片 */
 function applyRecordsDraft() {
   const source = props.draft || {}
-  const records: Array<Record<string, any>> = Array.isArray((source as any).records)
-    ? (source as any).records
-    : []
+  // 兼容历史/模型自由输出：多笔可能在 records、trades 或 params.trades 里
+  const records: Array<Record<string, any>> = [
+    (source as any).records,
+    (source as any).trades,
+    (source as any).params?.trades,
+  ].find((item) => Array.isArray(item) && item.length) || []
   if (records.length) {
     const splitted = records.map((row) => splitTechFields(row || {}))
     recordModels.value = splitted.map((item) => item.model)

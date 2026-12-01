@@ -145,6 +145,17 @@
             <div class="chat-sessions__sub">
               {{ c.messageCount }} 条消息
             </div>
+            <!-- 复制会话 ID：出问题时可直接把 ID 发给开发定位这场对话 -->
+            <el-tooltip content="复制对话 ID" placement="top">
+              <el-button
+                link
+                size="small"
+                class="chat-sessions__copy"
+                @click.stop="onCopySessionId(c.uuid)"
+              >
+                <el-icon><CopyDocument /></el-icon>
+              </el-button>
+            </el-tooltip>
             <el-button
               link
               size="small"
@@ -165,7 +176,7 @@
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
-import { ChatDotRound, Files, Plus, Close, Delete, RefreshLeft } from '@element-plus/icons-vue'
+import { ChatDotRound, Files, Plus, Close, Delete, RefreshLeft, CopyDocument } from '@element-plus/icons-vue'
 import { useChatStore } from '@/stores/chat'
 import { useChatPanelDrag } from '@/composables/useChatPanelDrag'
 import { useChatFabDrag } from '@/composables/useChatFabDrag'
@@ -212,10 +223,23 @@ const workflowConfirmation = computed(() => {
   if (!isPendingConfirmation(confirmation)) return null
   return confirmation
 })
+/**
+ * 确认成功后的显式反馈
+ *
+ * 为什么要有：确认卡点完就消失，如果没有 toast，用户根本不知道是成功还是失败
+ * （线上已经出现「是失败了吗」这种追问）。有下一层确认卡时不弹，避免抢提示。
+ */
+function toastConfirmSuccess(res: any) {
+  if (res?.data?.confirmation?.approvalId) return
+  const text = String(res?.data?.content || '操作成功').replace(/\s+/g, ' ').trim()
+  if (text) ElMessage.success(text)
+}
+
 async function onWorkflowConfirm() {
   genericBusy.value = true
   try {
-    await store.confirmAction('approve')
+    const res = await store.confirmAction('approve')
+    toastConfirmSuccess(res)
   } catch (e: any) {
     ElMessage.error(e?.message || '确认失败')
   } finally {
@@ -237,7 +261,8 @@ async function onGenericReject() {
 async function onDynamicConfirm(payload: Record<string, any>) {
   genericBusy.value = true
   try {
-    await store.confirmAction('approve', payload)
+    const res = await store.confirmAction('approve', payload)
+    toastConfirmSuccess(res)
   } catch (e: any) {
     ElMessage.error(e?.message || '确认失败')
   } finally {
@@ -335,6 +360,16 @@ async function onNewSession() {
 async function onSelectSession(uuid: string) {
   sessionVisible.value = false
   await store.selectConversation(uuid)
+}
+
+/** 复制会话 ID：出问题时把 ID 发给开发，可直接定位到这场对话 */
+async function onCopySessionId(uuid: string) {
+  try {
+    await navigator.clipboard.writeText(uuid)
+    ElMessage.success('已复制对话 ID')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择')
+  }
 }
 
 async function onDeleteSession(uuid: string) {
@@ -596,7 +631,7 @@ onMounted(() => {
 }
 .chat-sessions__item {
   position: relative;
-  padding: 8px 30px 8px 10px;
+  padding: 8px 56px 8px 10px;
   border-radius: 8px;
   cursor: pointer;
   margin-bottom: 2px;
@@ -618,6 +653,16 @@ onMounted(() => {
   font-size: 11px;
   color: #a6aebd;
   margin-top: 2px;
+}
+.chat-sessions__copy {
+  position: absolute;
+  right: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #c0c6d1;
+}
+.chat-sessions__copy:hover {
+  color: #2f6bff;
 }
 .chat-sessions__del {
   position: absolute;

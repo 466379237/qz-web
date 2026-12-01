@@ -51,14 +51,43 @@ export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOp
   }
 
   /**
+   * 切换个股时作废上一只股票遗留的待确认卡，并清掉本地「已处理」标记。
+   * 不清标记的话，切回来时 tryPrompt 会因 isAcked 直接返回 handled，后端重新询问白做。
+   * @returns 是否确实作废了内容
+   */
+  async function invalidateForStock(stockCode: string): Promise<boolean> {
+    const code = String(stockCode || '')
+    if (!/^\d{6}$/.test(code)) return false
+    const changed = await chatStore.invalidatePendingForStock(code)
+    if (changed) {
+      // 清掉该股所有复盘日/ reviewUuid 的本地标记（key 含日期与 reviewUuid，逐个前缀清理）
+      try {
+        const prefix = `holding_change_chat_ack_v2:`
+        const keys: string[] = []
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i)
+          if (k && k.startsWith(prefix) && k.endsWith(`:${code}`)) keys.push(k)
+        }
+        keys.forEach((k) => localStorage.removeItem(k))
+      } catch {
+        // 隐私模式忽略
+      }
+    }
+    return changed
+  }
+
+  /**
    * 尝试推送一次
+   * @param options.force 忽略本地「已处理」标记，直接问服务端。
+   *   用在「对账明确失衡」的场景：本地标记可能来自上一次已处理，但记录被删/改之后
+   *   差额又变了，必须让服务端按新差额决定要不要重新问。
    * @returns triggered=确认卡待处理（新建或复用原卡重新展开）；handled=聊天侧已处理（不要再回退卖出弹窗）；none=未处理
    */
-  async function tryPrompt(): Promise<HoldingChangePromptOutcome> {
+  async function tryPrompt(options?: { force?: boolean }): Promise<HoldingChangePromptOutcome> {
     const code = String(stockCode.value || '')
     const date = String(tradeDate.value || '')
     if (!canPrompt.value || !/^\d{6}$/.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'none'
-    if (isAcked()) return 'handled'
+    if (!options?.force && isAcked()) return 'handled'
 
     const result = await chatStore.promptHoldingChange({
       tradeDate: date,
@@ -66,9 +95,10 @@ export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOp
       reviewUuid: reviewUuid.value || undefined,
     })
     // 只在用户真正处理（确认/取消）后记住；triggered 时用户还没选，刷新后要能再提示
+    // force 模式下服务端说 handled 说明差额没变、确实处理过了，照旧记标记
     if (result === 'handled') markAck()
     return result
   }
 
-  return { tryPrompt }
+  return { tryPrompt, invalidateForStock }
 }

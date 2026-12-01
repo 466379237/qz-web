@@ -54,6 +54,18 @@ export function useDoTEntryPageBridge(options: DoTEntryPageBridgeOptions) {
     },
   )
 
+  /**
+   * 聊天窗直接确认做T登记后，列表要能立刻看到新记录（不用 F5）
+   *
+   * 事件由 chat store 在确认成功时派发；这里只做静默重载，不打断当前筛选/分页。
+   * 收盘后自动轮询本来就不跑，所以不能只靠轮询。
+   */
+  function handleDoTRecordsChanged() {
+    void options.loadData(true)
+  }
+  onMounted(() => window.addEventListener('qz:dot-records-changed', handleDoTRecordsChanged))
+  onUnmounted(() => window.removeEventListener('qz:dot-records-changed', handleDoTRecordsChanged))
+
   let activatedOnce = false
 
   onMounted(() => {

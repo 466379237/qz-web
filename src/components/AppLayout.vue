@@ -164,6 +164,7 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import ChatWidget from '@/components/chat/ChatWidget.vue'
 import ThemePickerDialog from '@/components/theme/ThemePickerDialog.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useChatStore } from '@/stores/chat'
 import { useLayoutStore } from '@/stores/layout'
 import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore } from '@/stores/theme'
@@ -179,6 +180,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
 const tabsStore = useTabsStore()
 const themeStore = useThemeStore()
@@ -312,6 +314,9 @@ watch(
 )
 
 async function handleLogout() {
+  // 聊天窗数据挂在全局 store 上，退出登录必须显式清空：
+  // 否则 SPA 内跳转不会重建 Pinia，下一个账号会看到上一个账号的会话内容
+  chatStore.reset()
   await authStore.logout()
   router.push('/login')
 }

@@ -46,18 +46,17 @@
       <el-empty description="所有股票已复盘完成，请点击「完成个人复盘」提交" />
     </div>
 
-    <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 股票评估 / 策略配置 / K线图 / AI复盘 / 股票指标 / 条件交易 / 复盘笔记 -->
+    <!-- 个股复盘：持仓信息 / 关联事件 / 关联计划 / 条件单（含条件交易配置）/ 策略配置 / K线图 / AI复盘 / 股票指标 / 复盘笔记 -->
     <div v-else-if="currentHolding" class="holding-card">
       <HoldingInfoPanel @adjust-profit="openAdjustHighestProfitDialog" />
       <EventReviewCard />
       <PlanReviewCard />
-      <!-- 交易记录 / 基数（P0：检测 + 登记，不阻断复盘） -->
+      <!-- 条件单 / 基数（P0：检测 + 登记，不阻断复盘） -->
       <BuyPlanReviewCard />
-      <StockAssessmentCard />
       <StrategyConfigCard />
       <KlineChartCard />
       <AiReviewCard />
-      <ConditionTradingCard />
+      <!-- 条件交易已并入上方「条件单」卡片，这里不再单独成卡 -->
       <IndicatorCard />
      
       <ReviewTrajectoryCard />
@@ -157,24 +156,6 @@
     @fix="focusReviewIssue"
   />
 
-  <!-- 卖出做T 聊天式引导：当日卖出但未登记反T首腿时提示，确认后走现有做T 预览/落库 -->
-  <DoTSellHintDialog
-    v-model="sellHintVisible"
-    :hint="sellHintData"
-    :stage="sellHintStage"
-    :qty="sellHintQty"
-    :price="sellHintPrice"
-    :preview="sellHintPreview"
-    :error="sellHintError"
-    :previewing="sellHintPreviewing"
-    :submitting="sellHintSubmitting"
-    @update:qty="handleSellHintQtyChange"
-    @update:price="handleSellHintPriceChange"
-    @preview="previewSellHint"
-    @submit="submitSellHint"
-    @back="backSellHint"
-    @dismiss="dismissSellHint"
-  />
 </template>
 
 <script setup lang="ts">
@@ -186,7 +167,7 @@
  */
 defineOptions({ name: 'IndividualReviewPage' })
 
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, onActivated } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, Files, Plus } from '@element-plus/icons-vue'
@@ -203,9 +184,7 @@ import { isForceLogoutInProgress } from '@/utils/forceLogout'
 import AiReviewCard from '../components/AiReviewCard.vue'
 import HoldingInfoPanel from '../components/HoldingInfoPanel.vue'
 import KlineChartCard from '../components/KlineChartCard.vue'
-import StockAssessmentCard from '../components/StockAssessmentCard.vue'
 import StrategyConfigCard from '../components/StrategyConfigCard.vue'
-import ConditionTradingCard from '../components/ConditionTradingCard.vue'
 import IndicatorCard from '../components/IndicatorCard.vue'
 import ReviewTrajectoryCard from '../components/ReviewTrajectoryCard.vue'
 import PlanReviewCard from '../components/PlanReviewCard.vue'
@@ -214,11 +193,9 @@ import EventReviewCard from '../components/EventReviewCard.vue'
 import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
 import ReviewRemindersDialog from '../components/ReviewRemindersDialog.vue'
 import ReviewIssueDialog from '../components/ReviewIssueDialog.vue'
-import DoTSellHintDialog from '../components/DoTSellHintDialog.vue'
 import ReviewStatusBar from '../components/ReviewStatusBar.vue'
 import StopLossPickCard from '../components/StopLossPickCard.vue'
 import { providePersonalReview } from '../composables/usePersonalReviewContext'
-import { useDoTSellHint } from '../composables/useDoTSellHint'
 import { useHoldingChangeChatPrompt } from '../composables/useHoldingChangeChatPrompt'
 import { useHoldingReconcileCheck } from '../composables/useHoldingReconcileCheck'
 
@@ -254,7 +231,7 @@ const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value
 /* ===== 持股数量较上一交易日变动：聊天窗主动提示（多=正T / 少=反T） =====
  * 为什么不直接弹页面内弹窗：需求要求走全局 AI 聊天窗，确认卡与聊天登记同源；
  * 后端负责判方向与生成确认卡，本页只负责在合适时机触发一次。 */
-const { tryPrompt: tryHoldingChangePrompt } = useHoldingChangeChatPrompt({
+const { tryPrompt: tryHoldingChangePrompt, invalidateForStock } = useHoldingChangeChatPrompt({
   stockCode: computed(() => String(currentHolding.value?.stockCode || '')),
   tradeDate: computed(() => String(currentReviewDate.value || '')),
   reviewUuid: computed(() => String(store.reviewId || '')),
@@ -264,61 +241,26 @@ const { tryPrompt: tryHoldingChangePrompt } = useHoldingChangeChatPrompt({
 /* ===== 持仓做T对账：进入个股页先跑纯规则对账，失衡才提示聊天回复 =====
  * 对账在工作流里执行（0 次大模型），这里只做异步触发与结果分流：
  *   disabled/skipped/balanced → 不打扰；unbalanced → 交给聊天窗发总结；
- *   接口异常 → 回退旧检测（持股变动提示 → 卖出做T弹窗），保证不丢能力。 */
+ *   接口异常 → 仍尝试聊天询问（聊天是唯一提示出口，不再弹页面内做T窗）。 */
 const { check: runReconcile } = useHoldingReconcileCheck()
 
+/** 当前股票/复盘日：提示链路统一从这里取，切股、切复盘日都靠它驱动 */
+const promptStockCode = computed(() => String(currentHolding.value?.stockCode || ''))
+const promptTradeDate = computed(() => String(currentReviewDate.value || ''))
+
 async function runReconcileThenPrompt(delay = 200) {
-  const code = String(currentHolding.value?.stockCode || '')
-  const date = String(currentReviewDate.value || '')
+  const code = promptStockCode.value
+  const date = promptTradeDate.value
   if (!canPersonalReview.value || !/^\d{6}$/.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
   const result = await runReconcile(code, date)
   if (!result || result.error) {
-    // 对账不可用：回退旧检测，延迟避让提醒汇总弹窗
+    // 对账不可用：仍走聊天询问，延迟避让提醒汇总弹窗
     scheduleHoldingChangePrompt(1800)
     return
   }
   if (result.disabled || result.skipped || result.balanced) return
-  scheduleHoldingChangePrompt(delay)
-}
-
-/* ===== 卖出做T 聊天式引导：当日卖出但未登记反T首腿时提示 =====
- * 检测失败静默，不影响复盘主流程；用户忽略/登记成功后在本地记住，避免重复打扰。 */
-const sellHintStockCode = computed(() => String(currentHolding.value?.stockCode || ''))
-const sellHintTradeDate = computed(() => String(currentReviewDate.value || ''))
-const sellHintReviewUuid = computed(() => String(store.reviewId || ''))
-const {
-  visibleRef: sellHintVisible,
-  hintRef: sellHintData,
-  stageRef: sellHintStage,
-  qtyRef: sellHintQty,
-  priceRef: sellHintPrice,
-  previewRef: sellHintPreview,
-  errorRef: sellHintError,
-  previewingRef: sellHintPreviewing,
-  submittingRef: sellHintSubmitting,
-  maybeCheck: checkSellHint,
-  preview: previewSellHint,
-  submit: submitSellHint,
-  back: backSellHint,
-  dismiss: dismissSellHint,
-  close: closeSellHint,
-} = useDoTSellHint({
-  stockCode: sellHintStockCode,
-  tradeDate: sellHintTradeDate,
-  reviewUuid: sellHintReviewUuid,
-})
-
-/** 数量输入：弹窗只负责上报，状态仍由 composable 统一维护 */
-function handleSellHintQtyChange(value: number) {
-  sellHintQty.value = value
-  // 预览后改数量会让预览结论失真，退回引导步骤重新预览
-  if (sellHintStage.value === 'preview') backSellHint()
-}
-
-/** 卖出价输入：快照差值场景没有真实成交价，允许用户改成实际卖出价 */
-function handleSellHintPriceChange(value: number) {
-  sellHintPrice.value = value
-  if (sellHintStage.value === 'preview') backSellHint()
+  // 对账已明确失衡：忽略本地「已处理」标记，由服务端按最新差额决定是否重新询问
+  scheduleHoldingChangePrompt(delay, true)
 }
 
 /** 延迟触发句柄：与提醒汇总弹窗（1.5s 收集窗口）错峰，避免弹窗/聊天窗叠加 */
@@ -326,21 +268,24 @@ let holdingPromptTimer: number | null = null
 
 /**
  * 触发持股变动聊天提示：复盘提醒汇总弹窗打开时先挂起，关闭后再触发；
- * 聊天侧未处理（未启用 / 接口失败）时才回退到原卖出做T 弹窗兜底，避免双提示。
+ * 提示只走全局 AI 聊天窗（chat/proactive/holding-change），不再回退页面内做T弹窗，避免双提示。
  */
-function scheduleHoldingChangePrompt(delay = 1800) {
+function scheduleHoldingChangePrompt(delay = 1800, force = false) {
   if (holdingPromptTimer !== null) window.clearTimeout(holdingPromptTimer)
   holdingPromptTimer = window.setTimeout(async () => {
     holdingPromptTimer = null
     if (remindersDialogVisible.value) return
-    const result = await tryHoldingChangePrompt()
-    if (result === 'none') void checkSellHint()
+    await tryHoldingChangePrompt({ force })
   }, delay)
 }
 
-/** 切股/切复盘日：先收起上一只的引导，再跑对账（失衡才提示） */
-watch([sellHintStockCode, sellHintTradeDate], ([code], [prevCode]) => {
-  if (sellHintVisible.value && code !== prevCode) closeSellHint()
+/** 切股/切复盘日：作废上一只股票的待确认卡，再跑对账（失衡才走聊天询问） */
+watch([promptStockCode, promptTradeDate], ([code], [prevCode]) => {
+  // 只作废「离开的那只股票」的卡：切走中兴通讯 → 清中兴通讯的卡；切回来再重新询问、重新输入。
+  if (prevCode && /^\d{6}$/.test(String(prevCode)) && prevCode !== code) {
+    void invalidateForStock(String(prevCode)).finally(() => runReconcileThenPrompt())
+    return
+  }
   void runReconcileThenPrompt()
 }, { immediate: true })
 
@@ -391,6 +336,23 @@ onUnmounted(() => {
 })
 
 /**
+ * keep-alive 页面从别的页签切回来时补一次对账 + 询问
+ *
+ * 场景：在「日内做T」页删掉一条记录后再切回复盘页——组件没有重新挂载，
+ * 切股 watch 也不会触发，不补这一下就看不到「持股重新失衡」的询问。
+ * 服务端会按最新差额去重，不会每次都重复发消息。
+ */
+let reviewActivatedOnce = false
+onActivated(() => {
+  // 首次激活与 onMounted / immediate watch 重叠，跳过；之后再进来才补
+  if (!reviewActivatedOnce) {
+    reviewActivatedOnce = true
+    return
+  }
+  void runReconcileThenPrompt(400)
+})
+
+/**
  * 悬浮目录项：key 对应页面锚点 data-toc-key，label 为目录显示名（环节2 逐股复盘卡片目录）
  */
 const tocItems = computed(() => [
@@ -398,12 +360,12 @@ const tocItems = computed(() => [
   { key: 'holding', label: '持仓信息' },
   { key: 'eventTracking', label: '关联事件' },
   { key: 'planReview', label: '关联计划' },
-  { key: 'assessment', label: '股票评估' },
   { key: 'strategyConfig', label: '策略配置' },
   { key: 'kline', label: '指标图' },
   { key: 'stockAiReview', label: 'AI 复盘' },
   { key: 'indicator', label: '股票指标' },
-  { key: 'conditionTrading', label: '条件交易' },
+  // 条件单卡片（含条件交易配置）：原独立「条件交易」卡已并入
+  { key: 'buyPlan', label: '条件单' },
   { key: 'reviewNotes', label: '复盘轨迹' },
 ])
 const floatingTocRef = ref()
@@ -415,6 +377,11 @@ const floatingTocRef = ref()
 function handleTocSelect(key: string) {
   // 持仓信息为非折叠模块，无需展开
   if (key === 'holding') return
+  // 条件单卡片的展开状态在本组件内部，用事件通知它展开
+  if (key === 'buyPlan') {
+    try { window.dispatchEvent(new CustomEvent('qz:expand-buy-plan')) } catch { /* ignore */ }
+    return
+  }
   if (sectionCollapseMap[key] === false) {
     sectionCollapseMap[key] = true
   }

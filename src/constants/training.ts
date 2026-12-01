@@ -13,7 +13,7 @@ export interface TrainingModeDef {
   desc: string
 }
 
-/** 条件单模式（顺序与东方财富条件单页一致，rise_sell 为保留的自有模式） */
+/** 条件单模式（顺序与东方财富条件单页一致；上涨卖出已下线，仅历史记录保留展示） */
 export const TRAINING_MODES: TrainingModeDef[] = [
   {
     key: 'grid',
@@ -38,12 +38,6 @@ export const TRAINING_MODES: TrainingModeDef[] = [
     no: '04',
     name: '反弹买入',
     desc: '跌到监控价后开始跟踪最低价，从最低点累计反弹达设定幅度买入；触发并完成一次后自动结束。',
-  },
-  {
-    key: 'rise_sell',
-    no: '05',
-    name: '上涨卖出',
-    desc: '涨到目标价或较成本上涨达设定幅度卖出；一次性单会预留对应可卖持仓。',
   },
 ]
 

@@ -8,7 +8,7 @@ import { getPriceDigits } from '@/utils/format'
 
 /**
  * 构建当前持股的统一 AI 评估结构（与股票测评页一致）
- * 页面（TOC 过滤）与 StockAssessmentCard（渲染）共用，避免逻辑重复。
+ * 页面（TOC 过滤）与相关子组件共用，避免逻辑重复。
  * @param {object|null} holding 当前持股
  * @param {object|null} aiReviewResult AI 复盘结果
  * @param {object|null} officialQuote 权威日K行情

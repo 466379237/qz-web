@@ -986,6 +986,10 @@ export function usePersonalReview() {
       await nextTick()
     }
     if (sectionCollapseMap[issue.anchor] === false) sectionCollapseMap[issue.anchor] = true
+    // 条件交易在「条件单」卡片里面：外层收起时锚点不可见，先通知它展开
+    if (issue.anchor === 'conditionTrading') {
+      try { window.dispatchEvent(new CustomEvent('qz:expand-buy-plan')) } catch { /* ignore */ }
+    }
     await nextTick()
     // 与 FloatingToc scrollDelay 一致：等折叠展开动画结束再滚动
     setTimeout(() => {
@@ -1730,7 +1734,9 @@ export function usePersonalReview() {
     const target = holdings.value.find(h => h.stockCode === stockCode)
     if (!target) return
     selectStockByCode(target.stockCode)
-    sectionCollapseMap.conditionTrading = true  // 展开条件交易卡片
+    sectionCollapseMap.conditionTrading = true  // 展开条件交易区块
+    // 条件交易已并入「条件单」卡片：通知外层卡片展开，否则滚过去是收起的
+    try { window.dispatchEvent(new CustomEvent('qz:expand-buy-plan')) } catch { /* ignore */ }
     scrollToConditionTrading()
   }
 

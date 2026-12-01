@@ -104,7 +104,7 @@
       <div class="dot-entry__footer">
         <el-button v-if="canExpandAll(data)" size="small" link type="primary" @click="expandAll(data)">展开全部</el-button>
         <el-button v-if="expandedKeysRef.length" size="small" link @click="collapseAll">收起全部</el-button>
-        <span class="dot-entry__hint">父行勾选 = 全选该股子行；批量删除按子行数提交</span>
+        <span class="dot-entry__hint">每一行就是一条记录；勾选后可批量删除或批量标记条件单（单次最多 100 条）</span>
       </div>
     </template>
   </BaseTable>

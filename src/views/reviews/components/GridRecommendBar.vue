@@ -62,6 +62,12 @@
 defineOptions({ name: 'GridRecommendBar' })
 
 import { computed, onMounted, ref } from 'vue'
+
+const props = defineProps({
+  /** strategy=写复盘表单（原行为）；emit=只抛 fill 事件，给条件单弹框用 */
+  target: { type: String, default: 'strategy' },
+})
+const emit = defineEmits({ fill: null })
 import { ElMessage } from 'element-plus'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { buildCurrentAiAssessment } from '../reviewFormatters'
@@ -244,6 +250,20 @@ function handleFillRecommend() {
   // 避免一键填充把状态修正冲回原始推荐；无修正结果时回退原始推荐档位
   const tier = currentAdjustedTier.value
     || splitGridTradingValue(currentGridTier.value)
+  // target=emit：被「添加条件单」弹框复用时只抛值，不写复盘表单
+  if (props.target === 'emit') {
+    const sellQtyEmit = calcRecommendQty()
+    const buyQtyEmit = Math.max(100, Math.round((sellQtyEmit * 1.5) / 100) * 100)
+    emit('fill', {
+      basePrice: currentClose.value,
+      up: tier?.up,
+      down: tier?.down,
+      sellQty: sellQtyEmit,
+      buyQty: buyQtyEmit,
+    })
+    ElMessage.success(`已填入网格推荐参数（卖出 ${sellQtyEmit} 股 / 买入 ${buyQtyEmit} 股）`)
+    return
+  }
   if (tier) {
     strategyForm.gridTradingUp = tier.up
     strategyForm.gridTradingDown = tier.down

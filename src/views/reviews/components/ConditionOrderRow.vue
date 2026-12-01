@@ -9,6 +9,7 @@
       <div class="co-row__line1">
         <el-tag size="small" :type="typeTagType" effect="light">{{ typeText }}</el-tag>
         <el-tag size="small" :type="statusTagType" effect="plain">{{ statusLabel }}</el-tag>
+        <el-tag v-if="vm.converted" size="small" type="info" effect="plain">已转基数</el-tag>
         <span v-if="vm.anomaly" class="co-row__anomaly-tag">数量异常</span>
         <span class="co-row__summary" :class="summaryClass">{{ summaryText || '—' }}</span>
       </div>
@@ -52,6 +53,15 @@
     </div>
 
     <el-button
+      v-if="showConvert"
+      size="small"
+      text
+      type="primary"
+      :loading="converting"
+      :title="`把这笔未完成的 ${vm.remainingQty} 股做T数并入基数`"
+      @click="emit('convert', vm.record.id)"
+    >转换</el-button>
+    <el-button
       v-if="showDelete"
       size="small"
       text
@@ -72,9 +82,10 @@ defineOptions({ name: 'ConditionOrderRow' })
 const props = defineProps<{
   vm: ConditionOrderVM
   deleting?: boolean
+  converting?: boolean
 }>()
 
-const emit = defineEmits<{ delete: [id: number] }>()
+const emit = defineEmits<{ delete: [id: number]; convert: [id: number] }>()
 
 const summaryText = computed(() => formatDoTTriggerDetail(props.vm.record))
 
@@ -115,6 +126,11 @@ const expireTagType = computed(() => (props.vm.expireLevel === 'soon1' ? 'danger
 const expireLabel = computed(() => (props.vm.expireLevel === 'soon1' ? '临期' : '2日内'))
 
 const showDelete = computed(() => props.vm.bucket === 'pending' || props.vm.bucket === 'partial')
+
+/** 转换 = 把这笔未完成的做T数并入基数；已成交/已撤销、剩余为 0、已转过的都没得转 */
+const showConvert = computed(() => (
+  showDelete.value && props.vm.remainingQty > 0 && !props.vm.converted
+))
 
 /** 行样式：按状态弱化 + 异常高亮（叠加） */
 const rowClass = computed(() => [

@@ -4,7 +4,7 @@
  */
 
 /** 条件单模式（pullback_sell 为新增的回落卖出，与 dip_buy 镜像） */
-export type TrainingMode = 'grid' | 'tp_sl' | 'pullback_sell' | 'dip_buy' | 'rise_sell'
+export type TrainingMode = 'grid' | 'tp_sl' | 'pullback_sell' | 'dip_buy'
 
 /** 条件单状态机 */
 export type TrainingOrderStatus =

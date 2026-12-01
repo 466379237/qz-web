@@ -1,7 +1,17 @@
 <template>
   <!-- 条件交易：止盈止损/回落卖出/反弹买入 + 移入的 网格交易/股票锁定/金额锁定 -->
-  <div class="collapse-card" data-toc-key="conditionTrading">
-    <div class="collapse-card__header" @click="toggleSection('conditionTrading')">
+  <!-- embedded：挂在「条件单」卡片里当二级区块用，不再自成一张卡（原来独立的「条件交易」卡已下线） -->
+  <div
+    :class="embedded ? 'condition-trading-embedded' : 'collapse-card'"
+    data-toc-key="conditionTrading"
+  >
+    <div v-if="embedded" class="condition-trading-embedded__head" @click="toggleSection('conditionTrading')">
+      <span class="condition-trading-embedded__title">条件交易配置（止盈止损 / 网格 / 锁定）</span>
+      <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.conditionTrading }">
+        <ArrowDown />
+      </el-icon>
+    </div>
+    <div v-else class="collapse-card__header" @click="toggleSection('conditionTrading')">
       <span class="collapse-card__title">条件交易</span>
       <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.conditionTrading }">
         <ArrowDown />
@@ -228,6 +238,9 @@
 
 <script setup>
 defineOptions({ name: 'ConditionTradingCard' })
+
+/** embedded=true：作为「条件单」卡片的内嵌区块渲染（无独立卡片外框与标题栏） */
+defineProps({ embedded: { type: Boolean, default: false } })
 
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -640,5 +653,32 @@ async function removeGridFreezePoint(index) {
   background: var(--el-fill-color-lighter);
   border-radius: 4px;
   padding: 6px 10px;
+}
+</style>
+
+<style scoped>
+/* 内嵌在「条件单」卡片里：只留一条分隔线，不再有卡片边框与阴影 */
+.condition-trading-embedded {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color-lighter, #e4e7ed);
+}
+.condition-trading-embedded__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.condition-trading-embedded__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-regular, #606266);
+}
+/* 外层卡片已经有 8px 内边距，内嵌区块不再叠加，避免越缩越窄 */
+.condition-trading-embedded > .collapse-card__body {
+  padding: 0;
 }
 </style>
