@@ -19,16 +19,25 @@
     </div>
     <el-collapse-transition>
       <div v-show="sectionCollapseMap.conditionTrading" class="collapse-card__body">
-        <!-- 止损条件强提示：每只股票必须有撤离条件，未配置止损价时醒目告警 -->
-        <el-alert
-          v-if="!hasStopLossCondition"
-          type="error"
-          :closable="false"
-          show-icon
-          class="condition-trading__stoploss-warning"
-          title="该股票未配置止损价，无法进入下一只/完成复盘"
-          description="每只股票都必须有撤离条件。请在「止盈止损」页签的「止损」中填写止损价格。"
-        />
+        <div v-if="conditionAlerts.length" class="condition-alerts">
+          <el-alert
+            :title="conditionAlerts[0].title"
+            :description="conditionAlerts[0].description"
+            :type="conditionAlerts[0].type"
+            :closable="false"
+            show-icon
+          >
+            <el-button v-if="conditionAlerts.length > 1" size="small" text type="primary" @click="showAllAlerts = !showAllAlerts">
+              {{ showAllAlerts ? '收起' : `查看全部（${conditionAlerts.length}）` }}
+            </el-button>
+          </el-alert>
+          <div v-show="showAllAlerts" class="condition-alerts__list">
+            <div v-for="alert in conditionAlerts.slice(1)" :key="alert.title" class="condition-alerts__item" :class="`is-${alert.type}`">
+              <strong>{{ alert.title }}</strong>
+              <p>{{ alert.description }}</p>
+            </div>
+          </div>
+        </div>
         <!-- 条件交易类型多选栏：勾选 = 启动，启动类型以页签展示，避免一次性平铺全部字段 -->
         <div class="condition-type-bar">
           <span class="condition-type-bar__label">启动类型：</span>
@@ -52,16 +61,6 @@
           >
             <!-- 止盈止损：一键填充条（止损来源单选：警戒线/撤离线/MA8/自定义 + 预估亏损 + 委托数量=持仓数）置于表单上方 -->
             <StopLossQuickBar v-if="group.key === 'stopProfitLoss'" />
-            <!-- 止盈止损-现价已跌破止损价的即时告警：旧止损价已触发失效，需重新设定撤离条件 -->
-            <el-alert
-              v-if="group.key === 'stopProfitLoss' && gridPriceBrokenInfo?.belowStop"
-              type="warning"
-              :closable="false"
-              show-icon
-              class="condition-trading__stoploss-warning"
-              :title="`现价 ${formatPrice(gridPriceBrokenInfo.close, currentHolding?.stockCode)} 已跌破止损价 ${formatPrice(gridPriceBrokenInfo.stop, currentHolding?.stockCode)}`"
-              description="旧止损价已触发失效，请重新设定「止损价」作为撤离条件。"
-            />
             <!-- 网格交易：推荐参数条（档位/警戒价/38战法/推荐数量，一键填充表单）置于最上方 -->
             <GridRecommendBar v-if="group.key === 'gridTrading'" />
             <!-- 网格交易：冻结当前记录按钮置于表单上方，便于无记录时也能快速记录 -->
@@ -75,66 +74,6 @@
                 冻结当前记录
               </el-button>
             </div>
-            <!-- 网格交易-价格下限低于止损的即时告警（硬性校验的可见反馈） -->
-            <el-alert
-              v-if="group.key === 'gridTrading' && gridLowerLimitWarning"
-              type="error"
-              :closable="false"
-              show-icon
-              class="condition-trading__grid-limit-warning"
-              title="价格下限低于止损价"
-              description="网格下边界价不得低于止损价，请调整「价格下限」（需 ≥ 止损价格），否则无法进入下一只/完成复盘。"
-            />
-            <!-- 网格交易-下次买入价与止损价间距不足 1% 的即时告警（硬性校验的可见反馈） -->
-            <el-alert
-              v-if="group.key === 'gridTrading' && gridNextBuyStopTooClose?.tooClose"
-              type="error"
-              :closable="false"
-              show-icon
-              class="condition-trading__next-buy-too-close-warning"
-              title="下次买入价与止损价间距不足1%，无法提交"
-              :description="`下次买入价与止损价仅相差 ${Number(gridNextBuyStopTooClose.gapPct).toFixed(1)}%（不足止损价的 1%），买入后极易立刻触发止损。请调大「跌(%)」或调整「基准价」，使下次买入价远离止损价至少 1%，否则无法进入下一只/完成复盘。`"
-            />
-            <!-- 盈利+网格交易未填冻结数量的即时告警：冻结底仓保证继续做 T 扩大盈利（硬性校验的可见反馈） -->
-            <el-alert
-              v-if="group.key === 'gridTrading' && gridFrozenRuleActive && !gridFrozenQtyValid"
-              type="error"
-              :closable="false"
-              show-icon
-              class="condition-trading__grid-frozen-warning"
-              title="盈利持仓网格交易未填写冻结数量"
-              description="该股票处于盈利模式且已启动网格交易，必须填写「冻结数量」以冻结底仓、保证继续做 T 获取更大盈利，否则无法进入下一只/完成复盘。"
-            />
-            <!-- 网格交易-现价已跌破网格价格下限的即时告警：价格已离开网格区间，旧基准价失效需重设 -->
-            <el-alert
-              v-if="group.key === 'gridTrading' && gridPriceBrokenInfo?.belowLimit"
-              type="warning"
-              :closable="false"
-              show-icon
-              class="condition-trading__grid-limit-warning"
-              :title="`现价 ${formatPrice(gridPriceBrokenInfo.close, currentHolding?.stockCode)} 已跌破网格价格下限 ${formatPrice(gridPriceBrokenInfo.limit, currentHolding?.stockCode)}`"
-              description="价格已离开网格区间，旧基准价失效，请重新设定「基准价」与「价格下限」。"
-            />
-            <!-- 网格交易-启动网格但未填基准价的即时告警：基准价是网格锚点（跌破下限置空后需重设），硬性校验的可见反馈 -->
-            <el-alert
-              v-if="group.key === 'gridTrading' && gridBasePriceMissing"
-              type="error"
-              :closable="false"
-              show-icon
-              class="condition-trading__grid-frozen-warning"
-              title="网格交易未填写基准价"
-              description="基准价是网格买卖价的计算锚点（现价跌破网格价格下限后会被置空），必须重新填写「基准价」，否则无法进入下一只/完成复盘。"
-            />
-            <!-- 冻结股票已上涨的即时告警：持仓全部冻结且现价涨过基准价，需更新网格基准价跟进获利（硬性校验的可见反馈） -->
-            <el-alert
-              v-if="group.key === 'gridTrading' && gridFrozenRisen && !gridFrozenRisenRequired"
-              type="error"
-              :closable="false"
-              show-icon
-              class="condition-trading__grid-frozen-risen-warning"
-              title="冻结股票已上涨，需更新网格基准价"
-              description="该股票持仓已全部冻结且价格已上涨超过网格基准价，必须更新「基准价」（建议 = 现价）以跟进获利，并清除旧冻结点，否则无法进入下一只/完成复盘。"
-            />
             <BaseForm
               :fields="group.fields"
               :model="strategyForm"
@@ -155,16 +94,7 @@
                   <span class="condition-trading__next-buy-stop">{{ formatGridStop(gridNextBuyInfo.stop) }}</span>
                 </template>
               </div>
-              <el-alert
-                v-if="gridNextBuyInfo.near !== null"
-                :type="gridNextBuyInfo.near ? 'warning' : 'info'"
-                :closable="false"
-                show-icon
-                class="condition-trading__next-buy-compare"
-                :title="nextBuyAlertTitle"
-                :description="nextBuyCompareDesc"
-              />
-              <!-- 贴近/低于止损价且过近时提供「规避」快捷操作：冻结持仓数量 + 跌档调小到满足安全线的最大安全整数档（间距足够的低于止损价不显示；置于 alert 外，避免 default 插槽覆盖 description） -->
+              <!-- 贴近/低于止损价且过近时提供「规避」快捷操作 -->
               <el-button
                 v-if="gridNextBuyInfo.near"
                 type="warning"
@@ -420,6 +350,77 @@ const nextBuyAlertTitle = computed(() => {
   return info.near ? '买入档贴近止损价！' : '买入档与止损价间距充足'
 })
 
+const showAllAlerts = ref(false)
+
+/** 告警只在顶部汇总一次，按阻断优先级排序；判定口径与原页签内 alert 完全一致。 */
+const conditionAlerts = computed(() => {
+  const alerts = []
+  if (!hasStopLossCondition.value) {
+    alerts.push({
+      title: '该股票未配置止损价，无法进入下一只/完成复盘',
+      description: '每只股票都必须有撤离条件。请在「止盈止损」页签的「止损」中填写止损价格。',
+      type: 'error',
+    })
+  }
+  if (gridBasePriceMissing.value) {
+    alerts.push({
+      title: '网格交易未填写基准价',
+      description: '基准价是网格买卖价的计算锚点（现价跌破网格价格下限后会被置空），必须重新填写「基准价」，否则无法进入下一只/完成复盘。',
+      type: 'error',
+    })
+  }
+  if (gridLowerLimitWarning.value) {
+    alerts.push({
+      title: '价格下限低于止损价',
+      description: '网格下边界价不得低于止损价，请调整「价格下限」（需 ≥ 止损价格），否则无法进入下一只/完成复盘。',
+      type: 'error',
+    })
+  }
+  if (gridNextBuyStopTooClose.value?.tooClose) {
+    alerts.push({
+      title: '下次买入价与止损价间距不足1%，无法提交',
+      description: `下次买入价与止损价仅相差 ${Number(gridNextBuyStopTooClose.value.gapPct).toFixed(1)}%（不足止损价的 1%），买入后极易立刻触发止损。请调大「跌(%)」或调整「基准价」，使下次买入价远离止损价至少 1%，否则无法进入下一只/完成复盘。`,
+      type: 'error',
+    })
+  }
+  if (gridFrozenRuleActive.value && !gridFrozenQtyValid.value) {
+    alerts.push({
+      title: '盈利持仓网格交易未填写冻结数量',
+      description: '该股票处于盈利模式且已启动网格交易，必须填写「冻结数量」以冻结底仓、保证继续做 T 获取更大盈利，否则无法进入下一只/完成复盘。',
+      type: 'error',
+    })
+  }
+  if (gridFrozenRisen.value && !gridFrozenRisenRequired.value) {
+    alerts.push({
+      title: '冻结股票已上涨，需更新网格基准价',
+      description: '该股票持仓已全部冻结且价格已上涨超过网格基准价，必须更新「基准价」（建议 = 现价）以跟进获利，并清除旧冻结点，否则无法进入下一只/完成复盘。',
+      type: 'error',
+    })
+  }
+  if (gridPriceBrokenInfo.value?.belowStop) {
+    alerts.push({
+      title: `现价 ${formatPrice(gridPriceBrokenInfo.value.close, currentHolding.value?.stockCode)} 已跌破止损价 ${formatPrice(gridPriceBrokenInfo.value.stop, currentHolding.value?.stockCode)}`,
+      description: '旧止损价已触发失效，请重新设定「止损价」作为撤离条件。',
+      type: 'warning',
+    })
+  }
+  if (gridPriceBrokenInfo.value?.belowLimit) {
+    alerts.push({
+      title: `现价 ${formatPrice(gridPriceBrokenInfo.value.close, currentHolding.value?.stockCode)} 已跌破网格价格下限 ${formatPrice(gridPriceBrokenInfo.value.limit, currentHolding.value?.stockCode)}`,
+      description: '价格已离开网格区间，旧基准价失效，请重新设定「基准价」与「价格下限」。',
+      type: 'warning',
+    })
+  }
+  if (gridNextBuyInfo.value?.near) {
+    alerts.push({
+      title: nextBuyAlertTitle.value,
+      description: nextBuyCompareDesc.value,
+      type: 'warning',
+    })
+  }
+  return alerts
+})
+
 /** 当前激活的条件交易页签（默认第一个启动类型） */
 const activeConditionTab = ref('')
 
@@ -532,6 +533,36 @@ async function removeGridFreezePoint(index) {
 
 <style scoped>
 @import './collapseCard.css';
+
+.condition-alerts {
+  margin-bottom: 10px;
+}
+
+.condition-alerts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.condition-alerts__item {
+  padding: 8px 10px;
+  border-left: 3px solid var(--warning);
+  border-radius: 4px;
+  background: var(--el-color-warning-light-9, #fdf6ec);
+  font-size: 12px;
+}
+
+.condition-alerts__item.is-error {
+  border-left-color: var(--danger);
+  background: var(--el-color-danger-light-9, #fef0f0);
+}
+
+.condition-alerts__item p {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
 
 /* ===== 条件交易：类型多选栏 + 页签 ===== */
 .condition-type-bar {

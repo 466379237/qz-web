@@ -1708,11 +1708,6 @@ export function usePersonalReview() {
     router.back()
   }
 
-  /** 跳转到复盘详情页查看已完成复盘 */
-  const handleViewHistory = () => {
-    router.push({ path: '/reviews/detail', query: { uuid: review.value?.uuid } })
-  }
-
   /** 点击卡片栏切换股票（store.currentStockCode 驱动，URL stock 参数同步） */
   function handleTabClick(index) {
     if (index === currentIndex.value) return
@@ -1879,7 +1874,7 @@ export function usePersonalReview() {
     selectStockByCode,
     handlePrev, handleNext, handleAddPlan, handlePlanConfirm, handleMemoConfirm,
     handleReviewPlan, handleReviewPlanConfirm, fetchStockPlans,
-    handleComplete, handleBack, handleViewHistory, handleTabClick,
+    handleComplete, handleBack, handleTabClick,
     toggleSection,
     // 盈利模式止损价 ≥ 成本价门禁（dialog 状态 + 当前股判定 + 去上调滚动）
     showStopLossBelowCostRequired, stopLossBelowCostMeta, stopLossBelowCostRequired,

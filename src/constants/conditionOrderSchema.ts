@@ -236,7 +236,7 @@ export const CONDITION_FIELDS: ConditionFieldDef[] = [
   {
     prop: 'tpPct', label: '止盈幅度', type: 'number', group: 'trigger', modes: TP_SL_MODES,
     unit: '%', precision: 'pct', min: 0, max: 100, step: 0.5,
-    defaultValue: () => 10,
+    defaultValue: () => 3,
     visible: (form) => form.tpMode !== 'price',
   },
   {
@@ -247,14 +247,14 @@ export const CONDITION_FIELDS: ConditionFieldDef[] = [
   },
   {
     prop: 'tpTrailing', label: '回落卖出', type: 'switch', group: 'trigger', modes: TP_SL_MODES,
-    defaultValue: () => false,
+    defaultValue: () => true,
     visible: (form) => form.tpMode !== 'price',
     tooltip: '达到止盈价仅启动跟踪，从最高价回落设定幅度时才卖出。',
   },
   {
     prop: 'tpTrailingPct', label: '回落幅度', type: 'number', group: 'trigger', modes: TP_SL_MODES,
-    unit: '%', precision: 'pct', min: pctMin, max: pctMax, step: 0.5,
-    defaultValue: () => 3,
+    unit: '%', precision: 'pct', min: pctMin, max: pctMax, step: 0.1,
+    defaultValue: () => 0.3,
     visible: (form) => form.tpMode !== 'price' && form.tpTrailing === true,
   },
   {
@@ -265,7 +265,7 @@ export const CONDITION_FIELDS: ConditionFieldDef[] = [
   {
     prop: 'slPct', label: '止损幅度', type: 'number', group: 'trigger', modes: TP_SL_MODES,
     unit: '%', precision: 'pct', min: 0, max: 100, step: 0.5,
-    defaultValue: () => 7,
+    defaultValue: () => 4,
     visible: (form) => form.slMode !== 'price',
   },
   {

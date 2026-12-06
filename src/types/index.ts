@@ -525,7 +525,7 @@ export interface HoldingSnapshot {
   currentDrawdown?: number
   /** DK状态（D/K），由后端 holding_snapshots 表 spread 返回 */
   dkStatus?: string
-  /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳），由后端 holding_snapshots 表 spread 返回 */
+  /** BOLL指标（下轨蓄势/持续突破/下跌企稳/中轨附近/上轨整理/上涨迟滞/上轨回落/下轨下探/持续下跌），由后端 holding_snapshots 表 spread 返回 */
   bollStatus?: string
   /** SKDJ指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳），由后端 holding_snapshots 表 spread 返回 */
   skdjStatus?: string
@@ -736,7 +736,7 @@ export interface StockPoolItem {
   trendDays?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
-  /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
+  /** BOLL指标（下轨蓄势/持续突破/下跌企稳/中轨附近/上轨整理/上涨迟滞/上轨回落/下轨下探/持续下跌，用户在股票指标中设置，每日历史记录） */
   bollStatus?: string
   /** SKDJ指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
   skdjStatus?: string
@@ -819,7 +819,7 @@ export interface StockPoolDto {
   bounceBuyCumulative?: number
   /** DK状态（D/K，用户在策略配置中设置，每日历史记录） */
   dkStatus?: string
-  /** BOLL指标（上区待涨/上区下跌/下区待涨/下区下跌/中间/持续突破/持续下跌/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
+  /** BOLL指标（下轨蓄势/持续突破/下跌企稳/中轨附近/上轨整理/上涨迟滞/上轨回落/下轨下探/持续下跌，用户在股票指标中设置，每日历史记录） */
   bollStatus?: string
   /** SKDJ指标（金叉/趋势向上/死叉/趋势向下/上涨迟滞/下跌企稳，用户在股票指标中设置，每日历史记录） */
   skdjStatus?: string
@@ -965,6 +965,8 @@ export interface ReviewHolding {
   macdStatus?: string
   createdAt?: string
   updatedAt?: string
+  /** 渠道商股票已被取消（环节1 确认后检测：来源已自动调整为「不再持有」；客户端会话级标注，非服务端字段） */
+  channelCancelled?: boolean
 }
 
 /** 复盘记录 */

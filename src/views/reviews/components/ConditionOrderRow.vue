@@ -9,36 +9,13 @@
       <div class="co-row__line1">
         <el-tag size="small" :type="typeTagType" effect="light">{{ typeText }}</el-tag>
         <el-tag size="small" :type="statusTagType" effect="plain">{{ statusLabel }}</el-tag>
-        <el-tag v-if="vm.converted" size="small" type="info" effect="plain">已转基数</el-tag>
-        <span v-if="vm.anomaly" class="co-row__anomaly-tag">数量异常</span>
         <span class="co-row__summary" :class="summaryClass">{{ summaryText || '—' }}</span>
+        <span class="co-row__remaining">剩余 {{ vm.remainingQty }} 股</span>
       </div>
 
       <div class="co-row__line2">
-        <span class="co-row__qty" :class="qtyClass">
-          <template v-if="vm.bucket === 'partial'">
-            <span class="co-row__qty-done">{{ vm.executedQty }}</span>
-            <span class="co-row__qty-sep">/</span>
-            <span>{{ vm.planQty }} 股</span>
-          </template>
-          <template v-else-if="vm.bucket === 'filled'">
-            已成交 <span class="co-row__qty-done">{{ vm.executedQty }}</span> 股
-            <span class="co-row__qty-sub">（计划 {{ vm.planQty }}）</span>
-          </template>
-          <template v-else>
-            {{ vm.planQty }} 股
-            <span class="co-row__qty-sub" :class="{ 'co-row__qty-sub--muted': vm.bucket === 'cancelled' }">
-              · 已成交 {{ vm.executedQty }}
-            </span>
-          </template>
-        </span>
-
-        <div v-if="vm.bucket === 'partial'" class="co-row__bar" :title="`已成交 ${vm.executedQty}/${vm.planQty}`">
-          <div class="co-row__bar-inner" :style="{ width: `${progressPct}%` }" />
-        </div>
-
-        <span v-if="showExecStatus" class="co-row__exec">{{ execStatusLabel }}</span>
-
+        <span class="co-row__qty" :class="qtyClass">已成交 {{ vm.executedQty }} / 计划 {{ vm.planQty }} 股</span>
+        <span v-if="vm.anomaly" class="co-row__anomaly">数量异常</span>
         <span v-if="showValid" class="co-row__valid" :class="validClass">
           至 {{ validShort }}
           <el-tag
@@ -52,23 +29,26 @@
       </div>
     </div>
 
-    <el-button
-      v-if="showConvert"
-      size="small"
-      text
-      type="primary"
-      :loading="converting"
-      :title="`把这笔未完成的 ${vm.remainingQty} 股做T数并入基数`"
-      @click="emit('convert', vm.record.id)"
-    >转换</el-button>
-    <el-button
-      v-if="showDelete"
-      size="small"
-      text
-      type="danger"
-      :loading="deleting"
-      @click="emit('delete', vm.record.id)"
-    >删除</el-button>
+    <div v-if="hasActions" class="co-row__actions">
+      <el-button
+        v-if="primaryAction"
+        size="small"
+        text
+        :type="primaryAction.type"
+        :loading="primaryAction.loading"
+        @click="runAction(primaryAction.command)"
+      >{{ primaryAction.label }}</el-button>
+      <el-dropdown trigger="click" @command="runAction">
+        <el-button size="small" text>更多</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="action in moreActions" :key="action.command" :command="action.command">
+              {{ action.label }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </div>
   </div>
 </template>
 
@@ -83,9 +63,10 @@ const props = defineProps<{
   vm: ConditionOrderVM
   deleting?: boolean
   converting?: boolean
+  extending?: boolean
 }>()
 
-const emit = defineEmits<{ delete: [id: number]; convert: [id: number] }>()
+const emit = defineEmits<{ delete: [id: number]; convert: [id: number]; extend: [id: number] }>()
 
 const summaryText = computed(() => formatDoTTriggerDetail(props.vm.record))
 
@@ -105,21 +86,14 @@ const typeTagType = computed(() => {
 })
 const typeText = computed(() => (props.vm.isLegacy ? `${props.vm.typeLabel}（已下线）` : props.vm.typeLabel))
 
-const progressPct = computed(() => {
-  if (props.vm.planQty <= 0) return 0
-  return Math.min(100, Math.round((props.vm.executedQty / props.vm.planQty) * 100))
-})
+type RowActionCommand = 'extend' | 'convert' | 'delete'
+interface RowAction {
+  command: RowActionCommand
+  label: string
+  type: 'primary' | 'danger'
+  loading: boolean
+}
 
-const showExecStatus = computed(() => props.vm.bucket !== 'cancelled')
-const execStatusLabel = computed(() => {
-  switch (props.vm.bucket) {
-    case 'partial': return '部分成交'
-    case 'filled': return '全部成交'
-    default: return '未成交'
-  }
-})
-
-/** 已撤销不显示有效期；无有效期（训练结束前有效）也不显示 */
 const showValid = computed(() => props.vm.bucket !== 'cancelled' && !!props.vm.validUntil)
 const validShort = computed(() => String(props.vm.validUntil || '').slice(5))
 const expireTagType = computed(() => (props.vm.expireLevel === 'soon1' ? 'danger' : 'warning'))
@@ -127,10 +101,39 @@ const expireLabel = computed(() => (props.vm.expireLevel === 'soon1' ? '临期' 
 
 const showDelete = computed(() => props.vm.bucket === 'pending' || props.vm.bucket === 'partial')
 
+/** 延期 = 把有效期往后推；已结束/已撤销、本来没有有效期的都不给入口 */
+const showExtend = computed(() => showDelete.value && !!props.vm.validUntil)
+
 /** 转换 = 把这笔未完成的做T数并入基数；已成交/已撤销、剩余为 0、已转过的都没得转 */
 const showConvert = computed(() => (
   showDelete.value && props.vm.remainingQty > 0 && !props.vm.converted
 ))
+
+const actionLoading = computed(() => props.deleting || props.converting || props.extending)
+const extendAction = computed<RowAction>(() => ({ command: 'extend', label: '延期', type: 'primary', loading: !!props.extending }))
+const convertAction = computed<RowAction>(() => ({ command: 'convert', label: '转换', type: 'primary', loading: !!props.converting }))
+const deleteAction = computed<RowAction>(() => ({ command: 'delete', label: '删除', type: 'danger', loading: !!props.deleting }))
+
+/** 一行只保留一个主操作，其余操作收进更多菜单。 */
+const primaryAction = computed<RowAction | null>(() => {
+  if (showExtend.value) return extendAction.value
+  if (showConvert.value) return convertAction.value
+  return null
+})
+const moreActions = computed<RowAction[]>(() => {
+  const actions: RowAction[] = []
+  if (showConvert.value && primaryAction.value?.command !== 'convert') actions.push(convertAction.value)
+  if (showDelete.value) actions.push(deleteAction.value)
+  return actions
+})
+const hasActions = computed(() => !!primaryAction.value || moreActions.value.length > 0)
+
+function runAction(command: RowActionCommand) {
+  if (actionLoading.value) return
+  if (command === 'extend') emit('extend', props.vm.record.id)
+  if (command === 'convert') emit('convert', props.vm.record.id)
+  if (command === 'delete') emit('delete', props.vm.record.id)
+}
 
 /** 行样式：按状态弱化 + 异常高亮（叠加） */
 const rowClass = computed(() => [
@@ -189,7 +192,23 @@ const validClass = computed(() => [
 .co-row__summary--pending { font-weight: 600; color: var(--text-primary, #303133); }
 .co-row__summary--partial { color: var(--text-primary, #303133); }
 .co-row__summary--filled { color: var(--text-secondary, #909399); }
-.co-row__summary--cancelled { color: var(--text-placeholder, #c0c4cc); text-decoration: line-through; }
+.co-row__summary--cancelled { color: var(--text-placeholder, #c0c4cc); }
+.co-row__remaining {
+  flex-shrink: 0;
+  color: var(--text-primary, #303133);
+  font-size: 12px;
+  font-weight: 600;
+}
+.co-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.co-row__anomaly {
+  color: var(--el-color-danger, #f56c6c);
+  font-size: 11px;
+}
 
 .co-row__qty { font-size: 12px; }
 .co-row__qty--pending { color: var(--text-primary, #303133); font-weight: 600; }

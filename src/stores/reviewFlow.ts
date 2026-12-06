@@ -18,7 +18,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { getReviewDetail, saveHoldingReview } from '@/api/review'
-import { getStockPoolByCode } from '@/api/stockPool'
+import { getStockPoolByCode, updateStockPool } from '@/api/stockPool'
 import { getChannelList, getChannelStocks, deleteChannelStock } from '@/api/channel'
 import { sortReviewHoldingsBySuggestion } from '@/utils/reviewHoldingSort'
 import { isChannelStockSource, normalizeStockSource } from '@/constants/strategyConfig'
@@ -51,6 +51,14 @@ const PHASE_PATHS = [
  * 后续如需多端一致，再迁到 reviews 表的 max_reached_phase / watchlist_confirmed_at。
  */
 const PHASE_STORAGE_PREFIX = 'qz:review-phase:'
+
+/**
+ * 渠道商取消检测的「已通过环节1」会话标记（key = uuid）。
+ * 为什么不用 maxReachedPhase 做门禁：realPhase 在「AI 总览完成 + 未逐股复盘」时
+ * 也会把 maxReachedPhase 推到 1（用户尚未点环节1确认按钮），会导致打开环节1
+ * 页面就触发取消检测，违背「通过环节1 后才检测」的触发时机。
+ */
+const CHANNEL_CANCEL_CHECKED_PREFIX = 'qz:review-channel-cancel-checked:'
 
 interface PersistedPhase {
   maxReached: number
@@ -281,8 +289,10 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   /** 已告警过的渠道商名称（防止字典不匹配时反复弹 warning 刷屏） */
   const warnedChannelNames = new Set<string>()
 
-  /** 一次性拉取全部渠道商及其股票（失败返回空数组，不阻塞复盘流程） */
-  async function loadChannelMatches() {
+  /** 一次性拉取全部渠道商及其股票（失败返回空数组，不阻塞复盘流程）
+   *  @param force true 时丢弃缓存强制重新拉取（渠道商清单是动态的，环节1 确认后必须以最新清单为准） */
+  async function loadChannelMatches(force = false) {
+    if (force) channelMatchCache = null
     if (channelMatchCache) return channelMatchCache
     const list: any[] = []
     try {
@@ -349,6 +359,94 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     const codes = holdings.value.map((h: any) => h.stockCode).filter(Boolean)
     if (!codes.length) return
     await Promise.allSettled(codes.map((code: string) => autoFillChannelSource(code)))
+  }
+
+  /* ========== 渠道商股票取消检测（环节1 确认后动态联动） ========== */
+
+  /**
+   * 渠道商股票是动态的：今天在渠道商清单里、明天可能被移出（渠道商管理页/
+   * 聊天工作流/环节4 确认都会删）。检测逻辑在环节1 确认后触发，也可在
+   * 刷新恢复（maxReachedPhase >= 1）时重放，保证标注与来源不回退。
+   */
+
+  /** 已被取消的渠道商股票代码集合（会话级，resetForReview 清空；幂等检测依赖它跳过已处理股票） */
+  const channelCancelledCodes = ref<Set<string>>(new Set())
+
+  /**
+   * 检测持有股票中的渠道商股票是否已被取消，命中则自动落库并标注：
+   * 1. 强制刷新渠道商清单（绕过缓存，以确认时刻的最新清单为准）；
+   * 2. 判定口径：持股来源为渠道商来源，且股票代码不在任何渠道商的股票清单中 → 被取消；
+   * 3. 命中处理：updateStockPool 把 stock_source 写为 NOT_HOLDING（不再持有）并清空渠道商三字段，
+   *    同步本地股池数据与 holding 标注；单只失败不阻塞其余。
+   * 全程 try/catch：清单拉取失败静默跳过，不阻塞进入环节2；重复执行幂等。
+   */
+  async function detectCancelledChannelStocks() {
+    try {
+      const channels = await loadChannelMatches(true)
+      if (!channels.length) return
+      // 最新清单中的全部股票代码集合（任一渠道商命中即视为未取消）
+      const latestCodes = new Set<string>(
+        channels.flatMap((ch: any) => (ch.stocks || []).map((s: any) => String(s.stockCode))),
+      )
+
+      const cancelled: string[] = []
+      for (const h of holdings.value) {
+        const code = String(h?.stockCode || '')
+        if (!code || channelCancelledCodes.value.has(code)) continue
+        const poolData = stockPoolDataMap.value[code]
+        // 归一化后判定来源（兼容历史中文值）。股池实时值优先：首次检测已把
+        // stock_pool.stock_source 写为 NOT_HOLDING，review_holdings 固化值仍是
+        // 旧渠道来源，不能作为判定依据（否则重放时会重复弹窗/重复落库）
+        const source = normalizeStockSource(poolData?.stockSource || h.stockSource || '')
+
+        // 回到渠道商清单（用户重新加入）：撤销取消标注，来源值由用户自行调整
+        if (latestCodes.has(code)) {
+          if (channelCancelledCodes.value.has(code) || h.channelCancelled) {
+            channelCancelledCodes.value.delete(code)
+            h.channelCancelled = false
+          }
+          continue
+        }
+
+        // 已被取消的两种形态：仍是渠道商来源但不在清单（首次）；来源已是 NOT_HOLDING
+        // 但本次会话尚未标注（刷新重放，只恢复标注、不重复落库/弹窗）
+        const isChannelSource = isChannelStockSource(source)
+        const isProcessed = source === 'NOT_HOLDING'
+        if (!isChannelSource && !isProcessed) continue
+
+        channelCancelledCodes.value.add(code)
+        h.channelCancelled = true
+
+        // 仅首次取消需要落库（来源 → 不再持有，清空渠道商参考三字段，后端支持空串覆盖）
+        if (isChannelSource && poolData?.stockPoolId) {
+          cancelled.push(`${h.stockName || ''}(${code})`.trim())
+          try {
+            await updateStockPool(poolData.stockPoolId, {
+              stockSource: 'NOT_HOLDING',
+              channelBuyRange: '',
+              channelStopLossRange: '',
+              channelPosition: '',
+            })
+            poolData.stockSource = 'NOT_HOLDING'
+            poolData.channelBuyRange = ''
+            poolData.channelStopLossRange = ''
+            poolData.channelPosition = ''
+          } catch (error) {
+            console.error('渠道商取消股票来源落库失败:', code, error)
+            // 落库失败保留标注，环节2 保存策略/复盘时会以表单/股池值再次落库兜底
+          }
+        }
+      }
+
+      if (cancelled.length > 0) {
+        ElMessage.warning(
+          `检测到 ${cancelled.length} 只渠道商股票已被取消（${cancelled.join('、')}），股票来源已调整为「不再持有」`,
+        )
+      }
+    } catch (error) {
+      // 渠道商清单拉取失败：静默跳过，下次进入/刷新重放检测兜底
+      console.error('渠道商股票取消检测失败:', error)
+    }
   }
 
   /* ========== 环节导航（进度条门禁 + 路由跳转） ========== */
@@ -488,7 +586,14 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     maxReachedPhase.value = Math.max(maxReachedPhase.value, 1)
     const uuid = (router.currentRoute.value.query.uuid as string) || String(reviewId.value || '')
     router.push({ path: PHASE_PATHS[1], query: { uuid } })
+    // 落「已通过环节1」会话标记：刷新后 loadCommonData 据此重放取消检测
+    try {
+      sessionStorage.setItem(CHANNEL_CANCEL_CHECKED_PREFIX + String(reviewId.value || uuid), '1')
+    } catch { /* 存储异常忽略 */ }
     startPostPersonalAiAutoRun()
+    // 通过环节1 后拉取最新渠道商清单检测被取消的股票（不 await，不阻塞跳转）：
+    // 命中者自动把股票来源落库为「不再持有」，环节2 页签条/总览区据此标注
+    detectCancelledChannelStocks()
   }
 
   /** 确认环节移除渠道商股票（软删），成功后刷新候选 */
@@ -549,6 +654,7 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     stockPlanMap.value = {}
     stockPoolDataMap.value = {}
     channelMatchCache = null
+    channelCancelledCodes.value = new Set()
     maxReachedPhase.value = -1
     watchlistCheckConfirmed.value = false
     autoRunStarted.value = false
@@ -607,6 +713,17 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
         await loadStockPoolData()
         // 股票来源为空时，对比渠道商自动填充（来源 + 调入区间/止损区间/仓位）
         await autoFillChannelSourcesForAll()
+
+        // 渠道商股票取消检测重放：仅在「已通过环节1 确认」（会话标记存在）时，
+        // 用最新清单重放检测，恢复「已取消」标注并兜底落库（幂等，已处理的股票自动跳过）。
+        // 不能用 maxReachedPhase 做门禁：AI 总览完成时它也会变 1，会导致未确认就检测。
+        let channelCancelChecked = false
+        try {
+          channelCancelChecked = sessionStorage.getItem(CHANNEL_CANCEL_CHECKED_PREFIX + String(reviewId.value)) === '1'
+        } catch { /* 存储异常忽略 */ }
+        if (channelCancelChecked) {
+          await detectCancelledChannelStocks()
+        }
 
         // 股票指标：仅对本次复盘「尚未开始」的持股清空（新复盘打开即空，要求当天重填）；
         // 已保存过（DRAFT/COMPLETED）的持股保留 review_holdings 已存值，

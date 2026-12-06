@@ -50,6 +50,7 @@
                 v-else-if="field.type === 'select' && field.dictKey"
                 v-model="model[field.prop]"
                 :dict-key="field.dictKey"
+                :group-map="field.optionGroups"
                 :placeholder="field.placeholder || '请选择'"
                 :clearable="field.clearable"
                 :disabled="field.disabled"

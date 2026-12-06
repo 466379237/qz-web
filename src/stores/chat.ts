@@ -1,17 +1,26 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, shallowRef } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useReviewFlowStore } from '@/stores/reviewFlow'
+import { useChatProactive } from '@/composables/useChatProactive'
+import { track } from '@/utils/track'
+import {
+  createChatUuid,
+  createLocalMessageUuid,
+  chatMessageStockCodes,
+  shouldStartNewChatDay,
+  normalizeChatError,
+  isRetryableChatError,
+} from '@/utils/chatConversation'
 import {
   listConversations,
   createConversation,
+  ensureStockConversation,
   getConversation,
   updateConversation,
   deleteConversation,
   askStream,
   confirmChat,
-  promptHoldingChange as promptHoldingChangeApi,
-  invalidatePendingCards as invalidatePendingCardsApi,
   type ChatConversation,
   type ChatMessage,
   type ChatContextSummary,
@@ -19,6 +28,17 @@ import {
   type ChatExecutionStep,
   type ChatConfirmation,
 } from '@/api/chat'
+
+/** 单请求状态机：同一时刻只允许一个 SSE 请求，所有回调按它做归属校验 */
+export interface ActiveChatRequest {
+  id: string
+  epoch: number
+  conversationUuid: string
+  controller: AbortController
+  aiMessageUuid: string
+  userMessageUuid: string
+  clientRequestId: string
+}
 
 /**
  * AI 聊天状态
@@ -31,7 +51,13 @@ export const useChatStore = defineStore('chat', () => {
   const currentUuid = ref<string | null>(null)
   const messages = ref<ChatMessage[]>([])
   const loading = ref(false)
-  const streaming = ref(false)
+  /** streaming 由活动请求派生，避免旧请求 finally 误清新请求 */
+  const activeRequest = shallowRef<ActiveChatRequest | null>(null)
+  const streaming = computed(() => activeRequest.value !== null)
+  const stopping = ref(false)
+  const conversationsLoading = ref(false)
+  const conversationPage = ref(1)
+  const conversationTotal = ref<number | null>(null)
   /** 本次回答注入的数据摘要（折叠展示「这次用了什么数据」） */
   const currentContext = ref<ChatContextSummary | null>(null)
   const errorMsg = ref('')
@@ -39,10 +65,15 @@ export const useChatStore = defineStore('chat', () => {
   const routeRef = ref<ChatRouteDecision | null>(null)
   const stepsRef = ref<ChatExecutionStep[]>([])
   const confirmationRef = ref<ChatConfirmation | null>(null)
+  /** 个人复盘当前股票；只作为入口上下文，手动选择历史会话后不强制抢回 */
+  const reviewStock = ref<{ code: string; name: string } | null>(null)
+  /** 用户是否手动选择过历史/新会话；用于避免面板打开时覆盖其选择 */
+  let manualConversationChoice = false
+  /** 防止复盘页 watch 与面板打开同时创建同一只股票的会话 */
+  let stockOpening: Promise<ChatConversation | null> | null = null
+  let stockOpeningKey = ''
 
-  let controller: AbortController | null = null
-  /** 持股变动主动提示并发保护：同一「复盘日 + 股票」未返回前不重复请求 */
-  const proactiveInflight = new Set<string>()
+  let activeRequestSettled: Promise<void> | null = null
 
   /**
    * 当前内存数据属于哪个账号（user.id）
@@ -57,8 +88,38 @@ export const useChatStore = defineStore('chat', () => {
   let epoch = 0
   /** 是否已拉过会话列表（reset 时归零，新账号重新初始化） */
   let inited = false
+  /** 会话详情选择代次，防止快速切会话时旧响应覆盖新会话 */
+  let selectionId = 0
+  let conversationLoadId = 0
+  const CONVERSATION_PAGE_SIZE = 50
 
   const currentUserId = () => useAuthStore().user?.id ?? null
+
+  /** 回调归属：请求、账号代次、当前会话和取消信号必须同时一致 */
+  function isActiveRequest(request: ActiveChatRequest): boolean {
+    return activeRequest.value?.id === request.id
+      && request.epoch === epoch
+      && request.conversationUuid === currentUuid.value
+      && ownerUserId === currentUserId()
+      && !request.controller.signal.aborted
+  }
+
+  /** 旧 finally 只允许清理自己，不能碰已经替换的新请求 */
+  function ownsActiveRequest(request: ActiveChatRequest): boolean {
+    return activeRequest.value?.id === request.id && request.epoch === epoch
+  }
+
+  function findMessage(uuid: string): ChatMessage | undefined {
+    return messages.value.find((item) => item.uuid === uuid)
+  }
+
+  function clearCurrentConversationState() {
+    currentContext.value = null
+    errorMsg.value = ''
+    routeRef.value = null
+    stepsRef.value = []
+    confirmationRef.value = null
+  }
 
   /**
    * 清空聊天内存态（账号切换 / 登出时调用）
@@ -66,20 +127,30 @@ export const useChatStore = defineStore('chat', () => {
    */
   function reset() {
     epoch += 1
-    controller?.abort()
-    controller = null
+    selectionId += 1
+    conversationLoadId += 1
+    const request = activeRequest.value
+    activeRequest.value = null
+    activeRequestSettled = null
+    request?.controller.abort()
     visible.value = false
     conversations.value = []
     currentUuid.value = null
     messages.value = []
     loading.value = false
-    streaming.value = false
+    stopping.value = false
+    conversationsLoading.value = false
+    conversationPage.value = 1
+    conversationTotal.value = null
     currentContext.value = null
     errorMsg.value = ''
     routeRef.value = null
     stepsRef.value = []
     confirmationRef.value = null
-    proactiveInflight.clear()
+    reviewStock.value = null
+    manualConversationChoice = false
+    stockOpening = null
+    stockOpeningKey = ''
     inited = false
     ownerUserId = null
   }
@@ -88,11 +159,23 @@ export const useChatStore = defineStore('chat', () => {
     () => conversations.value.find((c) => c.uuid === currentUuid.value) || null,
   )
 
-  function toggle() {
+  const hasMoreConversations = computed(() => {
+    if (conversationTotal.value !== null) {
+      return conversations.value.length < conversationTotal.value
+    }
+    // 旧后端没有 total 时按整页推断，仍可继续加载
+    return conversations.value.length >= CONVERSATION_PAGE_SIZE * conversationPage.value
+  })
+
+  async function toggle() {
     visible.value = !visible.value
     if (visible.value) {
-      // 首次打开时拉一次列表；没有会话就建一个空的，用户可以直接问
-      void initIfNeeded()
+      // 首次打开时拉一次列表；个股复盘且用户未手动选历史时，固定进入该股会话
+      await initIfNeeded()
+      if (reviewStock.value && !manualConversationChoice
+        && currentConversation.value?.stockCode !== reviewStock.value.code) {
+        await openStockConversation(reviewStock.value.code, reviewStock.value.name, false).catch(() => null)
+      }
     }
   }
 
@@ -100,15 +183,20 @@ export const useChatStore = defineStore('chat', () => {
     visible.value = false
   }
 
-  async function initIfNeeded() {
+  async function initIfNeeded(selectInitial = true) {
     const uid = currentUserId()    // 换账号兜底：即使登出入口漏调 reset，这里也能保证只加载当前账号的数据
     if (inited && ownerUserId !== uid) reset()
-    if (inited) return
-    inited = true
-    ownerUserId = uid
-    await loadConversations()
-    if (!currentUuid.value) {
-      if (conversations.value.length) {
+    if (!inited) {
+      inited = true
+      ownerUserId = uid
+      await loadConversations()
+    }
+    // 允许先用 selectInitial=false 只加载列表；之后用户打开面板时仍要补选会话
+    if (selectInitial && !currentUuid.value) {
+      // 个股复盘入口优先进入该股会话；普通入口仍恢复最近综合/历史会话
+      if (reviewStock.value) {
+        await openStockConversation(reviewStock.value.code, reviewStock.value.name, false)
+      } else if (conversations.value.length) {
         await selectConversation(conversations.value[0].uuid)
       } else {
         await createNew()
@@ -116,89 +204,180 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  async function loadConversations() {
+  async function loadConversations(page = 1, append = false) {
+    if (conversationsLoading.value) return
     const myEpoch = epoch
-    const res = await listConversations(1, 50)
-    // 请求期间切换了账号：这批数据属于上一个账号，直接丢弃
-    if (myEpoch !== epoch) return
-    if (res.code === 0 && res.data) {
-      conversations.value = res.data.list || []
+    const loadId = ++conversationLoadId
+    conversationsLoading.value = true
+    try {
+      const res = await listConversations(page, CONVERSATION_PAGE_SIZE)
+      // 请求期间切换了账号或又发了新列表请求：这批数据直接丢弃
+      if (myEpoch !== epoch || loadId !== conversationLoadId) return
+      if (res.code === 0 && res.data) {
+        const list = res.data.list || []
+        if (append) {
+          const existing = new Set(conversations.value.map((item) => item.uuid))
+          conversations.value.push(...list.filter((item) => !existing.has(item.uuid)))
+        } else {
+          conversations.value = list
+        }
+        conversationPage.value = page
+        conversationTotal.value = typeof res.data.total === 'number' ? res.data.total : null
+      }
+    } finally {
+      if (myEpoch === epoch && loadId === conversationLoadId) {
+        conversationsLoading.value = false
+      }
     }
   }
 
-  async function createNew() {
-    const res = await createConversation({})
+  async function loadMoreConversations() {
+    if (!hasMoreConversations.value || conversationsLoading.value) return
+    await loadConversations(conversationPage.value + 1, true)
+  }
+
+  async function createNew(options?: { stockCode?: string; stockName?: string; manual?: boolean }) {
+    await stopActiveRequest('switch')
+    const fromUuid = currentUuid.value
+    const myEpoch = epoch
+    const mySelection = ++selectionId
+    // 手动“新对话”仅在当前股票会话内继承标的；普通综合会话始终新建普通会话。
+    // 自动发送时若尚无 currentUuid，send 已先按 reviewStock 进入股票会话。
+    const stockCode = options && 'stockCode' in options
+      ? options.stockCode
+      : currentConversation.value?.stockCode
+    const stockName = options?.stockName || currentConversation.value?.stockName || undefined
+    const res = await createConversation(stockCode ? { stockCode, stockName } : {})
+    if (myEpoch !== epoch || mySelection !== selectionId) return null
     if (res.code === 0 && res.data) {
       conversations.value.unshift(res.data)
+      if (conversationTotal.value !== null) conversationTotal.value += 1
       currentUuid.value = res.data.uuid
       messages.value = []
-      currentContext.value = null
-      errorMsg.value = ''
-      routeRef.value = null
-      stepsRef.value = []
-      confirmationRef.value = null
+      clearCurrentConversationState()
+      if (options?.manual) manualConversationChoice = true
+      track('chat_session_switch', { from: fromUuid, to: res.data.uuid, source: 'new' })
       return res.data
     }
     throw new Error(res.message || '新建会话失败')
   }
 
-  /** 从消息编排里取出涉及的股票代码（做T卡可能在 records[] 或 route.args.stockCode） */
-  function messageStockCodes(orch: Record<string, any> | null): string[] {
-    const o = orch ?? {}
-    const codes: string[] = []
-    const push = (v: any) => {
-      const s = String(v ?? '').trim()
-      if (/^\d{6}$/.test(s)) codes.push(s)
-    }
-    push(o?.proactive?.stockCode)
-    push(o?.route?.args?.stockCode)
-    const records = o?.route?.args?.records
-    if (Array.isArray(records)) records.forEach((r: any) => push(r?.stockCode))
-    return codes
-  }
-
   /**
    * @param stockCode 当前个股代码；传入时只恢复属于该股的待确认卡，避免切股串单
    */
-  async function selectConversation(uuid: string, stockCode?: string) {
+  async function selectConversation(uuid: string, stockCode?: string, force = false, manual = false) {
+    if (uuid === currentUuid.value && !force) {
+      if (manual) manualConversationChoice = true
+      return
+    }
+    const fromUuid = currentUuid.value
+    await stopActiveRequest('switch')
     const myEpoch = epoch
+    const mySelection = ++selectionId
     currentUuid.value = uuid
-    currentContext.value = null
-    errorMsg.value = ''
-    routeRef.value = null
-    stepsRef.value = []
-    confirmationRef.value = null
+    messages.value = []
+    clearCurrentConversationState()
     loading.value = true
     try {
       const res = await getConversation(uuid, 50)
-      // 请求期间切换了账号：消息属于上一个账号，丢弃
-      if (myEpoch !== epoch) return
+      // 快速切换时只让最后一次选择落地，避免旧会话响应覆盖新会话
+      if (myEpoch !== epoch || mySelection !== selectionId || currentUuid.value !== uuid) return
       if (res.code === 0 && res.data) {
         messages.value = res.data.messages || []
+        for (const item of messages.value) {
+          if (item.status === 'error') {
+            item.retryable = isRetryableChatError(item.errorMessage || item.content)
+          }
+        }
         // 刷新/重进会话：恢复未处理的确认卡片（按当前股票过滤，别股的卡不显示）
         const waitingMessage = [...messages.value]
           .reverse()
           .find((item) => {
             if (item.status !== 'waiting_approval' || !item.orchestration?.confirmation?.approvalId) return false
             if (!stockCode) return true
-            return messageStockCodes(item.orchestration).includes(stockCode)
+            return chatMessageStockCodes(item.orchestration).includes(stockCode)
           })
         confirmationRef.value = waitingMessage?.orchestration?.confirmation ?? null
         routeRef.value = waitingMessage?.orchestration?.route ?? null
         stepsRef.value = waitingMessage?.orchestration?.executions ?? []
       }
+      if (manual) manualConversationChoice = true
+      if (fromUuid !== uuid) {
+        track('chat_session_switch', { from: fromUuid, to: uuid, source: 'select' })
+      }
     } finally {
-      // 只有还是同一代数据时才落 loading，避免旧请求把新账号的加载态提前关掉
-      if (myEpoch === epoch) loading.value = false
+      // 只有还是同一次选择时才落 loading，避免旧请求把新会话的加载态提前关掉
+      if (myEpoch === epoch && mySelection === selectionId) loading.value = false
     }
   }
 
+  /**
+   * 打开/进入某只股票的专属会话。
+   * @param forceRefresh 主动提示已落库时必须为 true，否则同 UUID 会跳过详情刷新。
+   * @param manual 是否用户手动选择；手动选择后不被复盘页 watch 抢回。
+   */
+  async function openStockConversation(stockCode: string, stockName?: string, forceRefresh = false, manual = false) {
+    const code = String(stockCode || '').trim()
+    if (!/^\d{6}$/.test(code)) return null
+    const key = `${currentUserId()}:${code}:${stockName || ''}`
+    if (stockOpening) {
+      if (stockOpeningKey === key) return stockOpening
+      await stockOpening.catch(() => null)
+    }
+    stockOpeningKey = key
+    stockOpening = (async () => {
+      const res = await ensureStockConversation({ stockCode: code, stockName })
+      if (res.code !== 0 || !res.data) throw new Error(res.message || '打开股票对话失败')
+      const conv = res.data
+      const index = conversations.value.findIndex((item) => item.uuid === conv.uuid)
+      if (index >= 0) conversations.value[index] = conv
+      else conversations.value.unshift(conv)
+      await selectConversation(conv.uuid, code, forceRefresh, manual)
+      return conv
+    })()
+    try {
+      return await stockOpening
+    } finally {
+      stockOpening = null
+      stockOpeningKey = ''
+    }
+  }
+
+  /** 个股复盘切换：只同步上下文；面板打开时才自动跟随，不主动弹出聊天窗 */
+  async function setReviewStock(stock: { code: string; name: string } | null) {
+    const code = String(stock?.code || '').trim()
+    if (!/^\d{6}$/.test(code)) {
+      reviewStock.value = null
+      return
+    }
+    reviewStock.value = { code, name: String(stock?.name || '') }
+    manualConversationChoice = false
+    if (visible.value) {
+      try {
+        await openStockConversation(code, reviewStock.value.name, false)
+      } catch {
+        // 切换股票不能阻断复盘主流程；用户主动打开时会再次尝试并提示错误
+      }
+    }
+  }
+
+  /** 离开个股复盘：清除自动跟随上下文，但保留用户当前正在看的会话 */
+  function clearReviewStock() {
+    reviewStock.value = null
+    manualConversationChoice = false
+  }
+
   async function removeConversation(uuid: string) {
+    if (uuid === currentUuid.value) await stopActiveRequest('switch')
+    const myEpoch = epoch
     await deleteConversation(uuid)
+    if (myEpoch !== epoch) return
     conversations.value = conversations.value.filter((c) => c.uuid !== uuid)
+    if (conversationTotal.value !== null) conversationTotal.value = Math.max(0, conversationTotal.value - 1)
     if (currentUuid.value === uuid) {
       currentUuid.value = null
       messages.value = []
+      clearCurrentConversationState()
       if (conversations.value.length) await selectConversation(conversations.value[0].uuid)
       else await createNew()
     }
@@ -212,24 +391,236 @@ export const useChatStore = defineStore('chat', () => {
     if (item) item.title = t
   }
 
-  /** 发送提问（流式） */
-  async function send(question: string) {
+  function reportChatError(request: ActiveChatRequest, message: string) {
+    track('chat_error', {
+      conversationUuid: request.conversationUuid,
+      clientRequestId: request.clientRequestId,
+      messageUuid: request.aiMessageUuid,
+      error: message.slice(0, 200),
+    })
+  }
+
+  /** 两阶段停止：这里只 abort + 等待，最终清理由请求自己的 finally 完成 */
+  async function stopActiveRequest(_reason: 'user' | 'switch' | 'reset' = 'user') {
+    const request = activeRequest.value
+    if (!request) return
+    if (!request.controller.signal.aborted) {
+      stopping.value = true
+      request.controller.abort()
+    }
+    const settled = activeRequestSettled
+    if (settled) await settled
+  }
+
+  async function executeRequest(params: {
+    conversationUuid: string
+    question: string
+    clientRequestId: string
+    userMessage: ChatMessage
+    aiMessage: ChatMessage
+  }): Promise<{ targetConversation: ChatConversation; stock?: { code: string; name: string | null } } | null> {
+    const request: ActiveChatRequest = {
+      id: createChatUuid(),
+      epoch,
+      conversationUuid: params.conversationUuid,
+      controller: new AbortController(),
+      aiMessageUuid: params.aiMessage.uuid,
+      userMessageUuid: params.userMessage.uuid,
+      clientRequestId: params.clientRequestId,
+    }
+    let resolveSettled: () => void = () => {}
+    const settled = new Promise<void>((resolve) => { resolveSettled = resolve })
+    activeRequest.value = request
+    activeRequestSettled = settled
+    stopping.value = false
+    currentContext.value = null
+    routeRef.value = null
+    stepsRef.value = []
+    confirmationRef.value = null
+    let errorTracked = false
+    let mismatch: { targetConversation: ChatConversation; stock?: { code: string; name: string | null } } | null = null
+
+    const markError = (rawMessage: unknown, payload?: any) => {
+      if (!isActiveRequest(request)) return
+      const message = normalizeChatError(rawMessage)
+      const aiMessage = findMessage(request.aiMessageUuid)
+      if (aiMessage) {
+        aiMessage.status = 'error'
+        aiMessage.pending = false
+        aiMessage.errorMessage = message
+        aiMessage.retryable = isRetryableChatError(message, payload)
+      }
+      errorMsg.value = message
+      if (!errorTracked) {
+        errorTracked = true
+        reportChatError(request, message)
+      }
+    }
+
+    try {
+      await askStream(
+        request.conversationUuid,
+        params.question,
+        {
+          onMeta: (meta) => {
+            if (!isActiveRequest(request)) return
+            if (meta.conversationUuid && meta.conversationUuid !== request.conversationUuid) return
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (meta.userMessageUuid) {
+              const userMessage = findMessage(request.userMessageUuid)
+              if (userMessage) userMessage.uuid = meta.userMessageUuid
+              request.userMessageUuid = meta.userMessageUuid
+            }
+            if (meta.clientRequestId) request.clientRequestId = meta.clientRequestId
+            if (aiMessage && meta.messageUuid) {
+              aiMessage.uuid = meta.messageUuid
+              aiMessage.agentName = meta.agentName || null
+              aiMessage.modelName = meta.modelName || null
+              aiMessage.clientRequestId = request.clientRequestId
+              aiMessage.userMessageUuid = request.userMessageUuid
+            }
+            const userMessage = findMessage(request.userMessageUuid)
+            if (userMessage) userMessage.clientRequestId = request.clientRequestId
+            if (meta.messageUuid) request.aiMessageUuid = meta.messageUuid
+          },
+          onContext: (ctx) => {
+            if (!isActiveRequest(request)) return
+            currentContext.value = ctx
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (aiMessage) aiMessage.contextSummary = ctx
+          },
+          onRoute: (route) => {
+            if (!isActiveRequest(request)) return
+            routeRef.value = route
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (aiMessage) aiMessage.orchestration = { ...(aiMessage.orchestration || {}), route }
+          },
+          onStep: (step) => {
+            if (!isActiveRequest(request)) return
+            stepsRef.value.push(step)
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (aiMessage) {
+              aiMessage.orchestration = {
+                ...(aiMessage.orchestration || {}),
+                executions: [...stepsRef.value],
+              }
+            }
+          },
+          onConfirm: (payload) => {
+            if (!isActiveRequest(request)) return
+            confirmationRef.value = payload
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (aiMessage) {
+              aiMessage.orchestration = { ...(aiMessage.orchestration || {}), confirmation: payload }
+            }
+          },
+          onDelta: (chunk) => {
+            if (!isActiveRequest(request)) return
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (aiMessage) aiMessage.content += chunk
+          },
+          onDone: (result) => {
+            if (!isActiveRequest(request)) return
+            const aiMessage = findMessage(request.aiMessageUuid)
+            if (!aiMessage) return
+            const status = String(result?.status || 'success')
+            aiMessage.status = status === 'aborted'
+              ? 'aborted'
+              : status === 'waiting_approval'
+                ? 'waiting_approval'
+                : status === 'cancelled'
+                  ? 'cancelled'
+                  : status === 'error'
+                    ? 'error'
+                    : 'success'
+            if (status === 'error') {
+              const message = normalizeChatError(result?.message || result?.error)
+              aiMessage.errorMessage = message
+              aiMessage.retryable = isRetryableChatError(message, result)
+              errorMsg.value = message
+              if (!errorTracked) {
+                errorTracked = true
+                reportChatError(request, message)
+              }
+            } else {
+              aiMessage.errorMessage = null
+              aiMessage.retryable = undefined
+            }
+            aiMessage.durationMs = result?.durationMs ?? null
+            aiMessage.pending = false
+          },
+          onError: (message, payload) => markError(message, payload),
+        },
+        request.controller.signal,
+        request.clientRequestId,
+      )
+    } catch (error: any) {
+      const aborted = request.controller.signal.aborted || error?.name === 'AbortError'
+      const businessData = error?.businessData
+      if (!aborted && businessData?.reason === 'STOCK_CONVERSATION_MISMATCH' && businessData?.targetConversation) {
+        mismatch = businessData
+      } else if (!aborted) {
+        markError(error?.message || '生成失败', error)
+      }
+    } finally {
+      // 只有当前请求自己能收尾；旧 finally 不能清掉新请求的 controller/streaming
+      if (ownsActiveRequest(request)) {
+        const aiMessage = findMessage(request.aiMessageUuid)
+        if (aiMessage?.status === 'streaming') {
+          aiMessage.pending = false
+          if (mismatch) {
+            // 跨股预检未入库：立即收尾为已取消，随后由 send 移除乐观气泡并切换会话
+            aiMessage.status = 'cancelled'
+          } else if (request.controller.signal.aborted) {
+            aiMessage.status = 'aborted'
+          } else {
+            aiMessage.status = 'error'
+            aiMessage.errorMessage = '连接中断，请重试'
+            aiMessage.retryable = true
+            errorMsg.value = aiMessage.errorMessage
+            if (!errorTracked) {
+              errorTracked = true
+              reportChatError(request, aiMessage.errorMessage)
+            }
+          }
+        }
+        activeRequest.value = null
+        activeRequestSettled = null
+        stopping.value = false
+        if (request.epoch === epoch) void loadConversations().catch(() => {})
+      }
+      resolveSettled()
+    }
+    return mismatch
+  }
+
+  /**
+   * 发送提问（流式）
+   * @param options.crossStockRetry 仅内部跨股切换后重发使用，保证最多自动切换一次
+   */
+  async function send(question: string, options?: { crossStockRetry?: boolean }) {
     const text = question.trim()
     if (!text || streaming.value) return
     errorMsg.value = ''
 
-    if (!currentUuid.value) await createNew()
+    // 个股入口尚无会话时先进入股票会话；已有当前会话时尊重用户正在查看的历史会话
+    if (!currentUuid.value && reviewStock.value) {
+      await openStockConversation(reviewStock.value.code, reviewStock.value.name, false)
+    }
+    // 综合会话隔天自动开新；股票会话长期保留
+    const lastMessageAt = messages.value[messages.value.length - 1]?.createdAt
+    if (!currentUuid.value || shouldStartNewChatDay(currentConversation.value, lastMessageAt)) {
+      const created = await createNew()
+      if (!created) return
+    }
     const uuid = currentUuid.value
     if (!uuid) return
 
-    routeRef.value = null
-    stepsRef.value = []
-    confirmationRef.value = null
-
-    // 本地先落两条消息，用户能立刻看到自己的问题和「正在思考」
-    messages.value.push({
+    const clientRequestId = createChatUuid()
+    const createdAt = new Date().toISOString()
+    const userMessage: ChatMessage = {
       id: -1,
-      uuid: `local-user-${Date.now()}`,
+      uuid: createLocalMessageUuid('local-user'),
       role: 'user',
       content: text,
       status: 'success',
@@ -238,11 +629,12 @@ export const useChatStore = defineStore('chat', () => {
       modelName: null,
       durationMs: null,
       feedback: 0,
-      createdAt: new Date().toISOString(),
-    })
-    messages.value.push({
+      createdAt,
+      clientRequestId,
+    }
+    const aiMessage: ChatMessage = {
       id: -2,
-      uuid: `local-ai-${Date.now()}`,
+      uuid: createLocalMessageUuid('local-ai'),
       role: 'assistant',
       content: '',
       status: 'streaming',
@@ -251,114 +643,77 @@ export const useChatStore = defineStore('chat', () => {
       modelName: null,
       durationMs: null,
       feedback: 0,
-      createdAt: new Date().toISOString(),
+      createdAt,
       pending: true,
+      clientRequestId,
+      userMessageUuid: userMessage.uuid,
+    }
+    messages.value.push(userMessage, aiMessage)
+    track('chat_send', { conversationUuid: uuid, clientRequestId })
+    const mismatch = await executeRequest({
+      conversationUuid: uuid,
+      question: text,
+      clientRequestId,
+      userMessage,
+      aiMessage,
     })
-    const aiIndex = messages.value.length - 1
-
-    streaming.value = true
-    currentContext.value = null
-    controller = new AbortController()
-    const myEpoch = epoch
-
-    try {
-      await askStream(
-        uuid,
-        text,
-        {
-          onMeta: (meta) => {
-            const m = messages.value[aiIndex]
-            if (m) {
-              m.uuid = meta.messageUuid
-              m.agentName = meta.agentName || null
-              m.modelName = meta.modelName || null
-            }
-          },
-          onContext: (ctx) => {
-            currentContext.value = ctx
-            const m = messages.value[aiIndex]
-            if (m) m.contextSummary = ctx
-          },
-          onRoute: (route) => {
-            routeRef.value = route
-            const m = messages.value[aiIndex]
-            if (m) m.orchestration = { ...(m.orchestration || {}), route }
-          },
-          onStep: (step) => {
-            stepsRef.value.push(step)
-            const m = messages.value[aiIndex]
-            if (m) {
-              m.orchestration = {
-                ...(m.orchestration || {}),
-                executions: [...stepsRef.value],
-              }
-            }
-          },
-          onConfirm: (payload) => {
-            confirmationRef.value = payload
-            const m = messages.value[aiIndex]
-            if (m) {
-              m.orchestration = { ...(m.orchestration || {}), confirmation: payload }
-            }
-          },
-          onDelta: (chunk) => {
-            const m = messages.value[aiIndex]
-            if (m) m.content += chunk
-          },
-          onDone: (result) => {
-            const m = messages.value[aiIndex]
-            if (m) {
-              const status = String(result?.status || 'success')
-              m.status = status === 'aborted'
-                ? 'aborted'
-                : status === 'waiting_approval'
-                  ? 'waiting_approval'
-                  : status === 'cancelled'
-                    ? 'cancelled'
-                    : 'success'
-              m.durationMs = result?.durationMs ?? null
-              m.pending = false
-            }
-          },
-          onError: (message) => {
-            const m = messages.value[aiIndex]
-            if (m) {
-              m.status = 'error'
-              m.pending = false
-              m.content = m.content || `生成失败：${message}`
-            }
-            errorMsg.value = message
-          },
-        },
-        controller.signal,
-      )
-    } catch (e: any) {
-      const aborted = e?.name === 'AbortError'
-      const m = messages.value[aiIndex]
-      if (m) {
-        m.status = aborted ? 'aborted' : 'error'
-        m.pending = false
-        if (!m.content) m.content = aborted ? '（已停止）' : `生成失败：${e?.message || '未知错误'}`
-      }
-      if (!aborted) errorMsg.value = e?.message || '生成失败'
-    } finally {
-      // 中途切换账号时 reset 已经接管了状态，不要再把旧一轮的结果写回去
-      if (myEpoch === epoch) {
-        streaming.value = false
-        controller = null
-        const m = messages.value[aiIndex]
-        if (m) m.pending = false
-        // 标题和消息数由后端更新，这里刷新一下列表
-        void loadConversations()
+    // 后端在落库前发现“股票 A 会话明确问 B”：移除 A 中的乐观气泡，切到 B 后原样重发。
+    if (mismatch && !options?.crossStockRetry) {
+      messages.value = messages.value.filter((item) => item.uuid !== userMessage.uuid && item.uuid !== aiMessage.uuid)
+      const target = mismatch.targetConversation
+      if (target?.uuid) {
+        if (!conversations.value.some((item) => item.uuid === target.uuid)) conversations.value.unshift(target)
+        await selectConversation(target.uuid, target.stockCode || mismatch.stock?.code, true)
+        manualConversationChoice = true
+        await send(text, { crossStockRetry: true })
       }
     }
   }
 
-  /** 停止生成 */
-  function stop() {
-    controller?.abort()
-    controller = null
-    streaming.value = false
+  /** 失败重试：复用原用户消息与 clientRequestId，不重复插入用户气泡 */
+  async function retryMessage(aiMessageUuid: string) {
+    if (streaming.value) return
+    const aiMessage = findMessage(aiMessageUuid)
+    if (!aiMessage || aiMessage.role !== 'assistant' || aiMessage.status !== 'error' || aiMessage.retryable === false) return
+    const messageIndex = messages.value.findIndex((item) => item.uuid === aiMessageUuid)
+    const userMessage = (aiMessage.userMessageUuid ? findMessage(aiMessage.userMessageUuid) : undefined)
+      || [...messages.value.slice(0, messageIndex)].reverse().find((item) => item.role === 'user')
+    const uuid = currentUuid.value
+    if (!userMessage || !uuid) return
+
+    const clientRequestId = aiMessage.clientRequestId || userMessage.clientRequestId || createChatUuid()
+    userMessage.clientRequestId = clientRequestId
+    aiMessage.clientRequestId = clientRequestId
+    aiMessage.userMessageUuid = userMessage.uuid
+    aiMessage.content = ''
+    aiMessage.status = 'streaming'
+    aiMessage.pending = true
+    aiMessage.errorMessage = null
+    aiMessage.retryable = undefined
+    aiMessage.durationMs = null
+    aiMessage.orchestration = null
+    errorMsg.value = ''
+    track('chat_retry', { conversationUuid: uuid, clientRequestId, messageUuid: aiMessage.uuid })
+    await executeRequest({
+      conversationUuid: uuid,
+      question: userMessage.content,
+      clientRequestId,
+      userMessage,
+      aiMessage,
+    })
+  }
+
+  /** 停止生成：等待真正收尾后调用方才算完成 */
+  async function stop() {
+    const request = activeRequest.value
+    if (!request) return
+    if (!request.controller.signal.aborted) {
+      track('chat_stop', {
+        conversationUuid: request.conversationUuid,
+        clientRequestId: request.clientRequestId,
+      })
+    }
+    await stopActiveRequest('user')
   }
 
   /** 关闭确认卡片（不改变后端状态） */
@@ -435,7 +790,7 @@ export const useChatStore = defineStore('chat', () => {
       if (/待办已被处理|已超时|APPROVAL_ALREADY_DECIDED|APPROVAL_EXPIRED/.test(message)) {
         confirmationRef.value = null
         if (uuid) {
-          await selectConversation(uuid)
+          await selectConversation(uuid, undefined, true)
           confirmationRef.value = null
         }
         if (touchesDoTRecords && action === 'approve') notifyDoTRecordsChanged()
@@ -467,68 +822,13 @@ export const useChatStore = defineStore('chat', () => {
     return res
   }
 
-  /**
-   * 主动推送「持股数量较上一交易日变动」提示（个人复盘进入个股页时调用）
-   *
-   * 返回值：
-   *   - triggered：后端新建了带确认卡的消息，面板已展开；
-   *   - handled：当日已推送过/已处理，前端不要再回退卖出弹窗；
-   *   - none：未启用、无变动或接口失败，由调用方决定是否走原卖出弹窗兜底。
-   */
-  async function promptHoldingChange(params: {
-    tradeDate: string
-    stockCode: string
-    reviewUuid?: string
-  }): Promise<'triggered' | 'handled' | 'none'> {
-    const key = `${params.tradeDate}:${params.stockCode}`
-    if (proactiveInflight.has(key)) return 'none'
-    proactiveInflight.add(key)
-    try {
-      await initIfNeeded()
-      if (!currentUuid.value) await createNew()
-      const uuid = currentUuid.value
-      if (!uuid) return 'none'
-
-      const res = await promptHoldingChangeApi({ conversationUuid: uuid, ...params })
-      if (res.code !== 0 || !res.data) return 'none'
-      const data = res.data
-      if (!data.triggered && !data.handled) return 'none'
-
-      const targetUuid = data.conversationUuid || uuid
-      // 主动消息必须让用户看到：展开面板并重载会话（会恢复 waiting_approval 的确认卡）
-      visible.value = true
-      if (data.triggered || targetUuid !== currentUuid.value) {
-        await selectConversation(targetUuid, params.stockCode)
-      } else {
-        await loadConversations()
-      }
-      return data.triggered ? 'triggered' : 'handled'
-    } catch {
-      // 主动提示属增强能力，失败不能影响复盘主流程
-      return 'none'
-    } finally {
-      proactiveInflight.delete(key)
-    }
-  }
-
-  /**
-   * 切股时作废指定股票遗留的待确认卡（后端收敛消息状态 + 让询问去重失效）。
-   * 本地 ack 标记由 useHoldingChangeChatPrompt 负责清，那里才知道完整的 key。
-   */
-  async function invalidatePendingForStock(stockCode: string): Promise<boolean> {
-    const code = String(stockCode || '')
-    if (!/^\d{6}$/.test(code)) return false
-    try {
-      await initIfNeeded()
-      const uuid = currentUuid.value
-      if (!uuid) return false
-      const res = await invalidatePendingCardsApi({ conversationUuid: uuid, stockCode: code })
-      return res.code === 0 && !!res.data && !!(res.data.cancelled || res.data.inquiryInvalidated)
-    } catch {
-      // 作废属清理能力，失败不能影响切股主流程
-      return false
-    }
-  }
+  const { promptHoldingChange, invalidatePendingForStock } = useChatProactive({
+    getCurrentUuid: () => currentUuid.value,
+    initIfNeeded,
+    selectConversation,
+    loadConversations,
+    setVisible: (value) => { visible.value = value },
+  })
 
   /**
    * 追加一条本地用户消息（不做任何请求）
@@ -539,7 +839,7 @@ export const useChatStore = defineStore('chat', () => {
     if (!content) return
     messages.value.push({
       id: -1,
-      uuid: `local-user-${Date.now()}`,
+      uuid: createLocalMessageUuid('local-user'),
       role: 'user',
       content,
       status: 'success',
@@ -560,20 +860,29 @@ export const useChatStore = defineStore('chat', () => {
     messages,
     loading,
     streaming,
+    stopping,
+    conversationsLoading,
+    hasMoreConversations,
     currentContext,
     errorMsg,
     routeRef,
     stepsRef,
     confirmationRef,
+    reviewStock,
     toggle,
     close,
+    setReviewStock,
+    clearReviewStock,
+    openStockConversation,
     reset,
     loadConversations,
+    loadMoreConversations,
     createNew,
     selectConversation,
     removeConversation,
     renameConversation,
     send,
+    retryMessage,
     stop,
     confirmAction,
     clearConfirmation,

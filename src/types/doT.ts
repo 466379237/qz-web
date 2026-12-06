@@ -335,6 +335,18 @@ export interface DoTMarkConditionResult {
   failed: Array<{ id: number; reason: string }>
 }
 
+/** 条件单延期入参 / 结果（只改有效天数，不动成交记录） */
+export interface DoTExtendValidityPayload {
+  extraDays: number
+}
+
+export interface DoTExtendValidityResult {
+  id: number
+  validDaysBefore: number
+  validDaysAfter: number
+  extraDays: number
+}
+
 /**
  * 条件单标记的前端结果包装
  * 为什么需要：后端失败时以 code+data.missingIds 返回并整批回滚，

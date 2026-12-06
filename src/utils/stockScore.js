@@ -22,14 +22,14 @@ export const STOCK_INDICATOR_SIGNAL_MAP = {
     K: STOCK_SIGNAL.BEAR,  // K状态（看空/绿）
   },
   bollStatus: {
-    '下区待涨': STOCK_SIGNAL.BULL, // 下区等待反弹
+    '下轨蓄势': STOCK_SIGNAL.BULL, // 下轨等待反弹，低位机会区
     '持续突破': STOCK_SIGNAL.BULL, // 强势上攻
     '下跌企稳': STOCK_SIGNAL.BULL, // 下跌后企稳
-    '中间': STOCK_SIGNAL.NEUTRAL,  // 中轨附近
-    '上区待涨': STOCK_SIGNAL.NEUTRAL, // 上区动能减弱待变盘
+    '中轨附近': STOCK_SIGNAL.NEUTRAL, // 中轨附近震荡
+    '上轨整理': STOCK_SIGNAL.NEUTRAL, // 上轨动能减弱待变盘
     '上涨迟滞': STOCK_SIGNAL.NEUTRAL, // 上涨动能减弱
-    '上区下跌': STOCK_SIGNAL.BEAR,  // 上区回落
-    '下区下跌': STOCK_SIGNAL.BEAR,  // 下区继续下探
+    '上轨回落': STOCK_SIGNAL.BEAR,  // 上轨区开始回落
+    '下轨下探': STOCK_SIGNAL.BEAR,  // 下轨继续阴跌
     '持续下跌': STOCK_SIGNAL.BEAR,  // 持续走弱
   },
   skdjStatus: {
@@ -41,15 +41,15 @@ export const STOCK_INDICATOR_SIGNAL_MAP = {
     '趋势向下': STOCK_SIGNAL.BEAR,
   },
   macdStatus: {
-    '零上金叉': STOCK_SIGNAL.BULL, // 零轴上方金叉：强势看多（最强）
-    '零下金叉': STOCK_SIGNAL.BULL, // 零轴下方金叉：反弹信号（弱于零上金叉）
+    '零轴上金叉': STOCK_SIGNAL.BULL, // 零轴上方金叉：强势看多（最强）
+    '零轴下金叉': STOCK_SIGNAL.BULL, // 零轴下方金叉：反弹信号（弱于零轴上金叉）
     '趋势向上': STOCK_SIGNAL.BULL, // DIF/DEA 趋势上行
     '红柱放大': STOCK_SIGNAL.BULL, // 多头动能持续放大
     '下跌企稳': STOCK_SIGNAL.BULL, // 下跌后企稳，底部信号
     '上涨迟滞': STOCK_SIGNAL.NEUTRAL, // 上涨动能减弱（观望）
     '绿柱缩短': STOCK_SIGNAL.NEUTRAL, // 空头动能减弱但尚未翻多，观望
-    '零上死叉': STOCK_SIGNAL.BEAR, // 零轴上方死叉：高位回落
-    '零下死叉': STOCK_SIGNAL.BEAR, // 零轴下方死叉：弱势延续（最弱）
+    '零轴上死叉': STOCK_SIGNAL.BEAR, // 零轴上方死叉：高位回落
+    '零轴下死叉': STOCK_SIGNAL.BEAR, // 零轴下方死叉：弱势延续（最弱）
     '趋势向下': STOCK_SIGNAL.BEAR, // DIF/DEA 趋势下行
   },
   volumeStatus: {

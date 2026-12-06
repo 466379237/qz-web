@@ -14,6 +14,8 @@ export type HoldingChangePromptOutcome = 'triggered' | 'handled' | 'none'
 export interface UseHoldingChangeChatPromptOptions {
   /** 当前股票代码 */
   stockCode: Ref<string>
+  /** 当前股票名称，用于新会话标题与展示 */
+  stockName?: Ref<string>
   /** 当前复盘日（YYYY-MM-DD） */
   tradeDate: Ref<string>
   /** 复盘标识，用于本地去重 */
@@ -23,7 +25,7 @@ export interface UseHoldingChangeChatPromptOptions {
 }
 
 export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOptions) {
-  const { stockCode, tradeDate, reviewUuid, canPrompt } = options
+  const { stockCode, stockName, tradeDate, reviewUuid, canPrompt } = options
   const chatStore = useChatStore()
 
   /**
@@ -92,6 +94,7 @@ export function useHoldingChangeChatPrompt(options: UseHoldingChangeChatPromptOp
     const result = await chatStore.promptHoldingChange({
       tradeDate: date,
       stockCode: code,
+      stockName: stockName?.value || undefined,
       reviewUuid: reviewUuid.value || undefined,
     })
     // 只在用户真正处理（确认/取消）后记住；triggered 时用户还没选，刷新后要能再提示

@@ -18,6 +18,13 @@
         class="tab-stock-type"
       >{{ getSecurityTypeMeta(holding.stockCode).label }}</el-tag>
       <span class="tab-stock-code">{{ holding.stockCode }}</span>
+      <!-- 渠道商股票已被取消标注（环节1 确认后检测，来源已自动调整为「不再持有」） -->
+      <el-tag
+        v-if="holding.channelCancelled"
+        size="small"
+        type="danger"
+        class="tab-cancelled-tag"
+      >已取消</el-tag>
       <span v-if="holding.personalReviewStatus === 'DRAFT'" class="tab-status-dot draft" />
       <span v-else-if="holding.personalReviewStatus === 'COMPLETED'" class="tab-status-dot completed" />
       <span v-else class="tab-status-dot unedited" />
@@ -100,6 +107,14 @@ defineEmits<{
 
 /* 类型标签紧凑显示，不挤压名称与代码 */
 .tab-stock-type {
+  flex-shrink: 0;
+  padding: 0 4px;
+  height: 18px;
+  line-height: 18px;
+}
+
+/* 渠道商取消标注：紧凑展示 */
+.tab-cancelled-tag {
   flex-shrink: 0;
   padding: 0 4px;
   height: 18px;

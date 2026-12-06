@@ -89,6 +89,33 @@
         <div style="display: flex; align-items: center; gap: 12px;">
           <el-icon @click="isCollapse = !isCollapse" style="cursor: pointer; font-size: 18px;"><Fold /></el-icon>
           <h2 style="font-size: 18px; font-weight: 500;">{{ pageTitle }}</h2>
+          <!-- 持仓风险状态：由复盘页按持仓数据自动算出，悬停看触发原因 -->
+          <el-tooltip placement="bottom" :show-after="200">
+            <template #content>
+              <div class="risk-status-tip">
+                <div>持仓风险：<strong>{{ riskLabel }}</strong></div>
+                <template v-if="portfolioRisk?.evaluated && portfolioRisk.items.length">
+                  <div class="risk-status-tip__sub">触发持仓（{{ portfolioRisk.items.length }} 只）：</div>
+                  <div
+                    v-for="item in portfolioRisk.items"
+                    :key="item.code"
+                    class="risk-status-tip__item"
+                  >· {{ item.name }}（{{ item.code }}）：{{ item.reason }}</div>
+                </template>
+                <div v-else-if="portfolioRisk?.evaluated" class="risk-status-tip__sub">
+                  当前持仓均未触发警戒 / 注意条件。
+                </div>
+                <div v-else class="risk-status-tip__sub">
+                  进入个人复盘后，系统按回撤、亏损率等自动评估。
+                </div>
+                <div class="risk-status-tip__hint">随持仓数据自动更新，无需手动设置。</div>
+              </div>
+            </template>
+            <span class="risk-status-chip" :class="riskChipClass">
+              <span class="risk-status-chip__dot" />
+              状态：{{ riskLabel }}
+            </span>
+          </el-tooltip>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary);">
           <span style="font-size: 12px;">最后更新: {{ lastUpdateTime }}</span>
@@ -168,6 +195,8 @@ import { useChatStore } from '@/stores/chat'
 import { useLayoutStore } from '@/stores/layout'
 import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore } from '@/stores/theme'
+import { getHoldings } from '@/api/holding'
+import { buildPortfolioRiskFromHoldings } from '@/composables/usePortfolioRisk'
 import TagsView from '@/components/TagsView.vue'
 import PlanReminderHost from '@/components/PlanReminder/PlanReminderHost.vue'
 import TradingAlertHost from '@/components/TradingAlert/TradingAlertHost.vue'
@@ -283,6 +312,28 @@ const activeMenu = computed(() => {
  */
 const pageTitle = computed(() => layoutStore.pageTitle || (route.meta.title as string) || '')
 
+/** 顶栏风险状态：全仓聚合结果，未评估时显示灰色「待评估」 */
+const portfolioRisk = computed(() => layoutStore.portfolioRisk)
+const riskLabel = computed(() => portfolioRisk.value?.label || '待评估')
+const riskChipClass = computed(() => {
+  const level = portfolioRisk.value?.level
+  if (level === 'danger') return 'is-danger'
+  if (level === 'warning') return 'is-warning'
+  if (level === 'safe') return 'is-safe'
+  return 'is-idle'
+})
+
+/**
+ * 风险等级变化时联动整站配色（警戒/注意→橙，正常→蓝，待评估保持现状）。
+ * 只在「等级变化」那一刻应用：用户随后手动切主题不会被立刻覆盖回去，
+ * 等下次风险等级真的变了才重新接管。
+ */
+watch(
+  () => portfolioRisk.value?.level ?? null,
+  (level) => themeStore.applyRiskTheme(level),
+  { immediate: true },
+)
+
 /**
  * AppLayout 直接子路由的 key：用 matched[1].name（Layout 或叶子页）
  * 避免嵌套路由下 route.name 为叶子名导致 Layout 被反复销毁
@@ -291,6 +342,20 @@ const viewKey = computed(() => {
   const record = route.matched[1]
   return record?.name ? String(record.name) : route.path
 })
+
+/**
+ * 全局持仓风险：进入系统即评估，保证非复盘页（首页/看板等）顶栏也显示真实状态。
+ * 失败静默保留「待评估」，不阻断布局渲染；复盘页数据加载后仍会用股池口径覆盖。
+ */
+async function loadPortfolioRisk() {
+  try {
+    const res = await getHoldings()
+    if (res.code !== 0) return
+    layoutStore.setPortfolioRisk(buildPortfolioRiskFromHoldings(res.data ?? []))
+  } catch {
+    /* 风险状态非关键路径，失败保持待评估 */
+  }
+}
 
 function updateTime() {
   const now = new Date()
@@ -302,6 +367,8 @@ onMounted(() => {
   tabsStore.addTab(route)
   // 登录后同步后端保存的全系统主题色（失败静默，保留本地缓存主题）
   themeStore.loadFromServer()
+  // 顶栏持仓风险：不 await，避免阻塞首屏
+  loadPortfolioRisk()
 })
 
 /* 路由切换时更新时间，并登记页签 */
@@ -317,6 +384,9 @@ async function handleLogout() {
   // 聊天窗数据挂在全局 store 上，退出登录必须显式清空：
   // 否则 SPA 内跳转不会重建 Pinia，下一个账号会看到上一个账号的会话内容
   chatStore.reset()
+  // 风险配色属于当前账号的持仓，退出时清掉，避免下一个账号沿用上一人的风险主题
+  layoutStore.setPortfolioRisk(null)
+  themeStore.clearRiskTheme()
   await authStore.logout()
   router.push('/login')
 }
@@ -379,5 +449,71 @@ async function handleLogout() {
 .el-menu-item.is-active {
   background: rgba(var(--primary-rgb), 0.15) !important;
   border-right: 3px solid var(--info);
+}
+
+/* 顶栏持仓风险胶囊：语义色固定（红=警戒/黄=注意/绿=正常），不跟主题色变 */
+.risk-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.risk-status-chip__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.risk-status-chip.is-danger {
+  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+  border-color: var(--el-color-danger-light-5);
+}
+
+.risk-status-chip.is-warning {
+  color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  border-color: var(--el-color-warning-light-5);
+}
+
+.risk-status-chip.is-safe {
+  color: var(--el-color-success);
+  background: var(--el-color-success-light-9);
+  border-color: var(--el-color-success-light-5);
+}
+
+.risk-status-chip.is-idle {
+  color: var(--el-color-info);
+  background: var(--el-color-info-light-9);
+  border-color: var(--el-color-info-light-5);
+}
+
+.risk-status-tip {
+  font-size: 12px;
+  line-height: 1.6;
+  max-width: 340px;
+}
+
+.risk-status-tip__sub {
+  margin-top: 4px;
+}
+
+.risk-status-tip__item {
+  padding-left: 6px;
+  color: var(--text-regular, var(--text-secondary));
+}
+
+.risk-status-tip__hint {
+  margin-top: 6px;
+  opacity: 0.75;
 }
 </style>

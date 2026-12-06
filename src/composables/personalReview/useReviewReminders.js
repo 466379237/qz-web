@@ -3,7 +3,7 @@
  * 进入页面 / 切股时多个数据源（股池、行情、快照、AI 结果）异步就绪，
  * 各自触发的提醒弹窗（多模式提醒 / 冻结上涨 / 跌破价格线 / 市场状态确认）
  * 原先会在数百毫秒内叠加弹出、互不统一。本收集器将其统一入队，
- * 首项入队即打开「一个汇总弹窗」分区展示（后续项实时追加），各区块保留原操作语义；
+ * 由页面待办入口主动打开汇总弹窗，各区块保留原操作语义；
  * 动作逻辑仍留在原 composable（经 registerReminderHandler 注册），收集器只做编排。
  *
  * 去重键生命周期：各域入队时带 dedupeSet/dedupeKey（与原来“入队即登记”一致），
@@ -25,9 +25,9 @@ import { ref, onUnmounted } from 'vue'
  * }}
  */
 export function useReviewReminders() {
-  /** 待展示提醒项（汇总弹窗分区渲染；弹窗打开期间新入队项实时追加显示） */
+  /** 待展示提醒项（由页面待办入口主动打开，不再自动打断复盘） */
   const pendingReminders = ref([])
-  /** 汇总弹窗显隐（首项入队立即打开，不再等待收集窗口） */
+  /** 汇总弹窗显隐（仅由用户点击待办入口打开） */
   const remindersDialogVisible = ref(false)
   /** 自增 id（区块 :key） */
   let seq = 0
@@ -45,9 +45,7 @@ export function useReviewReminders() {
   function collectReminder(item) {
     if (!item?.kind) return
     pendingReminders.value.push({ id: ++seq, handled: false, ...item })
-    // 命中即弹：不再等 1500ms 收集窗口（等待期间页面重载会丢队列），
-    // 后续提醒仍会实时追加到同一弹窗
-    remindersDialogVisible.value = true
+    // 提醒先进入待办，用户点击页面入口后再展示，避免连续弹窗打断填写。
   }
 
   /** 注册指定 kind 的动作处理器（handler(reminder, action)，action ∈ confirm | skip） */

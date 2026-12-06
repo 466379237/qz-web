@@ -9,20 +9,17 @@
 <template>
   <div class="collapse-card buy-plan-card" data-toc-key="buyPlan">
     <div class="collapse-card__header" @click="expanded = !expanded">
-      <span class="collapse-card__title">
-        条件单
-      </span>
+      <span class="collapse-card__title">交易与风控</span>
       <div class="collapse-card__actions">
-        <!-- 止损是提交门禁项：条件交易并入本卡后，未配置时在卡头就给出提示，避免埋在列表下方看不到 -->
         <el-tag
           v-if="!hasStopLossPrice"
           size="small"
           type="danger"
           effect="dark"
           :title="`未配置止损价，无法进入下一只/完成复盘`"
-          @click.stop="expanded = true"
+          @click.stop="handleOpenConfig"
         >未配止损</el-tag>
-        <el-button size="small" type="primary" @click.stop="dialogVisible = true">
+        <el-button v-if="activeTab === 'records'" size="small" type="primary" @click.stop="dialogVisible = true">
           <el-icon><Plus /></el-icon> 添加记录
         </el-button>
         <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': expanded }">
@@ -38,7 +35,7 @@
         </div>
 
         <template v-else>
-          <!-- 基数 + 做T数：点「设置」在弹窗里一起调整（基数可一键回填当前持仓） -->
+          <!-- 基数信息属于交易口径，常驻展示；历史配置回显降到配置页签底部 -->
           <div class="buy-plan-card__baseline">
             <span class="buy-plan-card__label">当前基数</span>
             <template v-if="baseline">
@@ -51,82 +48,65 @@
             <span v-else class="buy-plan-card__meta">尚未建立（首次成交或手动设置后生效）</span>
             <span class="buy-plan-card__meta">做T数 {{ currentDotQty }} 股 · 实际持仓 {{ currentHoldingQty }} 股</span>
             <el-button size="small" text type="primary" @click="settingVisible = true">设置</el-button>
-            <!-- 旧「条件交易」配置回显：把 stock_pool 里存过的止盈止损参数落成条件单记录（网格不回显） -->
-            <el-button
-              v-if="echoableCandidates.length"
-              size="small"
-              text
-              type="warning"
-              :loading="echoing"
-              title="旧条件交易里有完整参数，可一键生成为条件单记录"
-              @click="handleEchoLegacy"
-            >回显旧配置（{{ echoableCandidates.length }}）</el-button>
           </div>
 
-          <!-- 汇总 KPI：状态分布 / 数量汇总 / 触发价区间 / 临期提醒 -->
-          <ConditionOrderSummary
-            v-if="orders.length > 0"
-            :summary="summary"
-            :active-bucket="activeBucket"
-            :highlight-expiring="highlightExpiring"
-            @toggle-bucket="toggleBucket"
-            @toggle-expiring="toggleExpiringHighlight"
-          />
+          <el-tabs v-model="activeTab" class="buy-plan-card__tabs">
+            <el-tab-pane label="条件单记录" name="records">
+              <ConditionOrderSummary v-if="orders.length > 0" :summary="summary" />
 
-          <!-- 列表头：条件单计数 + 清除筛选 + 统一排序（组内重排，组顺序固定） -->
-          <div v-if="orders.length > 0" class="co-listhead">
-            <span class="co-listhead__title">条件单（{{ orders.length }}）</span>
-            <div class="co-listhead__right">
-              <el-button v-if="activeBucket || highlightExpiring" size="small" text @click="clearFilters">
-                清除筛选
-              </el-button>
-              <el-select :model-value="sortKey" size="small" style="width: 150px" @update:model-value="setSort">
-                <el-option v-for="opt in sortOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
-              </el-select>
-            </div>
-          </div>
-
-          <el-empty
-            v-if="orders.length === 0"
-            description="该股票暂无条件单记录，点击「添加记录」创建"
-            :image-size="48"
-          />
-
-          <div v-else class="co-groups">
-            <div
-              v-for="group in groups"
-              :key="group.bucket"
-              v-show="group.items.length > 0"
-              class="co-group"
-            >
-              <div class="co-group__header" @click="toggleGroupExpand(group.bucket)">
-                <el-icon class="co-group__arrow" :class="{ 'is-expanded': isGroupExpanded(group.bucket) }">
-                  <ArrowDown />
-                </el-icon>
-                <el-tag size="small" :type="bucketMeta(group.bucket).tagType" effect="light">
-                  {{ bucketMeta(group.bucket).label }}
-                </el-tag>
-                <span class="co-group__count">{{ group.items.length }} 条</span>
-                <span class="co-group__plan">计划 {{ groupPlanQty(group) }} 股</span>
+              <div v-if="orders.length > 0" class="co-toolbar">
+                <el-select :model-value="activeBucket" clearable placeholder="全部状态" size="small" style="width: 130px" @update:model-value="setBucketFilter">
+                  <el-option v-for="bucket in bucketOptions" :key="bucket.value" :label="bucket.label" :value="bucket.value" />
+                </el-select>
+                <el-button :type="highlightExpiring ? 'warning' : 'default'" size="small" plain @click="toggleExpiringHighlight">
+                  仅看临期
+                </el-button>
+                <el-select :model-value="sortKey" size="small" style="width: 150px" @update:model-value="setSort">
+                  <el-option v-for="opt in sortOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+                </el-select>
+                <el-button v-if="activeBucket || highlightExpiring" size="small" text @click="clearFilters">清除筛选</el-button>
+                <span class="co-toolbar__count">显示 {{ displayOrders.length }} / {{ orders.length }} 条</span>
               </div>
-              <el-collapse-transition>
-                <div v-show="isGroupExpanded(group.bucket)" class="co-group__body">
-                  <ConditionOrderRow
-                    v-for="vm in group.items"
-                    :key="vm.record.id"
-                    :vm="vm"
-                    :deleting="deletingId === vm.record.id"
-                    :converting="convertingId === vm.record.id"
-                    @delete="handleDeleteById"
-                    @convert="handleConvertById"
-                  />
-                </div>
-              </el-collapse-transition>
-            </div>
-          </div>
 
-          <!-- 条件交易配置：原独立卡片已下线，内容并入本卡片，避免「条件单 / 条件交易」两张卡重复 -->
-          <ConditionTradingCard embedded />
+              <el-empty
+                v-if="orders.length === 0"
+                description="该股票暂无条件单记录，点击「添加记录」创建"
+                :image-size="48"
+              />
+              <el-empty
+                v-else-if="displayOrders.length === 0"
+                description="当前筛选条件下没有条件单"
+                :image-size="48"
+              />
+              <div v-else class="co-list">
+                <ConditionOrderRow
+                  v-for="vm in displayOrders"
+                  :key="vm.record.id"
+                  :vm="vm"
+                  :deleting="deletingId === vm.record.id"
+                  :converting="convertingId === vm.record.id"
+                  :extending="extendingId === vm.record.id"
+                  @delete="handleDeleteById"
+                  @convert="handleConvertById"
+                  @extend="handleExtendById"
+                />
+              </div>
+            </el-tab-pane>
+
+            <el-tab-pane label="条件交易配置" name="config">
+              <ConditionTradingCard embedded />
+
+              <div v-if="echoableCandidates.length" class="co-legacy">
+                <div class="co-legacy__head">
+                  <strong>历史配置</strong>
+                  <span>检测到完整旧参数，可生成条件单记录。</span>
+                </div>
+                <el-button size="small" type="warning" plain :loading="echoing" @click="handleEchoLegacy">
+                  回显旧配置（{{ echoableCandidates.length }}）
+                </el-button>
+              </div>
+            </el-tab-pane>
+          </el-tabs>
         </template>
       </div>
     </el-collapse-transition>
@@ -158,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useReviewFlowStore } from '@/stores/reviewFlow'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
@@ -166,7 +146,7 @@ import { getSecurityType } from '@/utils/securityType'
 import { getPriceDigits } from '@/utils/format'
 import { toReviewDraft } from '@/utils/conditionOrderAdapters'
 import { convertDoTToBaseline, getShareQuantity, getStockBaseline, resetStockBaseline } from '@/api/buyPlan'
-import { createDoTRecord, deleteDoTRecord, getDoTRecords } from '@/api/doT'
+import { createDoTRecord, deleteDoTRecord, extendDoTRecordValidity, getDoTRecords } from '@/api/doT'
 import { doTErrorMessage } from '@/utils/doT'
 import type {
   DoTRecord,
@@ -179,10 +159,10 @@ import type {
 import { BASELINE_SOURCE_LABEL } from '@/constants/buyPlan'
 import {
   CONDITION_BUCKET_META,
+  CONDITION_BUCKET_ORDER,
   CONDITION_SORT_OPTIONS,
   useConditionOrders,
   type ConditionBucket,
-  type ConditionGroup,
   type ConditionOrderDraft,
 } from '../composables/useConditionOrders'
 import { Plus, ArrowDown } from '@element-plus/icons-vue'
@@ -207,19 +187,26 @@ const currentPrice = computed(() => Number(officialQuote.value?.close) || 0)
 
 /** 卡片默认展开：交易记录是新能力，收起会让用户找不到 */
 const expanded = ref(true)
+const activeTab = ref<'records' | 'config'>('records')
+
+function handleOpenConfig() {
+  expanded.value = true
+  activeTab.value = 'config'
+}
 
 /**
  * 「需更新止损价」推荐卡 / 提交门禁「去上调」会跳到条件交易锚点，
- * 条件交易现在内嵌在本卡里：外层没展开的话滚过去是空白，所以这里联动展开。
+ * 条件交易现在内嵌在本卡里：外层没展开的话滚过去是空白，所以这里联动展开并切换到配置页签。
  */
 watch(
   () => sectionCollapseMap?.conditionTrading,
-  (visible?: boolean) => { if (visible) expanded.value = true },
+  (visible?: boolean) => { if (visible) handleOpenConfig() },
 )
 
 /** 目录「条件单」/「去上调止损」跳转时展开本卡（外部无法直接改组件内部状态，用事件通知） */
 function handleExpandRequest() {
   expanded.value = true
+  activeTab.value = 'config'
 }
 onMounted(() => window.addEventListener('qz:expand-buy-plan', handleExpandRequest))
 onUnmounted(() => window.removeEventListener('qz:expand-buy-plan', handleExpandRequest))
@@ -227,6 +214,7 @@ const loading = ref(false)
 const planSubmitting = ref(false)
 const deletingId = ref<number | null>(null)
 const convertingId = ref<number | null>(null)
+const extendingId = ref<number | null>(null)
 const echoing = ref(false)
 const dialogVisible = ref(false)
 /** 「设置」弹窗：基数 + 做T数一起调整 */
@@ -254,37 +242,31 @@ const reviewUuid = computed(() => String(reviewStore.reviewId || ''))
 /** 条件单派生视图模型（过滤 / 分组 / 排序 / KPI / 临期） */
 const {
   orders,
-  groups,
+  visibleOrders,
   summary,
   sortKey,
   activeBucket,
   highlightExpiring,
   setSort,
-  toggleBucket,
   toggleExpiringHighlight,
   clearFilters,
 } = useConditionOrders(records)
 
 const sortOptions = CONDITION_SORT_OPTIONS
-function bucketMeta(bucket: ConditionBucket) {
-  return CONDITION_BUCKET_META[bucket]
-}
+const bucketOptions = CONDITION_BUCKET_ORDER.map((bucket) => ({
+  value: bucket,
+  label: CONDITION_BUCKET_META[bucket].label,
+}))
 
-/** 分组折叠状态：默认仅展开「待成交」；筛选激活时强制展开命中组 */
-const expandedGroups = reactive<Record<ConditionBucket, boolean>>({
-  pending: true,
-  partial: false,
-  filled: false,
-  cancelled: false,
+/** 默认只看仍需处理的条件单；用户主动筛选后再展示对应状态。 */
+const displayOrders = computed(() => {
+  if (activeBucket.value || highlightExpiring.value) return visibleOrders.value
+  return visibleOrders.value.filter((item) => item.bucket === 'pending' || item.bucket === 'partial')
 })
-function isGroupExpanded(bucket: ConditionBucket): boolean {
-  return expandedGroups[bucket] || !!activeBucket.value || highlightExpiring.value
-}
-function toggleGroupExpand(bucket: ConditionBucket) {
-  expandedGroups[bucket] = !expandedGroups[bucket]
-}
-function groupPlanQty(group: ConditionGroup): number {
-  return group.items.reduce((sum, item) => sum + item.planQty, 0)
+
+function setBucketFilter(bucket: ConditionBucket | undefined) {
+  activeBucket.value = bucket || null
+  if (bucket) highlightExpiring.value = false
 }
 
 /** 后端 DATE 列可能返回 ISO 时间串，这里统一截成 YYYY-MM-DD */
@@ -436,6 +418,58 @@ async function handleConvertById(id: number) {
     )
   } finally {
     convertingId.value = null
+  }
+}
+
+/**
+ * 延期：把条件单有效期往后推 N 天（只改 trigger_params.validDays，不动成交腿/持仓）
+ * 弹窗让用户填天数，默认 3 天；有效期 = 开仓日 + 有效天数，所以新到期日 = 旧到期日 + N 天。
+ */
+async function handleExtendById(id: number) {
+  const vm = orders.value.find((item) => item.record.id === id)
+  if (!vm?.validUntil) return
+  let daysText = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      `当前有效期至 ${vm.validUntil}。想把这笔条件单往后延几天？`,
+      '条件单延期',
+      {
+        confirmButtonText: '延期',
+        cancelButtonText: '取消',
+        inputPattern: /^[1-9]\d*$/,
+        inputErrorMessage: '请输入 1~365 的整数',
+        inputValue: '3',
+      },
+    )
+    daysText = result.value
+  } catch {
+    return
+  }
+  const extraDays = Number(daysText)
+  if (!Number.isInteger(extraDays) || extraDays <= 0 || extraDays > 365) {
+    ElMessage.warning('延期天数要在 1~365 之间')
+    return
+  }
+  extendingId.value = id
+  try {
+    const res = await extendDoTRecordValidity(id, { extraDays })
+    if (res.code !== 0) {
+      ElMessage.error(doTErrorMessage(res.code, res.message))
+      return
+    }
+    // 与前端 useConditionOrders 的自然日算法保持一致（UTC 构造避免时区跨日）
+    const next = new Date(`${vm.validUntil}T00:00:00Z`)
+    next.setUTCDate(next.getUTCDate() + extraDays)
+    ElMessage.success(`已延期 ${extraDays} 天，有效期至 ${next.toISOString().slice(0, 10)}`)
+    await load()
+  } catch (error: any) {
+    ElMessage.error(
+      doTErrorMessage(error?.response?.data?.code, error?.response?.data?.message)
+      || error?.message
+      || '延期失败',
+    )
+  } finally {
+    extendingId.value = null
   }
 }
 
@@ -697,63 +731,51 @@ async function handleSettingConfirm(payload: { baselineQty: number; dotQty: numb
   color: var(--text-secondary, #909399);
 }
 
-.co-listhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 8px 0 6px;
-}
-.co-listhead__title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary, #303133);
-}
-.co-listhead__right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.buy-plan-card__tabs {
+  margin-top: 4px;
 }
 
-.co-groups {
+.co-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.co-toolbar__count {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.co-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.co-group {
-  border: 1px solid var(--border-lighter, #ebeef5);
-  border-radius: 4px;
-  overflow: hidden;
-}
-.co-group__header {
+
+.co-legacy {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
   background: var(--fill-color-lighter, #fafafa);
-  cursor: pointer;
-  user-select: none;
 }
-.co-group__header:hover {
-  background: var(--fill-color-light, #f5f7fa);
-}
-.co-group__arrow {
-  transition: transform 0.2s ease;
-  color: var(--text-secondary, #909399);
-}
-.co-group__arrow.is-expanded {
-  transform: rotate(90deg);
-}
-.co-group__count {
+
+.co-legacy__head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-secondary);
   font-size: 12px;
-  color: var(--text-secondary, #909399);
 }
-.co-group__plan {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-secondary, #909399);
-}
-.co-group__body {
-  padding: 6px;
-  background: #fff;
+
+.co-legacy__head strong {
+  color: var(--text-primary);
 }
 </style>

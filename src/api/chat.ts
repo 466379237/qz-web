@@ -41,6 +41,14 @@ export interface ChatMessage {
   createdAt: string
   /** 前端流式中标记（后端不返回） */
   pending?: boolean
+  /** 正文与错误分离，避免把错误文案重复渲染进 Markdown */
+  errorMessage?: string | null
+  /** 失败重试复用同一幂等键，后端不重复落用户消息 */
+  clientRequestId?: string | null
+  /** 助手消息对应的用户消息，重试时精确复用 */
+  userMessageUuid?: string | null
+  /** 业务错误（参数/权限/确认单已处理等）不展示无意义重试 */
+  retryable?: boolean
 }
 
 /** 编排信息 */
@@ -116,14 +124,24 @@ export interface ChatConfirmation {
   status?: string
 }
 
-/** 会话列表 */
+/** 会话列表；total 为可选，兼容后端短暂未上线 */
 export function listConversations(page = 1, pageSize = 20) {
-  return get<{ list: ChatConversation[]; page: number; pageSize: number }>('/chat/conversations', { page, pageSize })
+  return get<{ list: ChatConversation[]; page: number; pageSize: number; total?: number }>('/chat/conversations', { page, pageSize })
 }
 
-/** 新建会话 */
-export function createConversation(data: { title?: string } = {}) {
+/** 新建会话；股票入口可显式绑定标的，普通综合会话不传 */
+export function createConversation(data: { title?: string; stockCode?: string; stockName?: string } = {}) {
   return post<ChatConversation>('/chat/conversations', data)
+}
+
+/** 获取或创建某只股票的最近会话 */
+export function ensureStockConversation(data: { stockCode: string; stockName?: string }) {
+  return post<ChatConversation>('/chat/conversations/ensure-stock', data)
+}
+
+/** 只查询某只股票的最近会话，不创建空会话 */
+export function getLatestStockConversation(stockCode: string) {
+  return get<ChatConversation | null>(`/chat/conversations/by-stock/${stockCode}`)
 }
 
 /** 会话详情 + 消息 */
@@ -158,9 +176,11 @@ export interface HoldingChangePromptResult {
  * 后端会跑 chat_holding_change_v1 工作流，并在当前会话落一条带确认卡的 assistant 消息。
  */
 export function promptHoldingChange(data: {
-  conversationUuid: string
+  /** 兼容旧链路；股票会话由后端按 stockCode 定位 */
+  conversationUuid?: string
   tradeDate: string
   stockCode: string
+  stockName?: string
   reviewUuid?: string
 }) {
   return post<HoldingChangePromptResult>('/chat/proactive/holding-change', data)
@@ -168,7 +188,7 @@ export function promptHoldingChange(data: {
 
 /** 切股时作废上一只股票遗留的待确认做T卡（避免串单，切回时重新询问） */
 export function invalidatePendingCards(data: {
-  conversationUuid: string
+  conversationUuid?: string
   stockCode: string
 }) {
   return post<{ cancelled: number; inquiryInvalidated: number }>('/chat/proactive/invalidate-pending', data)
@@ -179,16 +199,26 @@ export function feedbackMessage(uuid: string, value: number) {
   return post<{ uuid: string; feedback: number }>(`/chat/messages/${uuid}/feedback`, { value })
 }
 
+/** 流式 meta：后端返回权威消息 UUID 与幂等键 */
+export interface ChatStreamMeta {
+  conversationUuid: string
+  messageUuid: string
+  userMessageUuid?: string
+  clientRequestId?: string
+  agentName?: string
+  modelName?: string
+}
+
 /** 流式回调 */
 export interface ChatStreamHandlers {
-  onMeta?: (meta: { conversationUuid: string; messageUuid: string; agentName?: string; modelName?: string }) => void
+  onMeta?: (meta: ChatStreamMeta) => void
   onContext?: (ctx: ChatContextSummary) => void
   onRoute?: (route: ChatRouteDecision) => void
   onStep?: (step: ChatExecutionStep & { phase?: string; durationMs?: number }) => void
   onConfirm?: (payload: ChatConfirmation) => void
   onDelta?: (text: string) => void
   onDone?: (result: any) => void
-  onError?: (message: string) => void
+  onError?: (message: string, payload?: any) => void
 }
 
 /** 确认/取消挂起的工作流（聊天写确认单与总工作流 approval 共用） */
@@ -228,83 +258,154 @@ export async function askStream(
   question: string,
   handlers: ChatStreamHandlers,
   signal?: AbortSignal,
+  clientRequestId?: string,
 ): Promise<void> {
   const token = resolveToken()
-  const resp = await fetch(`/api/v1/chat/conversations/${conversationUuid}/messages`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ question }),
-    signal,
-  })
+  // 内部 controller 同时承接外部取消和空闲超时，避免超时只能等 reader 自行返回
+  const controller = new AbortController()
+  const forwardAbort = () => controller.abort(signal?.reason)
+  if (signal?.aborted) forwardAbort()
+  else signal?.addEventListener('abort', forwardAbort, { once: true })
 
-  const contentType = resp.headers.get('content-type') || ''
-  // 前置校验失败时后端返回普通 JSON（code!=0），这里要读出来给出人话提示
-  if (!contentType.includes('text/event-stream')) {
-    const json = await resp.json().catch(() => null)
-    throw new Error(json?.message || `请求失败（HTTP ${resp.status}）`)
-  }
-  if (!resp.body) throw new Error('浏览器不支持流式读取')
+  try {
+    const resp = await fetch(`/api/v1/chat/conversations/${conversationUuid}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ question, clientRequestId }),
+      signal: controller.signal,
+    })
 
-  const reader = resp.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  const handleBlock = (block: string) => {
-    const lines = block.split('\n')
-    let event = 'message'
-    const dataLines: string[] = []
-    for (const line of lines) {
-      if (line.startsWith('event:')) event = line.slice(6).trim()
-      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+    const contentType = resp.headers.get('content-type') || ''
+    // 前置校验失败时后端返回普通 JSON（code!=0），这里要读出来给出人话提示
+    if (!contentType.includes('text/event-stream')) {
+      const json = await resp.json().catch(() => null)
+      const error = new Error(json?.message || `请求失败（HTTP ${resp.status}）`) as Error & {
+        businessCode?: number
+        businessData?: any
+      }
+      error.businessCode = json?.code
+      error.businessData = json?.data
+      throw error
     }
-    if (!dataLines.length) return
-    const raw = dataLines.join('\n')
-    let payload: any = null
+    if (!resp.body) throw new Error('浏览器不支持流式读取')
+
+    const reader = resp.body.getReader()
+    const decoder = new TextDecoder()
+    const IDLE_TIMEOUT_MS = 60_000
+    let buffer = ''
+    let streamDone = false
+    let terminal = false
+    let idleTimedOut = false
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+    const clearIdleTimer = () => {
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer)
+        idleTimer = null
+      }
+    }
+
+    // 注释心跳也会经过 read，因此按收到的字节重置计时即可覆盖 `: ping`
+    const armIdleTimer = () => {
+      clearIdleTimer()
+      idleTimer = setTimeout(() => {
+        idleTimedOut = true
+        controller.abort()
+        void reader.cancel().catch(() => {})
+      }, IDLE_TIMEOUT_MS)
+    }
+
+    const handleBlock = (block: string) => {
+      const lines = block.split(/\r?\n/)
+      let event = 'message'
+      const dataLines: string[] = []
+      for (const line of lines) {
+        if (line.startsWith(':')) continue
+        if (line.startsWith('event:')) event = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+      }
+      if (!dataLines.length) return
+      const raw = dataLines.join('\n')
+      let payload: any = null
+      try {
+        payload = JSON.parse(raw)
+      } catch {
+        return
+      }
+      switch (event) {
+        case 'meta':
+          handlers.onMeta?.(payload)
+          break
+        case 'context':
+          handlers.onContext?.(payload)
+          break
+        case 'route':
+          handlers.onRoute?.(payload)
+          break
+        case 'step':
+          handlers.onStep?.(payload)
+          break
+        case 'confirm':
+          handlers.onConfirm?.(payload)
+          break
+        case 'delta':
+          handlers.onDelta?.(String(payload?.text ?? ''))
+          break
+        case 'done':
+          handlers.onDone?.(payload)
+          terminal = true
+          break
+        case 'error':
+          handlers.onError?.(String(payload?.message ?? '生成失败'), payload)
+          terminal = true
+          break
+      }
+    }
+
     try {
-      payload = JSON.parse(raw)
-    } catch {
-      return
+      armIdleTimer()
+      while (!terminal) {
+        const { done, value } = await reader.read()
+        if (done) {
+          streamDone = true
+          break
+        }
+        armIdleTimer()
+        buffer += decoder.decode(value, { stream: true })
+        // 同时兼容 LF/CRLF，并允许代理把两种换行混用
+        const blocks = buffer.split(/\r?\n\r?\n/)
+        buffer = blocks.pop() || ''
+        for (const block of blocks) {
+          if (block.trim()) handleBlock(block)
+          if (terminal) break
+        }
+      }
+      buffer += decoder.decode()
+      // 流末没有空行结束时，仍尝试消费最后一个完整 data block
+      if (!terminal && !idleTimedOut && buffer.trim()) handleBlock(buffer)
+      if (idleTimedOut) throw new Error('响应超时，请重试')
+    } catch (error) {
+      if (idleTimedOut) throw new Error('响应超时，请重试')
+      throw error
+    } finally {
+      clearIdleTimer()
+      if (!streamDone) {
+        try {
+          await reader.cancel()
+        } catch {
+          /* 已取消/已断流的 reader 不需要再次清理 */
+        }
+      }
+      try {
+        reader.releaseLock()
+      } catch {
+        /* 释放失败不影响上层错误语义 */
+      }
     }
-    switch (event) {
-      case 'meta':
-        handlers.onMeta?.(payload)
-        break
-      case 'context':
-        handlers.onContext?.(payload)
-        break
-      case 'route':
-        handlers.onRoute?.(payload)
-        break
-      case 'step':
-        handlers.onStep?.(payload)
-        break
-      case 'confirm':
-        handlers.onConfirm?.(payload)
-        break
-      case 'delta':
-        handlers.onDelta?.(String(payload?.text ?? ''))
-        break
-      case 'done':
-        handlers.onDone?.(payload)
-        break
-      case 'error':
-        handlers.onError?.(String(payload?.message ?? '生成失败'))
-        break
-    }
+  } finally {
+    signal?.removeEventListener('abort', forwardAbort)
   }
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const blocks = buffer.split('\n\n')
-    buffer = blocks.pop() || ''
-    for (const block of blocks) {
-      if (block.trim()) handleBlock(block)
-    }
-  }
-  if (buffer.trim()) handleBlock(buffer)
 }

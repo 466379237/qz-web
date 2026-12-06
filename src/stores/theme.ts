@@ -30,9 +30,36 @@ export const useThemeStore = defineStore('theme', () => {
   const syncing = ref(false)
   /** 已持久化的配置记录 id（存在则更新，不存在则创建） */
   const configId = ref<number | null>(null)
+  /** 是否由持仓风险驱动配色：期间不让后端全局配置覆盖本地显示 */
+  const riskDriven = ref(false)
+  /** 风险驱动前的主题，退出登录/清空风险时恢复 */
+  const preRiskThemeKey = ref<ThemeKey | null>(null)
 
   /** 当前主题预设（供页面展示名称/说明） */
   const currentPreset = computed(() => getThemePreset(themeKey.value))
+
+  /**
+   * 按持仓风险等级应用整站配色：只改本地显示，不写后端全局配置
+   * 映射：警戒/注意 → alert（橙），正常 → normal（蓝），待评估 → 保持现状
+   */
+  function applyRiskTheme(level: unknown) {
+    const key: ThemeKey | null =
+      level === 'danger' || level === 'warning' ? 'alert'
+        : level === 'safe' ? 'normal'
+          : null
+    if (!key) return
+    if (!riskDriven.value) preRiskThemeKey.value = themeKey.value
+    riskDriven.value = true
+    applyLocal(key as ThemeKey)
+  }
+
+  /** 取消风险驱动，恢复进入复盘前的主题（退出登录时调用） */
+  function clearRiskTheme() {
+    if (!riskDriven.value) return
+    riskDriven.value = false
+    if (preRiskThemeKey.value) applyLocal(preRiskThemeKey.value)
+    preRiskThemeKey.value = null
+  }
 
   /** 应用主题到页面并刷新本地缓存 */
   function applyLocal(key: unknown): ThemeKey {
@@ -55,7 +82,8 @@ export const useThemeStore = defineStore('theme', () => {
       const res = await getSysConfigByKey(THEME_CONFIG_KEY)
       if (res.code === 0 && res.data) {
         configId.value = res.data.id ?? null
-        if (res.data.configValue) applyLocal(res.data.configValue)
+        // 风险驱动期间以后端配置为准会覆盖本地风险配色，这里跳过覆盖（配置 id 仍要记录）
+        if (res.data.configValue && !riskDriven.value) applyLocal(res.data.configValue)
       }
     } catch {
       // 读取失败不影响使用：沿用本地缓存/默认主题
@@ -72,6 +100,9 @@ export const useThemeStore = defineStore('theme', () => {
     const targetKey = resolveThemeKey(key)
     if (targetKey === themeKey.value) return true
     const previousKey = themeKey.value
+    // 用户主动切主题 = 覆盖风险自动配色，直到下次风险等级变化才重新接管
+    riskDriven.value = false
+    preRiskThemeKey.value = null
     applyLocal(targetKey)
     saving.value = true
     try {
@@ -117,10 +148,13 @@ export const useThemeStore = defineStore('theme', () => {
     saving,
     syncing,
     configId,
+    riskDriven,
     currentPreset,
     applyCached,
     applyLocal,
     loadFromServer,
     saveTheme,
+    applyRiskTheme,
+    clearRiskTheme,
   }
 })

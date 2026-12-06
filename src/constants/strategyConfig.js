@@ -156,11 +156,14 @@ const STOCK_SOURCE_ALIASES = {
   早盘之心: 'MORNING_STAR',
   可转债池: 'CB_POOL',
   ETF池: 'ETF_POOL',
+  不再持有: 'NOT_HOLDING',
 }
 
 /** 合法字典 value 集合（用于透传已规范编码） */
 const STOCK_SOURCE_CODES = new Set([
   'SELF_SELECT', 'NORTH_MASTER', 'RIDE_THE_WIND', 'MORNING_STAR', 'CB_POOL', 'ETF_POOL',
+  // 渠道商股票被取消后的来源（个人复盘环节1确认时自动写入，stock_source 字典有对应项）
+  'NOT_HOLDING',
 ])
 
 /**

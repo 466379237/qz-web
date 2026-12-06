@@ -19,12 +19,6 @@
         <el-icon><ArrowLeft /></el-icon>
         返回
       </el-button>
-      <div class="wizard-actions-right">
-        <el-button type="primary" @click="goDetail">
-          <el-icon><Document /></el-icon>
-          查看复盘详情
-        </el-button>
-      </div>
     </div>
   </div>
 
@@ -46,7 +40,7 @@ defineOptions({ name: 'ActiveEtfCheckPage' })
 
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Document } from '@element-plus/icons-vue'
+import { ArrowLeft } from '@element-plus/icons-vue'
 import ActiveEtfHoldingsPanel from '@/components/reviews/ActiveEtfHoldingsPanel.vue'
 import FloatingToc from '@/components/FloatingToc.vue'
 import { useReviewFlowStore } from '@/stores/reviewFlow'
@@ -64,11 +58,6 @@ function goBack() {
 function goBackToIndividual() {
   const uuid = String(route.query.uuid || store.reviewId || '')
   router.push({ path: '/reviews/personal/individual', query: { uuid } })
-}
-
-/** 查看复盘详情 */
-function goDetail() {
-  router.push({ path: '/reviews/detail', query: { uuid: String(route.query.uuid || store.reviewId || '') } })
 }
 
 const tocItems = computed(() => [

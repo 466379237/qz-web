@@ -29,6 +29,8 @@ export interface PeriodChartData {
   topNames: string[]
   /** 与 topNames / categories 同序的板块 BK 码，取不到为 null */
   codes: Array<string | null>
+  /** 行情数据日期 YYYY-MM-DD，用于前端判断快照是否过期 */
+  dataDate?: string
 }
 
 export interface HotspotsChartBundle {

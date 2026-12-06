@@ -8,7 +8,14 @@
       <el-button link type="primary" class="action-link" @click="goHotspots">查看全部</el-button>
     </template>
 
-    <p class="hotspot-meta">{{ periodData.rankMetric }} · 数据拉取于 {{ fetchedAt }}</p>
+    <p class="hotspot-meta">
+      {{ periodData.rankMetric }}
+      <template v-if="dataDate"> · 数据日期 {{ dataDate }}</template>
+      · 数据拉取于 {{ fetchedAt }}
+      <el-tag v-if="isStale" size="small" type="warning" effect="plain" class="hotspot-stale-tag">
+        非当日数据
+      </el-tag>
+    </p>
 
     <div v-if="hasData" class="hotspot-chart-wrap">
       <v-chart class="hotspot-chart" :option="chartOption" :autoresize="true" />
@@ -61,6 +68,24 @@ const hasData = computed(() => (periodData.value.categories?.length ?? 0) > 0 &&
 const topNames = computed(() => periodData.value.topNames || [])
 
 const fetchedAt = computed(() => props.chart?.fetchedAt || hotspotsChartData.fetchedAt)
+
+/** 行情数据日期；旧快照无 dataDate 时退回 fetchedAt 的日期部分 */
+const dataDate = computed(() => {
+  const raw = periodData.value.dataDate || fetchedAt.value || ''
+  return raw.slice(0, 10)
+})
+
+/**
+ * 非当日数据判定：数据日期不是今天即视为过期。
+ * 为什么：拉取失败时会保留旧快照，过去无任何提示，用户会误以为展示的是当日热点。
+ */
+const isStale = computed(() => {
+  if (!dataDate.value) return false
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return dataDate.value !== today
+})
 
 /** 板块展示名：有 BK 码则「名称(BKxxxx)」 */
 function formatSectorLabel(name: string, code: string | null | undefined): string {
@@ -123,6 +148,10 @@ function goHotspots() {
   margin: 0 0 10px;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.hotspot-stale-tag {
+  margin-left: 6px;
 }
 
 .hotspot-chart-wrap {

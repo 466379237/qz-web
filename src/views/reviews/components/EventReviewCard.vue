@@ -37,7 +37,17 @@
               :key="evt.id"
               class="event-item"
             >
-              <div class="event-item__header">
+              <div
+                class="event-item__header"
+                :class="{ 'is-clickable': !!evt.aiSuggest }"
+                :title="evt.aiSuggest ? '点击展开 / 收起 AI 建议' : undefined"
+                @click="evt.aiSuggest && toggleEvent(evt.id)"
+              >
+                <el-icon
+                  v-if="evt.aiSuggest"
+                  class="event-item__arrow"
+                  :class="{ 'is-expanded': expandedEventIds.has(evt.id) }"
+                ><ArrowRight /></el-icon>
                 <span class="event-item__title">{{ evt.title }}</span>
                 <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
                 <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
@@ -52,14 +62,12 @@
                   <template v-if="evt.evaluatedAt"> · 评估 {{ formatDateOnly(evt.evaluatedAt) }}</template>
                 </span>
               </div>
-              <el-tooltip
-                v-if="evt.aiSuggest"
-                :content="evt.aiSuggest"
-                placement="top"
-                :show-after="400"
-              >
-                <div class="event-item__suggest">{{ evt.aiSuggest }}</div>
-              </el-tooltip>
+              <!-- 内容默认收起：点标题行才展开，展开后显示完整 AI 建议（不再截断/悬停提示） -->
+              <el-collapse-transition>
+                <div v-show="evt.aiSuggest && expandedEventIds.has(evt.id)" class="event-item__suggest">
+                  {{ evt.aiSuggest }}
+                </div>
+              </el-collapse-transition>
             </div>
           </div>
         </div>
@@ -87,11 +95,11 @@
           <div v-else-if="visibleNews.length === 0" class="news-empty">
             近3天暂无公告或重要资讯
           </div>
-          <!-- 公告列表 -->
+          <!-- 公告列表：同样默认只显示标题，摘要与链接点开后才出现 -->
           <div v-else class="news-list">
             <div
               v-for="(item, idx) in visibleNews"
-              :key="`${item.date}-${item.title}-${idx}`"
+              :key="newsKey(item, idx)"
               class="news-item"
             >
               <div class="news-item__header">
@@ -106,33 +114,42 @@
                 </el-tag>
                 <span class="news-item__date">{{ item.date }}</span>
               </div>
-              <div class="news-item__title" :title="item.title">{{ item.title }}</div>
-              <el-tooltip
-                v-if="item.summary"
-                :content="item.summary"
-                placement="top"
-                :show-after="500"
+              <div
+                class="news-item__title-row"
+                :class="{ 'is-clickable': hasNewsDetail(item) }"
+                :title="hasNewsDetail(item) ? '点击展开 / 收起内容' : undefined"
+                @click="hasNewsDetail(item) && toggleNews(newsKey(item, idx))"
               >
-                <div class="news-item__summary">{{ item.summary }}</div>
-              </el-tooltip>
-              <div v-if="item.sourceUrl" class="news-item__actions">
-                <a
-                  :href="item.sourceUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="news-item__link"
-                >
-                  查看原文 <el-icon><Link /></el-icon>
-                </a>
-                <!-- 一键拉黑：把来源域名写入新闻源黑名单字典 -->
-                <button
-                  class="news-item__blacklist"
-                  :title="`拉黑来源：${getNewsDomain(item.sourceUrl) || item.sourceUrl}`"
-                  @click="handleBlacklistSource(item)"
-                >
-                  拉黑 <el-icon><CircleClose /></el-icon>
-                </button>
+                <el-icon
+                  v-if="hasNewsDetail(item)"
+                  class="news-item__arrow"
+                  :class="{ 'is-expanded': expandedNewsKeys.has(newsKey(item, idx)) }"
+                ><ArrowRight /></el-icon>
+                <div class="news-item__title" :title="item.title">{{ item.title }}</div>
               </div>
+              <el-collapse-transition>
+                <div v-show="expandedNewsKeys.has(newsKey(item, idx))" class="news-item__detail">
+                  <div v-if="item.summary" class="news-item__summary">{{ item.summary }}</div>
+                  <div v-if="item.sourceUrl" class="news-item__actions">
+                    <a
+                      :href="item.sourceUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="news-item__link"
+                    >
+                      查看原文 <el-icon><Link /></el-icon>
+                    </a>
+                    <!-- 一键拉黑：把来源域名写入新闻源黑名单字典 -->
+                    <button
+                      class="news-item__blacklist"
+                      :title="`拉黑来源：${getNewsDomain(item.sourceUrl) || item.sourceUrl}`"
+                      @click="handleBlacklistSource(item)"
+                    >
+                      拉黑 <el-icon><CircleClose /></el-icon>
+                    </button>
+                  </div>
+                </div>
+              </el-collapse-transition>
             </div>
           </div>
         </div>
@@ -158,7 +175,7 @@ defineOptions({ name: 'EventReviewCard' })
 
 import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Loading, Link, CircleClose } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Loading, Link, CircleClose } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
   formatDateOnly, evtImpactClass, newsTypeLabel, newsTypeTagType,
@@ -179,6 +196,40 @@ const {
   currentStockEvents, eventsLoading,
   currentStockRecentNews, newsLoading,
 } = usePersonalReviewContext()
+
+/**
+ * 关联事件 / 公告资讯：默认只显示标题，点一下标题行才展开内容
+ * 用 Set 记录已展开项，替换整个 Set 触发响应式；刷新页面后回到全收起状态
+ *
+ * 坑：模板里 ref 会自动解包，不能在 @click 里把 expandedEventIds 当参数传进去 ——
+ * 那样函数拿到的是普通 Set，改它的 .value 不会触发响应式（之前点了没反应的原因）。
+ * 所以两个切换函数都在函数体内部直接读写 ref.value。
+ */
+const expandedEventIds = ref(new Set())
+const expandedNewsKeys = ref(new Set())
+
+function toggleEvent(id) {
+  const next = new Set(expandedEventIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedEventIds.value = next
+}
+
+function toggleNews(key) {
+  const next = new Set(expandedNewsKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedNewsKeys.value = next
+}
+
+/** 公告条目的稳定 key：与 v-for 一致，避免展开状态在重排后串位 */
+function newsKey(item, idx) {
+  return `${item.date}-${item.title}-${idx}`
+}
+/** 没有摘要也没有原文链接的条目不显示箭头、点了也不会展开空内容 */
+function hasNewsDetail(item) {
+  return Boolean(item.summary || item.sourceUrl)
+}
 
 /** 本页已拉黑的来源域名集合：拉黑成功后本地立即过滤，后续查询由后端黑名单兜底 */
 const blacklistedDomainsRef = ref(new Set())
@@ -270,6 +321,22 @@ async function handleBlacklistSource(item) {
   flex-wrap: wrap;
   margin-bottom: 4px;
 }
+.event-item__header.is-clickable {
+  cursor: pointer;
+}
+
+/* 展开箭头：收起朝右、展开朝下，和卡片的折叠箭头保持同一套手感 */
+.event-item__arrow,
+.news-item__arrow {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-secondary, var(--text-tertiary));
+  transition: transform 0.18s ease;
+}
+.event-item__arrow.is-expanded,
+.news-item__arrow.is-expanded {
+  transform: rotate(90deg);
+}
 
 .event-item__title {
   font-size: 13px;
@@ -304,14 +371,14 @@ async function handleBlacklistSource(item) {
 }
 
 .event-item__suggest {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-lighter, var(--border));
   font-size: 12px;
   color: var(--text-regular, var(--text-secondary));
-  line-height: 1.5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ===== 子区块：用于拆分关联事件和公告资讯 ===== */
@@ -382,7 +449,18 @@ async function handleBlacklistSource(item) {
   color: var(--text-secondary, var(--text-tertiary));
 }
 
+/* 标题行：箭头 + 标题，整行可点开内容 */
+.news-item__title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+.news-item__title-row.is-clickable {
+  cursor: pointer;
+}
 .news-item__title {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary, var(--text-primary));
@@ -392,18 +470,17 @@ async function handleBlacklistSource(item) {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  margin-bottom: 4px;
 }
 
+.news-item__detail {
+  margin-top: 4px;
+}
 .news-item__summary {
   font-size: 12px;
   color: var(--text-regular, var(--text-secondary));
   line-height: 1.6;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  white-space: pre-wrap;
+  word-break: break-word;
   margin-bottom: 4px;
 }
 

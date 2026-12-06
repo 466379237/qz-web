@@ -247,7 +247,7 @@ async function handleStartReview(batch: SnapshotBatch) {
 
 /** 查看复盘详情（已有复盘记录时） */
 function handleViewReview(batch: SnapshotBatch) {
-  router.push({ path: '/reviews/detail', query: { id: batch.reviewId } })
+  router.push({ path: '/reviews/personal', query: { id: batch.reviewId } })
 }
 
 onMounted(() => {

@@ -11,6 +11,8 @@ import type {
   DoTChatPreviewResult,
   DoTConfigResult,
   DoTCreatePayload,
+  DoTExtendValidityPayload,
+  DoTExtendValidityResult,
   DoTEntryListResult,
   DoTEntryQuery,
   DoTListQuery,
@@ -124,6 +126,14 @@ export function resolveDoTChatCandidate(
 /** 编辑首腿 */
 export function updateDoTRecord(id: number, data: DoTCreatePayload): Promise<ApiResponse<DoTRecordDetail>> {
   return put<DoTRecordDetail>(`${BASE}/records/${id}`, data)
+}
+
+/** 条件单延期：只把有效天数往后加，不动成交腿与风控 */
+export function extendDoTRecordValidity(
+  id: number,
+  data: DoTExtendValidityPayload,
+): Promise<ApiResponse<DoTExtendValidityResult>> {
+  return patch<DoTExtendValidityResult>(`${BASE}/records/${id}/extend-validity`, data)
 }
 
 /** 软删除 */

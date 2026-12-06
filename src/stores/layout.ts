@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { PortfolioRisk } from '@/composables/usePortfolioRisk'
 
 /**
  * 布局全局状态 store
@@ -12,10 +13,18 @@ export const useLayoutStore = defineStore('layout', () => {
   /** 顶栏动态标题（非空时优先于路由 meta.title 显示） */
   const pageTitle = ref('')
 
+  /** 全仓风险状态：由个人复盘页按持仓数据算出后写入，顶栏读取展示 */
+  const portfolioRisk = ref<PortfolioRisk | null>(null)
+
   /** 设置顶栏动态标题，传入空字符串时回退到路由 meta.title */
   function setPageTitle(val: string) {
     pageTitle.value = val
   }
 
-  return { pageTitle, setPageTitle }
+  /** 设置全仓风险状态（AppLayout 启动时评估、个人复盘页实时覆盖、退出登录时清空） */
+  function setPortfolioRisk(val: PortfolioRisk | null) {
+    portfolioRisk.value = val
+  }
+
+  return { pageTitle, portfolioRisk, setPageTitle, setPortfolioRisk }
 })

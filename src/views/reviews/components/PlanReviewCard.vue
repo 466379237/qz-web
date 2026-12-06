@@ -12,9 +12,6 @@
         />
       </span>
       <div class="collapse-card__actions">
-        <el-button size="small" type="primary" @click.stop="handleAddPlan">
-          <el-icon><Plus /></el-icon> 添加计划
-        </el-button>
         <el-icon class="collapse-card__arrow" :class="{ 'is-expanded': sectionCollapseMap.planReview }">
           <ArrowDown />
         </el-icon>
@@ -32,9 +29,7 @@
           v-else-if="currentStockPlans.length === 0"
           description="该股票暂无关联计划"
           :image-size="60"
-        >
-          <el-button type="primary" size="small" @click="handleAddPlan">添加计划</el-button>
-        </el-empty>
+        />
 
         <template v-else>
           <!-- 待复盘组 -->
@@ -114,7 +109,7 @@ defineOptions({ name: 'PlanReviewCard' })
 
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, Plus } from '@element-plus/icons-vue'
+import { ArrowDown } from '@element-plus/icons-vue'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import {
   actionLabel, actionTagType, planStatusLabel, planStatusTagType, formatPrice,
@@ -124,7 +119,7 @@ import {
 const {
   sectionCollapseMap, toggleSection,
   stockPlansLoading, currentStockPlans, pendingReviewPlans, reviewedPlans, normalizePlanDate,
-  handleAddPlan, handleReviewPlan,
+  handleReviewPlan,
   currentHolding,
 } = usePersonalReviewContext()
 

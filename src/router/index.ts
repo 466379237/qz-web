@@ -164,7 +164,6 @@ const routes: RouteRecordRaw[] = [
           { path: 'active-etf', component: () => import('@/views/reviews/personal/ActiveEtfCheckPage.vue') },
         ],
       },
-      { path: 'reviews/detail', name: 'ReviewDetail', component: () => import('@/views/reviews/Detail.vue'), meta: { title: '复盘详情', noCache: true } },
       { path: 'reviews/channel-holding-check', name: 'ReviewChannelHoldingCheck', component: () => import('@/views/reviews/ChannelHoldingCheckPage.vue'), meta: { title: '渠道商持仓检查', noCache: true } },
       {
         path: 'settings',

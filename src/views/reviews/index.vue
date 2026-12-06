@@ -232,10 +232,12 @@ function goCreate() {
 }
 
 function goRowDetail(row: ReviewRecord) {
-  if (row.status === 'PENDING') {
-    router.push({ path: '/reviews/personal', query: { uuid: row.uuid } })
+  // 状态分流：已完成复盘直接进入复盘完成页（环节5 主动ETF，与完成个人复盘后落地页一致）；
+  // 其余状态（待个人复盘/待AI复盘/失败）走壳默认入口（环节2，AI 总览可见、可重试）
+  if (row.status === 'COMPLETED') {
+    router.push({ path: '/reviews/personal/active-etf', query: { uuid: row.uuid } })
   } else {
-    router.push({ path: '/reviews/detail', query: { uuid: row.uuid } })
+    router.push({ path: '/reviews/personal', query: { uuid: row.uuid } })
   }
 }
 

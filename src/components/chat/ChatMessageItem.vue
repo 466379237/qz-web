@@ -9,13 +9,16 @@
       <div v-if="isUser" class="chat-msg__user">{{ message.content }}</div>
 
       <template v-else>
-        <div v-if="message.content" class="chat-msg__md" v-html="rendered"></div>
+        <div v-if="bodyContent" class="chat-msg__md" v-html="rendered"></div>
         <div v-else-if="message.status === 'streaming'" class="chat-msg__thinking">
           <span class="dot" /><span class="dot" /><span class="dot" />
-          正在想…
+          {{ stopping && message.status === 'streaming' ? '正在停止…' : '正在想…' }}
         </div>
 
-        <div v-if="message.status === 'error'" class="chat-msg__error">生成失败：{{ message.content || '请重试' }}</div>
+        <div v-if="message.status === 'error'" class="chat-msg__error">
+          <span>{{ errorText }}</span>
+          <el-button v-if="canRetry" link type="primary" size="small" @click="emit('retry', message.uuid)">重试</el-button>
+        </div>
         <div v-else-if="message.status === 'aborted'" class="chat-msg__aborted">已停止生成</div>
         <div v-else-if="message.status === 'cancelled'" class="chat-msg__aborted">已取消</div>
         <div v-else-if="message.status === 'waiting_approval'" class="chat-msg__waiting">等待你确认后继续</div>
@@ -72,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { ElMessage } from 'element-plus'
@@ -80,20 +83,87 @@ import type { ChatMessage } from '@/api/chat'
 import { useAuthStore } from '@/stores/auth'
 import { buildChatShareText } from '@/utils/chatShare'
 
-const props = defineProps<{ message: ChatMessage; question?: string }>()
+defineOptions({ name: 'ChatMessageItem' })
+
+const props = defineProps<{ message: ChatMessage; question?: string; stopping?: boolean }>()
+const emit = defineEmits<{
+  (e: 'retry', aiMessageUuid: string): void
+}>()
 
 const authStore = useAuthStore()
 
 const isUser = computed(() => props.message.role === 'user')
 
+/**
+ * 流式 delta 只在下一帧统一刷新 Markdown 源文本，避免每个 chunk 都整篇解析。
+ * 正文仍保存在 store，这里仅合并渲染频率。
+ */
+const displayContent = shallowRef(props.message.content)
+let renderFrame: number | null = null
+
+function cancelRenderFrame() {
+  if (renderFrame !== null) cancelAnimationFrame(renderFrame)
+  renderFrame = null
+}
+
+function flushRenderContent() {
+  cancelRenderFrame()
+  displayContent.value = props.message.content
+}
+
+watch(
+  [() => props.message.uuid, () => props.message.content],
+  ([uuid, content], old) => {
+    if (old && uuid !== old[0]) {
+      displayContent.value = content
+      cancelRenderFrame()
+      return
+    }
+    // 重试会清空旧正文，直接刷新，避免旧内容多显示一帧
+    if (old && content.length < (old[1]?.length ?? content.length)) {
+      displayContent.value = content
+      cancelRenderFrame()
+      return
+    }
+    if (renderFrame === null) {
+      renderFrame = requestAnimationFrame(() => {
+        renderFrame = null
+        displayContent.value = props.message.content
+      })
+    }
+  },
+  { immediate: true, flush: 'post' },
+)
+watch(
+  () => props.message.status,
+  (status, previous) => {
+    if (status !== 'streaming' && previous === 'streaming') flushRenderContent()
+  },
+)
+onBeforeUnmount(cancelRenderFrame)
+
+/** 兼容旧错误消息曾把错误文案写进 content 的情况，避免正文与错误条重复 */
+const isLegacyErrorContent = computed(() => props.message.status === 'error'
+  && !props.message.errorMessage
+  && /^生成失败[：:]/.test(props.message.content || ''))
+const bodyContent = computed(() => isLegacyErrorContent.value ? '' : displayContent.value)
+const errorText = computed(() => {
+  const raw = props.message.errorMessage || (isLegacyErrorContent.value ? props.message.content : '') || '生成失败，请重试'
+  return raw.replace(/^生成失败[：:]\s*/, '') || '生成失败，请重试'
+})
+
 /** 生成结束后即可复制（含停止/取消的回答），流式中不显示 */
-const canCopy = computed(() => !isUser.value && !!props.message.content && props.message.status !== 'streaming')
+const canCopy = computed(() => !isUser.value && !!bodyContent.value && props.message.status !== 'streaming')
 /** 分享额外要求回答成功，并且当前账号具备 chat:share 能力位 */
 const canShare = computed(() => canCopy.value && props.message.status === 'success' && authStore.canShareChat)
+const canRetry = computed(() => !isUser.value
+  && props.message.status === 'error'
+  && props.message.retryable !== false
+  && !!props.message.clientRequestId)
 
 /** AI 输出走 markdown → 必须过 DOMPurify，防止模型被诱导输出脚本 */
 const rendered = computed(() => {
-  const raw = props.message.content || ''
+  const raw = bodyContent.value || ''
   if (!raw) return ''
   try {
     const html = marked.parse(raw, { async: false }) as string
@@ -316,6 +386,9 @@ async function share() {
 }
 .chat-msg__error {
   margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   color: #d9534f;
 }
