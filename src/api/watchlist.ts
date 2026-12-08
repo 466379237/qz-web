@@ -33,7 +33,7 @@ export interface UpdateWatchlistDto {
 }
 
 /** 查询关注列表（withQuote=1 时后端回填实时行情，供关注股票页使用） */
-export function getWatchlist(params?: { status?: string; stockCode?: string; withQuote?: 1 }) {
+export function getWatchlist(params?: { category?: string; status?: string; stockCode?: string; withQuote?: 1 }) {
   return get<WatchlistItem[]>('/watchlist', params)
 }
 

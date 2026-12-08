@@ -18,6 +18,14 @@
         class="tab-stock-type"
       >{{ getSecurityTypeMeta(holding.stockCode).label }}</el-tag>
       <span class="tab-stock-code">{{ holding.stockCode }}</span>
+      <!-- 笔记有未保存改动：切股前就能看到是哪只没存 -->
+      <el-tag
+        v-if="isNoteDirty(holding)"
+        size="small"
+        type="warning"
+        effect="plain"
+        class="tab-unsaved-tag"
+      >未保存</el-tag>
       <!-- 渠道商股票已被取消标注（环节1 确认后检测，来源已自动调整为「不再持有」） -->
       <el-tag
         v-if="holding.channelCancelled"
@@ -36,14 +44,23 @@
 import type { ReviewHolding } from '@/types'
 import { getSecurityTypeMeta } from '@/utils/securityType'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   holdings: ReviewHolding[]
   currentIndex: number
-}>()
+  /** 笔记有未保存改动的股票 id */
+  dirtyIds?: Array<number | string>
+}>(), {
+  dirtyIds: () => [],
+})
 
 defineEmits<{
   select: [index: number]
 }>()
+
+/** 该股票笔记是否有未保存改动 */
+function isNoteDirty(holding: ReviewHolding) {
+  return holding.id != null && props.dirtyIds.includes(holding.id)
+}
 </script>
 
 <style scoped>
@@ -107,6 +124,14 @@ defineEmits<{
 
 /* 类型标签紧凑显示，不挤压名称与代码 */
 .tab-stock-type {
+  flex-shrink: 0;
+  padding: 0 4px;
+  height: 18px;
+  line-height: 18px;
+}
+
+/* 未保存标记：与「已取消」标签同尺寸，不撑高页签 */
+.tab-unsaved-tag {
   flex-shrink: 0;
   padding: 0 4px;
   height: 18px;

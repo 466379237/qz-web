@@ -5,6 +5,7 @@
  */
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useChatStore } from '@/stores/chat'
 import {
   getWatchlistPurchaseCheck,
   runWatchlistPurchaseCheckAi,
@@ -21,6 +22,8 @@ import {
  *   不注册 onUnmounted 自动停轮询，由调用方（父壳卸载时）自行调用 stopCheckPolling
  */
 export function useReviewChecks({ reviewId, canPersonalReview, allDraft, manualCleanup = false }) {
+  const chatStore = useChatStore()
+
   /* ========== 关注股购入检查 ========== */
 
   /** @type {import('vue').Ref<import('@/types').WatchlistPurchaseCheck | null>} */
@@ -29,12 +32,53 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft, manualC
   const purchaseCheckAiLoading = ref(false)
   const purchaseCheckLoaded = ref(false)
 
-  /** 无候选或 AI 已完成（自动确认） → 允许完成个人复盘 */
+  /** 致命错误弹框去重前缀：同一 review + occurredAt 只提示一次 */
+  const FATAL_ACK_PREFIX = 'watchlist_ai_fatal_ack:'
+
+  /**
+   * 后台 AI 遇不可跳过错误时，在聊天窗追加一条提示并自动展开面板。
+   * 单只失败不弹框（面板里已有逐项标记），只有致命错误才打扰用户。
+   */
+  function maybeNoticeWatchlistFatal(check) {
+    const fatal = check?.aiFatalError
+    const message = String(fatal?.message || '').trim()
+    if (!message) return
+    const ackKey = `${FATAL_ACK_PREFIX}${reviewId.value}:${fatal.occurredAt || fatal.errorCode || message}`
+    try {
+      if (localStorage.getItem(ackKey) === '1') return
+    } catch {
+      // 隐私模式忽略：最多重复提示一次
+    }
+    const label = fatal.category === 'QUOTA_BLOCKED'
+      ? '配额不足'
+      : fatal.category === 'INVALID_DEFINITION'
+        ? '工作流配置错误'
+        : '模型调用失败'
+    chatStore.appendLocalNotice(
+      `⚠️ 关注股购入检查已中止（${label}）\n\n`
+      + `原因：${message}\n\n`
+      + '已成功分析的股票结果已保留；失败或未执行的股票可在面板中点击「重试失败项」。',
+    )
+    try {
+      localStorage.setItem(ackKey, '1')
+    } catch {
+      // 忽略本地存储失败
+    }
+  }
+
+  // 轮询/加载都会更新 check：命中新的致命错误时弹框，同一错误只提示一次
+  watch(watchlistPurchaseCheck, (check) => maybeNoticeWatchlistFatal(check), { immediate: true })
+
+  /** 无候选或全部项均有 AI 建议（自动确认） → 允许完成个人复盘 */
   const purchaseCheckReady = computed(() => {
     const check = watchlistPurchaseCheck.value
     if (!check) return false
     if (!Array.isArray(check.items) || check.items.length === 0) return true
-    return check.status === 'CONFIRMED' || check.status === 'AI_DONE'
+    if (check.status === 'CONFIRMED') return true
+    // AI_DONE 也可能残留失败项（旧数据或本轮部分失败），必须全部有建议才算就绪
+    return check.status === 'AI_DONE' && check.items.every(
+      (item) => Boolean(String(item.aiSuggest || '').trim()) && item.aiOutcome?.status !== 'FAILED',
+    )
   })
 
   /**
@@ -97,12 +141,15 @@ export function useReviewChecks({ reviewId, canPersonalReview, allDraft, manualC
   const channelHoldingCheckAiLoading = ref(false)
   const channelHoldingCheckLoaded = ref(false)
 
-  /** 关注股购入检查 AI 已完成（无候选或 CONFIRMED/AI_DONE）——渠道商持仓检查的前置条件 */
+  /** 关注股购入检查 AI 已完成（无候选或全部项有建议）——渠道商持仓检查的前置条件 */
   const purchaseCheckConfirmed = computed(() => {
     const check = watchlistPurchaseCheck.value
     if (!check) return false
     if (!Array.isArray(check.items) || check.items.length === 0) return true
-    return check.status === 'CONFIRMED' || check.status === 'AI_DONE'
+    if (check.status === 'CONFIRMED') return true
+    return check.status === 'AI_DONE' && check.items.every(
+      (item) => Boolean(String(item.aiSuggest || '').trim()) && item.aiOutcome?.status !== 'FAILED',
+    )
   })
 
   /**

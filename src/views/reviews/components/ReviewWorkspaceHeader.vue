@@ -30,7 +30,12 @@
       </div>
     </div>
 
-    <StockTabBar :holdings="holdings" :current-index="currentIndex" @select="emit('select', $event)" />
+    <StockTabBar
+      :holdings="holdings"
+      :current-index="currentIndex"
+      :dirty-ids="dirtyIds"
+      @select="emit('select', $event)"
+    />
   </section>
 </template>
 
@@ -53,6 +58,8 @@ const props = withDefaults(defineProps<{
   savedAt?: string
   saving?: boolean
   dirty?: boolean
+  /** 笔记有未保存改动的股票 id（顶部页签据此打「未保存」标记） */
+  dirtyIds?: Array<number | string>
   fillItems: FillItem[]
   pendingCount: number
 }>(), {
@@ -60,6 +67,7 @@ const props = withDefaults(defineProps<{
   savedAt: '',
   saving: false,
   dirty: false,
+  dirtyIds: () => [],
   pendingCount: 0,
 })
 

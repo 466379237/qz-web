@@ -19,6 +19,7 @@
       :saved-at="lastSavedAt"
       :saving="staging || submitting"
       :dirty="noteDirty"
+      :dirty-ids="dirtyIds"
       :fill-items="currentFillState.items"
       :pending-count="pendingTaskCount"
       @select="handleTabClick"
@@ -93,6 +94,11 @@
               <p>条件单记录与条件交易配置分开管理，策略参数在配置页签维护。</p>
             </div>
           </div>
+          <!-- 三号战法 v9：按最新日K给出今日信号与挂单建议（只读，不自动下单） -->
+          <StrategyV9Card
+            :stock-code="String(currentHolding?.stockCode || '')"
+            :stock-name="String(currentHolding?.stockName || '')"
+          />
           <StopLossPickCard
             :holdings="holdings"
             :stock-pool-data-map="stockPoolDataMap"
@@ -250,6 +256,7 @@ import AdjustProfitDialog from '../components/AdjustProfitDialog.vue'
 import ReviewRemindersDialog from '../components/ReviewRemindersDialog.vue'
 import ReviewIssueDialog from '../components/ReviewIssueDialog.vue'
 import StopLossPickCard from '../components/StopLossPickCard.vue'
+import StrategyV9Card from '../components/StrategyV9Card.vue'
 import { providePersonalReview } from '../composables/usePersonalReviewContext'
 import { useHoldingChangeChatPrompt } from '../composables/useHoldingChangeChatPrompt'
 import { useHoldingReconcileCheck } from '../composables/useHoldingReconcileCheck'
@@ -283,13 +290,16 @@ const {
   reviewIssueDialogVisible, reviewIssueAction, reviewIssues,
   focusReviewIssue: focusReviewIssueInternal,
   // 保存状态条 + 未保存改动标记
-  lastSavedAt, currentFillState, noteDirty,
+  lastSavedAt, currentFillState, noteDirty, dirtyNoteHoldings,
   // 复盘提醒汇总弹窗（多类自动提醒合并展示 + 市场状态档位预览联动）
   pendingReminders, remindersDialogVisible, marketStatusTierTip,
   handleReminderAction, closeRemindersDialog,
   // 需更新止损价推荐卡片跳转
   focusConditionTradingByCode,
 } = ctx
+
+/** 未保存笔记的股票 id，供顶部页签打「未保存」标记 */
+const dirtyIds = computed(() => dirtyNoteHoldings.value.map(h => h.id))
 
 /** 添加计划默认日期：复盘日之后的下一个工作日（跳过周末与法定节假日） */
 const defaultPlanDate = computed(() => getNextWorkingDay(currentReviewDate.value || undefined))
@@ -379,15 +389,27 @@ function focusRequiredField(key: string) {
 }
 
 /* ===== 未保存改动保护：路由离开 + 关闭/刷新浏览器都拦一道 =====
- * 原先切侧边栏或关页签，没点「保存草稿/完成本只」的笔记直接丢，用户毫无感知。 */
+ * 原先切侧边栏或关页签，没点「保存草稿/完成本只」的笔记直接丢，用户毫无感知。
+ * 检测范围是「本次复盘全部股票」而非仅当前股票：改完 A 股切到 B 股再离开同样要拦住，
+ * 弹窗逐只列出「股票名（代码）」，让用户明确知道是哪只没保存。 */
 onBeforeRouteLeave(async () => {
   // 11:30 强制退出是系统行为，不能弹「未保存」把人留在页面上
-  if (!noteDirty.value || isForceLogoutInProgress()) return true
+  if (!dirtyNoteHoldings.value.length || isForceLogoutInProgress()) return true
+  const list = dirtyNoteHoldings.value
+  const message = list.length === 1
+    ? `股票「${list[0].stockName}（${list[0].stockCode}）」的复盘笔记有改动还没保存，离开后会丢失。`
+    : `以下 ${list.length} 只股票的复盘笔记有改动还没保存，离开后会丢失：`
+      + `<div style="margin-top:8px;">${list.map(h => `· ${h.stockName}（${h.stockCode}）`).join('<br>')}</div>`
   try {
     await ElMessageBox.confirm(
-      '这一只的复盘笔记有改动还没保存，离开后会丢失。',
+      message,
       '有未保存的改动',
-      { confirmButtonText: '仍然离开', cancelButtonText: '留下继续编辑', type: 'warning' },
+      {
+        confirmButtonText: '仍然离开',
+        cancelButtonText: '留下继续编辑',
+        type: 'warning',
+        dangerouslyUseHTMLString: true,
+      },
     )
     return true
   } catch {
@@ -396,7 +418,7 @@ onBeforeRouteLeave(async () => {
 })
 
 function handleBeforeUnload(e: BeforeUnloadEvent) {
-  if (!noteDirty.value || isForceLogoutInProgress()) return
+  if (!dirtyNoteHoldings.value.length || isForceLogoutInProgress()) return
   e.preventDefault()
   e.returnValue = ''
 }

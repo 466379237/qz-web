@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import { addStocksToEmFavorites, deleteWatchlist, getWatchlist } from '@/api/watchlist'
 import { deleteDoTWatch, getDoTWatchlist } from '@/api/doT'
 import type { ColumnConfig } from '@/components/base'
-import type { WatchlistItem, StockQuoteSnapshot } from '@/types'
+import type { WatchlistItem, WatchlistCategory, StockQuoteSnapshot } from '@/types'
 import type { DoTMonitorDuration, DoTQuoteReason, DoTWatchItem } from '@/types/doT'
 
 /**
@@ -30,7 +30,8 @@ export interface InvestmentStockRow {
   createdAt: string
   /** 关注行 */
   watchStatus?: string
-  watchLevel?: string | null
+  /** 用户可见主分类（后端派生）：关注中/持有/已退出/止损破位 */
+  category?: WatchlistCategory
   watchScore?: number | null
   /** 关注标识：STOP_LOSS_BREAK=止损破位 */
   watchTag?: string | null
@@ -54,8 +55,7 @@ interface Filters {
   rowType: 'ALL' | InvestmentStockRowType | ''
   stockCode: string
   stockName: string
-  status: string
-  watchLevel: string
+  category: string
   monitorStatus: '' | 'ACTIVE' | 'EXPIRED'
 }
 
@@ -90,18 +90,15 @@ export function useInvestmentStocks() {
     rowType: 'ALL',
     stockCode: '',
     stockName: '',
-    status: '',
-    watchLevel: '',
+    category: '',
     monitorStatus: '',
   })
 
   const columns: ColumnConfig[] = [
     { prop: 'stockName', label: '股票', minWidth: 150 },
     { prop: 'rowType', label: '类型', width: 80 },
-    { prop: 'status', label: '状态', width: 110 },
-    { prop: 'watchTag', label: '标识', width: 100 },
+    { prop: 'category', label: '分类', width: 110 },
     { prop: 'quote', label: '实时行情', minWidth: 170 },
-    { prop: 'watchLevel', label: '关注级别', width: 100 },
     { prop: 'watchScore', label: '积分', width: 70 },
     { prop: 'aiSummary', label: 'AI摘要', minWidth: 200 },
     { prop: 'assessmentMet', label: '关注/持有原因', minWidth: 180 },
@@ -128,7 +125,7 @@ export function useInvestmentStocks() {
       stockName: item.stockName,
       createdAt: item.createdAt,
       watchStatus: item.status,
-      watchLevel: item.watchLevel ?? null,
+      category: item.category,
       watchScore: item.watchScore ?? null,
       watchTag: item.watchTag ?? null,
       aiSummary: item.aiSummary ?? null,
@@ -186,8 +183,7 @@ export function useInvestmentStocks() {
       if (filters.rowType && filters.rowType !== 'ALL' && item.rowType !== filters.rowType) return false
       if (code && !String(item.stockCode || '').toLowerCase().includes(code)) return false
       if (name && !String(item.stockName || '').toLowerCase().includes(name)) return false
-      if (filters.status && (item.rowType !== 'WATCHLIST' || item.watchStatus !== filters.status)) return false
-      if (filters.watchLevel && (item.rowType !== 'WATCHLIST' || item.watchLevel !== filters.watchLevel)) return false
+      if (filters.category && (item.rowType !== 'WATCHLIST' || item.category !== filters.category)) return false
       if (filters.monitorStatus && (item.rowType !== 'DOT_WATCH' || item.monitorStatus !== filters.monitorStatus)) return false
       return true
     })
@@ -260,8 +256,7 @@ export function useInvestmentStocks() {
     filters.rowType = 'ALL'
     filters.stockCode = ''
     filters.stockName = ''
-    filters.status = ''
-    filters.watchLevel = ''
+    filters.category = ''
     filters.monitorStatus = ''
     page.value = 1
   }

@@ -852,6 +852,29 @@ export const useChatStore = defineStore('chat', () => {
     })
   }
 
+  /**
+   * 追加一条本地 AI 提示并展开聊天面板（不做任何请求）
+   * 用途：后台任务遇到不可跳过的致命错误时，在聊天窗给出可读的弹框式说明。
+   */
+  function appendLocalNotice(text: string) {
+    const content = text.trim()
+    if (!content) return
+    messages.value.push({
+      id: -1,
+      uuid: createLocalMessageUuid('local-ai'),
+      role: 'assistant',
+      content,
+      status: 'success',
+      contextSummary: null,
+      agentName: null,
+      modelName: null,
+      durationMs: null,
+      feedback: 0,
+      createdAt: new Date().toISOString(),
+    })
+    visible.value = true
+  }
+
   return {
     visible,
     conversations,
@@ -887,6 +910,7 @@ export const useChatStore = defineStore('chat', () => {
     confirmAction,
     clearConfirmation,
     appendLocalMessage,
+    appendLocalNotice,
     promptHoldingChange,
     invalidatePendingForStock,
   }

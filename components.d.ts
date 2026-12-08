@@ -83,6 +83,7 @@ declare module 'vue' {
     ElOptionGroup: typeof import('element-plus/es')['ElOptionGroup']
     ElPagination: typeof import('element-plus/es')['ElPagination']
     ElPopconfirm: typeof import('element-plus/es')['ElPopconfirm']
+    ElPopover: typeof import('element-plus/es')['ElPopover']
     ElProgress: typeof import('element-plus/es')['ElProgress']
     ElRadio: typeof import('element-plus/es')['ElRadio']
     ElRadioButton: typeof import('element-plus/es')['ElRadioButton']
@@ -140,6 +141,7 @@ declare module 'vue' {
     TradingAlertHost: typeof import('./src/components/TradingAlert/TradingAlertHost.vue')['default']
     WatchlistPurchaseCheck: typeof import('./src/components/reviews/WatchlistPurchaseCheck.vue')['default']
     WatchlistQueryDialog: typeof import('./src/components/WatchlistQueryDialog.vue')['default']
+    WatchlistTrendTags: typeof import('./src/components/reviews/WatchlistTrendTags.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

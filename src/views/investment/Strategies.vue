@@ -7,10 +7,19 @@
   <ListPage title="战法管理">
     <template #toolbar>
       <el-button type="primary" size="small" @click="handleCreate">新增战法</el-button>
+      <el-button type="success" size="small" :disabled="selectedRowsRef.length < 2" @click="handleCompare">批量测试对比</el-button>
     </template>
 
     <template #table>
-      <el-table v-loading="loadingRef" :data="mergedRows" size="small" stripe>
+      <el-table
+        v-loading="loadingRef"
+        :data="mergedRows"
+        size="small"
+        stripe
+        :row-key="(row: any) => row.id"
+        @selection-change="handleSelectionChange"
+      >
+        <el-table-column type="selection" width="42" />
         <el-table-column label="战法名称" min-width="150">
           <template #default="{ row }">
             <span class="strategy-page__name">{{ row.strategyName }}</span>
@@ -58,8 +67,9 @@
         <el-table-column prop="description" label="描述" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.description || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="120" align="center" fixed="right">
+        <el-table-column label="操作" width="180" align="center" fixed="right">
           <template #default="{ row }">
+            <el-button link type="success" size="small" @click="handleTest(row)">测试</el-button>
             <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
             <el-button
               link
@@ -81,6 +91,8 @@
         :initial-data="editingRef"
         @confirm="handleConfirm"
       />
+      <StrategyTestDialog v-model="singleTestVisibleRef" mode="single" :strategies="singleTestStrategiesRef" />
+      <StrategyTestDialog v-model="compareTestVisibleRef" mode="compare" :strategies="compareTestStrategiesRef" />
     </template>
   </ListPage>
 </template>
@@ -90,6 +102,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ListPage from '@/components/base/ListPage.vue'
 import StrategiesDialog from './StrategiesDialog.vue'
+import StrategyTestDialog from './StrategyTestDialog.vue'
 import {
   getStrategies,
   createStrategy,
@@ -110,11 +123,16 @@ const strategyStore = useStrategyStore()
 const loadingRef = ref(false)
 const listRef = ref<StrategyItem[]>([])
 const perfMapRef = ref<Map<number, StrategyPerformanceItem>>(new Map())
-
 const dialogVisibleRef = ref(false)
 const isEditRef = ref(false)
 const editingRef = ref<StrategyItem | null>(null)
 
+/** 战法测试：单测 / 批量对比 */
+const selectedRowsRef = ref<StrategyItem[]>([])
+const singleTestVisibleRef = ref(false)
+const singleTestStrategiesRef = ref<StrategyItem[]>([])
+const compareTestVisibleRef = ref(false)
+const compareTestStrategiesRef = ref<StrategyItem[]>([])
 /** 列表行：战法元数据 + 绩效统计合并（无绩效时给默认值） */
 interface MergedStrategyRow extends StrategyItem {
   isBuiltin: boolean
@@ -145,7 +163,6 @@ const mergedRows = computed<MergedStrategyRow[]>(() =>
 )
 
 onMounted(fetchAll)
-
 /** 拉取战法列表 + 绩效统计 */
 async function fetchAll() {
   loadingRef.value = true
@@ -173,6 +190,26 @@ function handleEdit(row: StrategyItem) {
   isEditRef.value = true
   editingRef.value = row
   dialogVisibleRef.value = true
+}
+
+function handleSelectionChange(rows: StrategyItem[]) {
+  selectedRowsRef.value = rows
+}
+/** 单战法测试 */
+function handleTest(row: StrategyItem) {
+  compareTestVisibleRef.value = false
+  singleTestStrategiesRef.value = [row]
+  singleTestVisibleRef.value = true
+}
+/** 多战法批量对比 */
+function handleCompare() {
+  if (selectedRowsRef.value.length < 2) {
+    ElMessage.warning('请至少选择 2 个战法')
+    return
+  }
+  singleTestVisibleRef.value = false
+  compareTestStrategiesRef.value = [...selectedRowsRef.value]
+  compareTestVisibleRef.value = true
 }
 
 /** 弹窗确认：新增 or 编辑（enabled 变化时额外调用启停接口） */

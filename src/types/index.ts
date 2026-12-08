@@ -829,6 +829,9 @@ export interface StockPoolDto {
 
 // --- 关注列表模块 ---
 
+/** 关注股用户可见分类（4 类，来源/标识不再作为并列状态） */
+export type WatchlistCategory = 'WATCHING' | 'HOLDING' | 'EXITED' | 'STOP_LOSS_BREAK'
+
 /** 关注列表条目 */
 export interface WatchlistItem {
   id: number
@@ -849,10 +852,10 @@ export interface WatchlistItem {
   /** 测评时间 */
   evaluatedAt?: string | null
   status: string
+  /** 用户可见主分类：EXITED > HOLDING > STOP_LOSS_BREAK > WATCHING（后端派生） */
+  category?: WatchlistCategory
   /** 关注股累计积分（随每日复盘购入检查人工决策增减） */
   watchScore?: number | null
-  /** 派生关注级别：ACTIVE积极关注/ NORMAL普通关注/ CAUTION谨慎观察 */
-  watchLevel?: string | null
   /** 关注标识：STOP_LOSS_BREAK=止损破位（复盘创建时自动打标） */
   watchTag?: string | null
   /** 该股「符合」的评估条件（关注/持有原因）：value 为字典值、label 为字典标签 */
@@ -1043,10 +1046,29 @@ export interface WatchlistPurchaseCheckItem {
   aiOutcome?: AiOutcome | null
   manualDecision?: WatchlistPurchaseSuggest | '' | null
   manualNote?: string | null
-  /** 关注股当前累计积分（展示当前级别/积分用） */
+  /** 关注股当前累计积分 */
   watchScore?: number | null
-  /** 关注股当前派生级别（ACTIVE/NORMAL/CAUTION） */
-  watchLevel?: string | null
+  /** 当日换手率(%) */
+  turnoverRate?: number | null
+  /** 近 20 个交易日均换手率(%) */
+  turnoverMa20?: number | null
+  /** 所属板块 */
+  sectorNames?: string[]
+  /** 命中的近期热门板块 */
+  hotSectors?: string[]
+  /** 是否趋势命中（true=进入本轮 AI 候选） */
+  trendFlag?: boolean
+  /** 趋势命中原因 */
+  trendReasons?: string[]
+}
+
+/** 关注股购入检查的致命错误（不可逐股跳过，前端需在聊天窗弹框说明） */
+export interface WatchlistPurchaseAiFatalError {
+  category: 'LLM_CALL' | 'QUOTA_BLOCKED' | 'INVALID_DEFINITION'
+  errorCode?: string | null
+  message: string
+  /** 发生时间（ISO）；前端据此做一次性弹框去重 */
+  occurredAt: string
 }
 
 /** 关注股购入检查整体 */
@@ -1054,14 +1076,29 @@ export interface WatchlistPurchaseCheck {
   status: WatchlistPurchaseCheckStatus
   updatedAt: string
   items: WatchlistPurchaseCheckItem[]
+  /** 本轮 AI 的致命错误；下一轮成功执行时后端清空 */
+  aiFatalError?: WatchlistPurchaseAiFatalError | null
   /** 已累计过积分标志（后端幂等防重，前端仅透出） */
   scoreApplied?: boolean
+  /** 已逐项计分的关注股 ID（后端重试时只给未计分项补分） */
+  scoredWatchlistIds?: number[]
   /** 本次确认后达标被自动退出的关注股（仅确认响应返回） */
   exitedStocks?: Array<{ stockCode: string; stockName: string; score: number }>
   /** 今日清零提醒（由后端 cleared_holdings_history 动态生成，仅当天有效；次日自动消失为空数组）
    *  用于在「关注股票购入检查」面板顶部以绿色横幅告知用户：
    *  今日清仓转入关注的股票中，条件交易（止盈止损/回落卖出等）已自动清空 */
   todayClearedReminders?: string[]
+  /** 参数预刷新摘要（后端读取时动态计算，不落库）：刷新 N 只关注股、命中 M 只有趋势 */
+  paramSummary?: {
+    /** 参数所属交易日 */
+    tradeDate: string | null
+    /** 最近刷新时间（ISO） */
+    refreshedAt: string | null
+    /** 关注股总数 */
+    totalWatch: number
+    /** 本轮进入 AI 候选的趋势命中数 */
+    trendCount: number
+  }
 }
 
 /** 渠道商持仓检查建议枚举 */
@@ -1164,6 +1201,14 @@ export interface ActiveEtfIndustryAggregate {
   etfCount: number
 }
 
+/** 主动ETF实时行情快照（读取结果时附加，不落库） */
+export interface ActiveEtfQuote {
+  price: number
+  prevClose: number
+  /** 当日涨跌幅（%），相对昨收 */
+  changePct: number
+}
+
 /** 主动ETF整体结果（review_records.active_etf_check） */
 export interface ActiveEtfCheck {
   status: ActiveEtfCheckStatus
@@ -1183,6 +1228,10 @@ export interface ActiveEtfCheck {
   stocks?: ActiveEtfStockAggregate[]
   industries?: ActiveEtfIndustryAggregate[]
   failures?: Array<{ etfCode: string; etfName: string; message: string }>
+  /** 读取时附加的实时行情（code → 快照），后端不落库 */
+  quotes?: Record<string, ActiveEtfQuote>
+  /** 行情获取时间 */
+  quotesUpdatedAt?: string
 }
 
 /** 无行情证券（新股/新债）条目：后端 4093 响应 data.missingQuotes 的元素 */

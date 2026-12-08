@@ -229,3 +229,101 @@ export function runReconcileCheck(
 export function getReconcileCheck(params: { stockCode: string; tradeDate: string }) {
   return get<ReconcileCheckResult | null>('/reviews/personal/reconcile-check', params)
 }
+/** 三号战法 v9 信号（趋势 'UP' 上涨 / 'DOWN' 下跌 / 'NEUTRAL' 缓冲区） */
+export type StrategyV9Trend = 'UP' | 'DOWN' | 'NEUTRAL'
+
+/** 当日信号：want 为信号性质（ALL 全卖 / ENTRY 重建底仓 / GRID 网格一买一卖） */
+export interface StrategyV9Signal {
+  action: 'BUY' | 'SELL' | 'HOLD'
+  reason: string
+  /** 挂单价 / 成交价；v11 起撤离、止损恒为 null（按当日收盘价成交） */
+  triggerPrice: number | null
+  /** 触发线（展示用，不是报价）：撤离线或 MA20，通常高于当日收盘价 */
+  triggerLine?: number | null
+  /** limit = 按 triggerPrice 挂单成交；close = 按当日收盘价成交 */
+  fillMode?: 'limit' | 'close'
+  want: 'ALL' | 'ENTRY' | 'GRID' | null
+  qty: number
+  oldBase: number | null
+  newBase: number | null
+}
+
+/** 可继续推进的策略状态（每日落库，第二天接着算） */
+export interface StrategyV9State {
+  basePrice: number | null
+  sellUnit: number
+  effCost: number
+  carryDays: number
+  timeCostTotal: number
+  prevPos: number | null
+  prevAvgCost: number
+  peakProfit: number
+  dormant: boolean
+  lockedQty: number
+  gridSellQty: number
+  trend: StrategyV9Trend
+  prevClose: number | null
+  prevDate: string | null
+  since: string | null
+  pending: {
+    action: 'BUY' | 'SELL'
+    triggerPrice: number
+    qty: number
+    oldBase: number
+    newBase: number
+    date: string
+  } | null
+}
+
+/** 三号战法 v9 一次运行的结果（error 存在时其余字段可能缺省） */
+export interface StrategyV9RunResult {
+  error?: string
+  recordId?: number | null
+  strategy: string
+  version: number
+  stockCode: string
+  stockName?: string
+  /** 信号日 = 所用 K 线最后一根的日期 */
+  tradeDate?: string
+  klineBars?: number
+  klineSource?: string | null
+  position?: number
+  avgCost?: number | null
+  close?: number
+  signal?: StrategyV9Signal
+  state?: StrategyV9State
+  meta?: Record<string, any>
+  plan?: {
+    nextBuy?: { triggerPrice: number; qty: number; amount: number | null; distancePct: number | null; paused: boolean }
+    nextSell?: { triggerPrice: number; qty: number; amount: number | null; distancePct: number | null; lockedQty: number }
+    guard?: { armed: boolean; triggerPrice: number | null }
+    stop?: { mode: string; maLen: number | null; maPrice: number | null; below: boolean }
+    entry?: { trendUp: boolean; aboveMa8: boolean; ma3Up: boolean } | null
+  }
+  params?: Record<string, any>
+  initialized?: boolean
+  adjusted?: boolean
+  catchUpDays?: number
+  pendingFilled?: boolean
+}
+
+/** 参数覆盖项：只接受后端引擎认识的键，非法键会被忽略 */
+export interface StrategyV9ParamsInput {
+  initialStockValue?: number
+  armProfitMin?: number
+  armProfitPct?: number
+  lockBaseRatio?: number
+}
+
+/** 推进一次三号战法 v9 信号并落库（同一信号日重复调用幂等） */
+export function runStrategyV9(
+  data: { stockCode: string; stockName?: string; params?: StrategyV9ParamsInput; reset?: boolean },
+  config?: AxiosRequestConfig,
+) {
+  return post<StrategyV9RunResult>('/reviews/personal/strategy-v9/run', data, config)
+}
+
+/** 最近一次落库的三号战法 v9 信号（只读查看，不重算） */
+export function getStrategyV9Latest(params: { stockCode: string }) {
+  return get<StrategyV9RunResult | null>('/reviews/personal/strategy-v9/latest', params)
+}

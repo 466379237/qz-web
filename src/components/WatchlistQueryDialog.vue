@@ -118,9 +118,9 @@ function handleClose() {
 /** 状态标签样式映射 */
 function statusTagType(status: string): string {
   switch (status) {
-    case 'WATCHING': return 'info'
+    case 'WATCHING': return 'warning'
     case 'HOLDING': return 'success'
-    case 'PAST_HOLDING': return 'warning'
+    case 'EXITED': return 'info'
     default: return 'info'
   }
 }
@@ -129,8 +129,8 @@ function statusTagType(status: string): string {
 function statusLabel(status: string): string {
   switch (status) {
     case 'WATCHING': return '关注中'
-    case 'HOLDING': return '已持有'
-    case 'PAST_HOLDING': return '曾持有'
+    case 'HOLDING': return '持有'
+    case 'EXITED': return '已退出'
     default: return status
   }
 }

@@ -3,14 +3,13 @@
  * 关注股票购入检查面板
  * 个人复盘末尾：AI 建议展示，AI 分析完成后自动确认放行（无需人工确认）
  */
-import { computed, nextTick, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
-import { updateWatchlist } from '@/api/watchlist'
 import { formatPrice } from '@/utils/format'
 import { WATCHLIST_SUGGEST_TAG } from '@/utils/reviewCheckGroup'
 import StockAiAssessment from './StockAiAssessment.vue'
-import type { WatchlistPurchaseCheck, WatchlistPurchaseCheckItem } from '@/types'
+import WatchlistTrendTags from './WatchlistTrendTags.vue'
+import type { WatchlistPurchaseCheck } from '@/types'
 
 const props = defineProps<{
   check: WatchlistPurchaseCheck | null
@@ -29,6 +28,16 @@ const status = computed(() => props.check?.status || 'PENDING')
 const isEmpty = computed(() => !props.loading && items.value.length === 0)
 const aiDone = computed(() => status.value === 'AI_DONE' || status.value === 'CONFIRMED')
 const confirmed = computed(() => status.value === 'CONFIRMED')
+/** 仍需 AI 分析的项：无建议或明确失败（用于只重试失败项） */
+const failedCount = computed(() => items.value.filter((item) => {
+  if (!String(item.aiSuggest || '').trim()) return true
+  return item.aiOutcome?.status === 'FAILED'
+}).length)
+/** 有失败项时优先提示「只重试失败项」，避免用户误以为要全部重跑 */
+const runButtonText = computed(() => {
+  if (failedCount.value > 0) return `重试失败项（${failedCount.value}）`
+  return aiDone.value ? '重新跑 AI' : '开始 AI 分析'
+})
 
 /** 今日清零提醒列表（后端动态生成，仅当天显示；数组为空或 undefined 时不渲染横幅） */
 const todayClearedReminders = computed(() => {
@@ -41,20 +50,6 @@ const exitedStocks = computed(() => {
   const list = props.check?.exitedStocks
   return Array.isArray(list) ? list.filter(Boolean) : []
 })
-
-/** 关注级别文案 */
-function watchLevelLabel(level?: string | null) {
-  if (level === 'ACTIVE') return '积极关注'
-  if (level === 'CAUTION') return '谨慎关注'
-  return '普通关注'
-}
-
-/** 关注级别标签着色 */
-function watchLevelTagType(level?: string | null) {
-  if (level === 'ACTIVE') return 'success'
-  if (level === 'CAUTION') return 'warning'
-  return 'info'
-}
 
 /** 积分文案（含正/负号） */
 function formatScore(score?: number | null) {
@@ -76,62 +71,6 @@ function suggestTagType(suggest: string | null | undefined) {
   return (suggest && WATCHLIST_SUGGEST_TAG[suggest]) || 'info'
 }
 
-/* ========== 关注等级双击手动调整 ========== */
-
-/** 关注等级 → 累计积分代表值（取档位边界，派生回同一档位且远离 -5 自动退出线） */
-const LEVEL_SCORE: Record<string, number> = { ACTIVE: 2, NORMAL: 0, CAUTION: -1 }
-
-/** 关注等级下拉选项 */
-const LEVEL_OPTIONS = [
-  { label: '积极关注', value: 'ACTIVE' },
-  { label: '普通关注', value: 'NORMAL' },
-  { label: '谨慎关注', value: 'CAUTION' },
-]
-
-const editingWatchlistId = ref<number | null>(null) // 正在编辑的关注股 ID
-const editingLevel = ref('') // 下拉当前选中等级
-const levelSaving = ref(false) // 等级保存中
-const levelSelectRefs = new Map<number, any>() // watchlistId → el-select 实例（用于自动展开下拉）
-
-/** 退出编辑态，恢复为标签展示 */
-function cancelEditLevel() {
-  editingWatchlistId.value = null
-  editingLevel.value = ''
-}
-
-/** 双击等级标签进入编辑态，并自动展开下拉 */
-function startEditLevel(item: WatchlistPurchaseCheckItem) {
-  editingWatchlistId.value = item.watchlistId
-  editingLevel.value = item.watchLevel || 'NORMAL'
-  nextTick(() => levelSelectRefs.get(item.watchlistId)?.toggleMenu?.())
-}
-
-/** 选择等级后写库：直接改写累计积分，后端同步派生关注等级 */
-async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
-  const target = editingLevel.value
-  // 同档位不发请求，避免无意义改分
-  if (!target || target === item.watchLevel) {
-    cancelEditLevel()
-    return
-  }
-  const score = LEVEL_SCORE[target]
-  levelSaving.value = true
-  try {
-    const res = await updateWatchlist(item.watchlistId, { watchScore: score })
-    if (res.code === 0) {
-      item.watchScore = score
-      item.watchLevel = target
-      ElMessage.success(`已将 ${item.stockName || item.stockCode} 调整为「${watchLevelLabel(target)}」`)
-    } else {
-      ElMessage.error(res.message || '调整关注等级失败')
-    }
-  } catch (e: any) {
-    ElMessage.error(e?.message || '调整关注等级失败')
-  } finally {
-    levelSaving.value = false
-    cancelEditLevel()
-  }
-}
 </script>
 
 <template>
@@ -145,6 +84,10 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
         <el-tag v-else type="info" size="small">待 AI 分析</el-tag>
       </div>
       <p class="wpc-desc">对关注列表中尚未持仓的股票，评估当前是否有购入必要（AI 建议自动确认）</p>
+      <!-- 参数预刷新摘要：先刷参数、再按趋势筛选，让用户知道候选为什么变少 -->
+      <p v-if="check?.paramSummary" class="wpc-param-summary">
+        本轮已刷新 {{ check.paramSummary.totalWatch }} 只关注股参数<template v-if="check.paramSummary.tradeDate">（数据日 {{ check.paramSummary.tradeDate }}）</template>，命中趋势 {{ check.paramSummary.trendCount }} 只，其余跳过 AI
+      </p>
     </div>
 
     <!-- 今日清零提醒横幅：仅当天显示，后端从 cleared_holdings_history 动态生成；次日自动消失 -->
@@ -188,9 +131,19 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
           :disabled="status === 'AI_RUNNING'"
           @click="emit('run-ai')"
         >
-          {{ aiDone ? '重新跑 AI' : '开始 AI 分析' }}
+          {{ runButtonText }}
         </el-button>
       </div>
+
+      <!-- 部分失败：只补跑失败项，已成功结果不会重复调用模型 -->
+      <el-alert
+        v-if="failedCount > 0 && status !== 'AI_RUNNING'"
+        class="wpc-reminders"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="`上次 AI 未全部完成，可仅重试 ${failedCount} 项失败项`"
+      />
 
       <div class="wpc-list">
         <!-- data-toc-key：供右侧悬浮目录的股票子项滚动定位（key 与目录子项一一对应） -->
@@ -203,28 +156,7 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
           <div class="wpc-item-head">
             <span class="wpc-name">{{ item.stockName }}</span>
             <el-tag size="small" type="info">{{ item.stockCode }}</el-tag>
-            <!-- 关注级别 + 累计积分：源自关注股 watch_score/watch_level；双击标签可手动调整等级 -->
-            <el-select
-              v-if="item.watchLevel && editingWatchlistId === item.watchlistId"
-              :ref="(el: any) => { if (el) levelSelectRefs.set(item.watchlistId, el); else levelSelectRefs.delete(item.watchlistId) }"
-              v-model="editingLevel"
-              size="small"
-              class="wpc-level-select"
-              :loading="levelSaving"
-              :disabled="levelSaving"
-              @change="handleLevelChange(item)"
-              @visible-change="(visible: boolean) => { if (!visible && !levelSaving) cancelEditLevel() }"
-            >
-              <el-option v-for="opt in LEVEL_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
-            </el-select>
-            <el-tag
-              v-else-if="item.watchLevel"
-              size="small"
-              class="wpc-level-tag"
-              :type="watchLevelTagType(item.watchLevel)"
-              title="双击可调整关注等级"
-              @dblclick.stop="startEditLevel(item)"
-            >{{ watchLevelLabel(item.watchLevel) }}</el-tag>
+            <!-- 累计积分：关注级别已从产品移除，只保留积分 -->
             <span v-if="item.watchScore != null" class="wpc-score">{{ formatScore(item.watchScore) }}分</span>
             <span class="wpc-quote">
               {{ formatPrice(item.price, item.stockCode) }}
@@ -246,6 +178,9 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
               添加计划
             </el-button>
           </div>
+
+          <!-- 趋势筛选依据：换手率 vs 20 日均值、命中的近期热门板块 -->
+          <WatchlistTrendTags :item="item" />
 
           <!-- 单股 AI 分析统一模块：建议 + 理由 + 多维智库三维度（与渠道商持仓检查同构） -->
           <StockAiAssessment
@@ -288,6 +223,12 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
   font-size: 13px;
   color: var(--el-text-color-secondary);
 }
+/* 参数预刷新摘要：说明本轮刷新多少只、命中多少只趋势 */
+.wpc-param-summary {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
 .wpc-toolbar {
   display: flex;
   gap: 8px;
@@ -328,14 +269,6 @@ async function handleLevelChange(item: WatchlistPurchaseCheckItem) {
   font-size: 12px;
   font-weight: 600;
   color: var(--el-text-color-regular);
-}
-/* 关注等级标签：双击可编辑的视觉提示 */
-.wpc-level-tag {
-  cursor: pointer;
-}
-/* 关注等级下拉：宽度与标签接近，避免行内跳动 */
-.wpc-level-select {
-  width: 104px;
 }
 .wpc-chg.up { color: var(--rise); }
 .wpc-chg.down { color: var(--fall); }

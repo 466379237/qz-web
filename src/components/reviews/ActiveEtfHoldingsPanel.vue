@@ -28,6 +28,9 @@ const stocks = computed(() => props.check?.stocks || [])
 const industries = computed(() => props.check?.industries || [])
 const failures = computed(() => props.check?.failures || [])
 const progress = computed(() => props.check?.progress || null)
+/** 实时行情：code → { price, prevClose, changePct }，后端读取时附加、不落库 */
+const quotes = computed(() => props.check?.quotes || {})
+const quotesUpdatedAt = computed(() => props.check?.quotesUpdatedAt || '')
 
 const isRunning = computed(() => props.running === true || status.value === 'RUNNING')
 const isFailed = computed(() => status.value === 'FAILED')
@@ -55,6 +58,35 @@ function formatWeight(value: number | null | undefined) {
   return `${n.toFixed(2)}%`
 }
 
+/** 取某代码的实时行情（无则 null） */
+function quoteOf(code: string | null | undefined) {
+  if (!code) return null
+  return quotes.value[code] || null
+}
+
+/** 行情涨跌幅文案：+1.23% / -0.45% / - */
+function formatQuoteChange(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(Number(value))) return '-'
+  const n = Number(value)
+  return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`
+}
+
+/** 红涨绿跌：涨→up，跌→down，平盘不染色 */
+function quoteClass(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(Number(value))) return ''
+  const n = Number(value)
+  if (n > 0) return 'up'
+  if (n < 0) return 'down'
+  return ''
+}
+
+/** ETF 折叠标题上的行情文案（无行情时返回空串，不展示） */
+function etfQuoteLabel(code: string) {
+  const quote = quoteOf(code)
+  if (!quote) return ''
+  return `ETF 今日 ${formatQuoteChange(quote.changePct)}`
+}
+
 function changeTagType(changeType: string) {
   if (changeType === 'ADDED') return 'success'
   if (changeType === 'REMOVED') return 'danger'
@@ -78,6 +110,7 @@ function changeLabel(changeType: string) {
         <el-tag v-else-if="hasResult" type="primary" size="small">已生成</el-tag>
         <el-tag v-else type="info" size="small">待生成</el-tag>
         <span v-if="summary?.generatedAt" class="aep-updated">更新于 {{ new Date(summary.generatedAt).toLocaleString('zh-CN') }}</span>
+        <span v-if="quotesUpdatedAt" class="aep-updated">行情更新于 {{ new Date(quotesUpdatedAt).toLocaleTimeString('zh-CN') }}</span>
       </div>
       <p class="aep-desc">
         自动识别股池中的主动ETF（无跟踪指数），采集全部披露持仓并与上一期快照对比新增/删除
@@ -151,6 +184,13 @@ function changeLabel(changeType: string) {
             <el-table-column label="合计权重" width="100" align="right">
               <template #default="{ row }">{{ formatWeight(row.totalWeight) }}</template>
             </el-table-column>
+            <el-table-column label="今日涨跌" width="90" align="right">
+              <template #default="{ row }">
+                <span :class="['aep-quote', quoteClass(quoteOf(row.stockCode)?.changePct)]">
+                  {{ formatQuoteChange(quoteOf(row.stockCode)?.changePct) }}
+                </span>
+              </template>
+            </el-table-column>
             <el-table-column label="变动" width="80" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="changeTagType(row.changeType)">{{ changeLabel(row.changeType) }}</el-tag>
@@ -169,6 +209,12 @@ function changeLabel(changeType: string) {
                   <el-tag v-if="etf.source === 'mobile-top10'" size="small" type="warning">前十大</el-tag>
                   <el-tag v-else size="small" type="success">全部披露</el-tag>
                   <el-tag v-if="etf.baseline" size="small" type="info">首次采集·无对比</el-tag>
+                  <span
+                    v-if="quoteOf(etf.etfCode)"
+                    :class="['aep-quote', quoteClass(quoteOf(etf.etfCode)?.changePct)]"
+                  >
+                    {{ etfQuoteLabel(etf.etfCode) }}
+                  </span>
                   <span class="aep-etf-meta">
                     披露期 {{ etf.reportDate }} · 新增 {{ etf.added.length }} / 删除 {{ etf.removed.length }}
                   </span>
@@ -182,6 +228,13 @@ function changeLabel(changeType: string) {
                 </el-table-column>
                 <el-table-column label="行业" width="110" show-overflow-tooltip>
                   <template #default="{ row }">{{ row.industry || '-' }}</template>
+                </el-table-column>
+                <el-table-column label="今日涨跌" width="90" align="right">
+                  <template #default="{ row }">
+                    <span :class="['aep-quote', quoteClass(quoteOf(row.stockCode)?.changePct)]">
+                      {{ formatQuoteChange(quoteOf(row.stockCode)?.changePct) }}
+                    </span>
+                  </template>
                 </el-table-column>
                 <el-table-column label="较上期" width="90" align="center">
                   <template #default="{ row }">
@@ -247,6 +300,15 @@ function changeLabel(changeType: string) {
 .aep-updated {
   font-size: 12px;
   color: var(--text-tertiary, #909399);
+}
+
+/* 实时涨跌：红涨绿跌（与渠道商检查面板同口径） */
+.aep-quote.up {
+  color: var(--rise);
+}
+
+.aep-quote.down {
+  color: var(--fall);
 }
 
 .aep-desc {

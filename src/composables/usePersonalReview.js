@@ -401,6 +401,18 @@ export function usePersonalReview() {
   }
 
   /**
+   * 本次复盘中所有「笔记有未保存改动」的股票（按持股顺序）
+   * 为什么不复用 noteDirty：noteDirty 只看当前股票，改完 A 股切到 B 股再离开会静默丢失；
+   * 这里遍历全部持股对比基线，离开拦截与顶部页签标记都以它为准。
+   */
+  const dirtyNoteHoldings = computed(() =>
+    holdings.value
+      .filter(h => h?.id != null && h.id in noteBaseline)
+      .filter(h => (notesMap.value[h.id] || '') !== (noteBaseline[h.id] || ''))
+      .map(h => ({ id: h.id, stockCode: h.stockCode, stockName: h.stockName })),
+  )
+
+  /**
    * 当前股票必填项完成情况（与提交门禁同一口径：股票来源 / DK·BOLL / 复盘笔记）
    * 顶部状态条据此显示「本只必填 2/3」，点某一项可直接跳到对应卡片。
    */
@@ -1867,7 +1879,7 @@ export function usePersonalReview() {
     // 提交门禁问题清单（一次列全 + 逐条定位）
     reviewIssueDialogVisible, reviewIssueAction, reviewIssues, focusReviewIssue,
     // 保存状态条（已保存时间 / 本只必填进度）与未保存改动标记
-    lastSavedAt, currentFillState, noteDirty, markNoteBaseline,
+    lastSavedAt, currentFillState, noteDirty, dirtyNoteHoldings, markNoteBaseline,
     savingHoldingAiRef, saveHoldingAiResult,
     parsePrediction, stripPredictionLine, parseStockPlan, stripStructuredLines,
     // 切股（store.currentStockCode 驱动 + URL stock 参数同步）

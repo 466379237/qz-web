@@ -34,12 +34,17 @@
       </el-tag>
     </template>
 
-    <template #col-status="{ row }">
-      <el-tag
-        v-if="row.rowType === 'WATCHLIST' && row.watchStatus"
-        size="small"
-        :type="watchStatusTagType(row.watchStatus)"
-      >{{ watchStatusLabel(row.watchStatus) }}</el-tag>
+    <template #col-category="{ row }">
+      <template v-if="row.rowType === 'WATCHLIST' && row.category">
+        <el-tag size="small" :type="categoryTagType(row.category)">{{ categoryLabel(row.category) }}</el-tag>
+        <!-- 持有优先：持仓股跌破止损时主分类仍是「持有」，这里补一个止损破位标签 -->
+        <el-tag
+          v-if="row.category === 'HOLDING' && row.watchTag"
+          size="small"
+          type="danger"
+          style="margin-left:4px"
+        >{{ watchTagLabel(row.watchTag) }}</el-tag>
+      </template>
       <el-tag
         v-else-if="row.rowType === 'DOT_WATCH'"
         size="small"
@@ -48,25 +53,9 @@
       <span v-else>-</span>
     </template>
 
-    <template #col-watchTag="{ row }">
-      <el-tag
-        v-if="row.rowType === 'WATCHLIST' && row.watchTag"
-        size="small"
-        :type="watchTagType(row.watchTag)"
-      >{{ watchTagLabel(row.watchTag) }}</el-tag>
-      <span v-else>-</span>
-    </template>
-
     <!-- 实时行情：两类行都展示，与做T页「实时行情」列同源 -->
     <template #col-quote="{ row }">
       <StockQuoteCell :stock-code="row.stockCode" :quote="row.quote" />
-    </template>
-
-    <template #col-watchLevel="{ row }">
-      <el-tag v-if="row.rowType === 'WATCHLIST' && row.watchLevel" size="small" :type="watchLevelTagType(row.watchLevel)">
-        {{ watchLevelLabel(row.watchLevel) }}
-      </el-tag>
-      <span v-else>-</span>
     </template>
 
     <template #col-watchScore="{ row }">
@@ -146,7 +135,7 @@ import { BaseTable } from '@/components/base'
 import type { ColumnConfig } from '@/components/base'
 import { StockQuoteCell } from '@/components/stock'
 import { formatDateTime, formatPrice } from '@/utils/format'
-import { watchTagLabel, watchTagType } from '@/constants/watchlistTag'
+import { watchTagLabel } from '@/constants/watchlistTag'
 import { remainingHours } from '@/utils/doTWatchWindow'
 import type { InvestmentStockRow } from '@/composables/useInvestmentStocks'
 
@@ -184,28 +173,18 @@ function selectable(row: InvestmentStockRow): boolean {
   return row.rowType === 'WATCHLIST'
 }
 
-/* ---------- 关注级别 / 关注状态 ---------- */
-function watchLevelLabel(level?: string | null): string {
-  if (level === 'ACTIVE') return '积极关注'
-  if (level === 'CAUTION') return '谨慎关注'
-  return '普通关注'
+/* ---------- 关注分类（4 类） ---------- */
+function categoryLabel(category?: string | null): string {
+  if (category === 'HOLDING') return '持有'
+  if (category === 'EXITED') return '已退出'
+  if (category === 'STOP_LOSS_BREAK') return '止损破位'
+  return '关注中'
 }
 
-function watchLevelTagType(level?: string | null): 'success' | 'warning' | 'info' {
-  if (level === 'ACTIVE') return 'success'
-  if (level === 'CAUTION') return 'warning'
-  return 'info'
-}
-
-function watchStatusLabel(status?: string | null): string {
-  if (status === 'HOLDING') return '持有'
-  if (status === 'PAST_HOLDING') return '过去持有'
-  return '留意关注'
-}
-
-function watchStatusTagType(status?: string | null): 'success' | 'warning' | 'info' {
-  if (status === 'HOLDING') return 'success'
-  if (status === 'PAST_HOLDING') return 'info'
+function categoryTagType(category?: string | null): 'success' | 'warning' | 'info' | 'danger' {
+  if (category === 'HOLDING') return 'success'
+  if (category === 'EXITED') return 'info'
+  if (category === 'STOP_LOSS_BREAK') return 'danger'
   return 'warning'
 }
 

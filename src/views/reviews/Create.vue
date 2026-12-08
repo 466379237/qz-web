@@ -59,6 +59,22 @@
               />
             </el-form-item>
           </el-tab-pane>
+          <el-tab-pane label="图片识别填充" name="image">
+            <ReviewImageImportPanel
+              v-model:preview-visible="imagePreviewVisible"
+              :recognizing="imageRecognizing"
+              :holdings="imageHoldings"
+              :conditions="imageConditions"
+              :warnings="imageWarnings"
+              :selected-holding-count="selectedImageHoldingCount"
+              :excluded-zero-count="excludedZeroHoldingCount"
+              :selected-condition-count="selectedImageConditionCount"
+              @recognize="handleRecognizeImage"
+              @confirm-holdings="applyRecognizedHoldings"
+              @review-conditions="openConditionDiff"
+              @clear-results="clearImageResults"
+            />
+          </el-tab-pane>
           <el-tab-pane label="操作记录导入" name="ops">
             <el-form-item label="成交日期">
               <el-date-picker
@@ -143,6 +159,22 @@
         </el-form-item>
       </el-form>
     </BaseCard>
+
+    <ReviewImageResultDialog
+      v-model="imagePreviewVisible"
+      :holdings="imageHoldings"
+      :conditions="imageConditions"
+      :initial-tab="imageActiveKind"
+      @confirm="handleImageResultConfirm"
+    />
+    <ReviewImportDiffDialog
+      v-model="conditionDiffVisible"
+      :plans="stockImportPlans"
+      :dots="dotImportDrafts"
+      :committing="conditionCommitting"
+      :result="conditionCommitResult"
+      @confirm="handleConditionCommit"
+    />
   </div>
 </template>
 
@@ -162,6 +194,10 @@ import { getOpsMergePreview, uploadSnapshotFromOperationRecords } from '@/api/op
 import { detectBuyPlans } from '@/api/buyPlan'
 import { getMissingQuotes, confirmNewListings } from '@/composables/useNewListingConfirm'
 import { formatPrice } from '@/utils/format'
+import ReviewImageImportPanel from '@/views/reviews/components/ReviewImageImportPanel.vue'
+import ReviewImageResultDialog from '@/views/reviews/components/ReviewImageResultDialog.vue'
+import ReviewImportDiffDialog from '@/views/reviews/components/ReviewImportDiffDialog.vue'
+import { useReviewImageImport } from '@/views/reviews/composables/useReviewImageImport'
 import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
 import dayjs from 'dayjs'
 
@@ -169,8 +205,31 @@ const router = useRouter()
 const route = useRoute()
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
-const uploadType = ref<'text' | 'ops'>('text')
+const uploadType = ref<'text' | 'ops' | 'image'>('text')
 const holdingText = ref('')
+
+/** 截图识别只先填充表单；条件单在独立 diff 弹窗确认后才写股池/做T */
+const {
+  recognizingRef: imageRecognizing,
+  committingRef: conditionCommitting,
+  holdingsRef: imageHoldings,
+  conditionsRef: imageConditions,
+  warningsRef: imageWarnings,
+  activeKindRef: imageActiveKind,
+  previewVisibleRef: imagePreviewVisible,
+  diffVisibleRef: conditionDiffVisible,
+  stockPlansRef: stockImportPlans,
+  dotDraftsRef: dotImportDrafts,
+  commitResultRef: conditionCommitResult,
+  selectedHoldingCount: selectedImageHoldingCount,
+  excludedZeroCount: excludedZeroHoldingCount,
+  selectedConditionCount: selectedImageConditionCount,
+  recognize: recognizeImage,
+  buildHoldingText,
+  clearResults: clearImageResults,
+  openDiff: openConditionDiff,
+  commitPlans: commitConditionPlans,
+} = useReviewImageImport(() => form.reviewTime)
 /** 从上传记录跳转时传入的 batchId（跳过上传步骤） */
 const batchId = ref('')
 
@@ -255,6 +314,36 @@ function goBack() {
   router.back()
 }
 
+async function handleRecognizeImage(kind: 'holdings' | 'conditions', files: File[]) {
+  imageActiveKind.value = kind
+  await recognizeImage(kind, files)
+}
+
+/** 持仓识别结果只回填文本，不提前上传；用户仍可在文本框继续修改 */
+function applyRecognizedHoldings() {
+  const text = buildHoldingText()
+  if (!text) {
+    ElMessage.warning('没有可导入的正持仓，请检查勾选与股票代码')
+    return
+  }
+  holdingText.value = text
+  uploadType.value = 'text'
+  ElMessage.success(`已填充 ${text.split('\n').length} 只正持仓，请核对后提交`)
+}
+
+/** 在当前识别结果弹窗中确认：持仓填充文本；条件单继续打开差异确认 */
+function handleImageResultConfirm(kind: 'holdings' | 'conditions') {
+  if (kind === 'holdings') {
+    applyRecognizedHoldings()
+  } else {
+    void openConditionDiff()
+  }
+}
+
+async function handleConditionCommit(payload: { stockCodes: string[]; dotKeys: string[] }) {
+  await commitConditionPlans(payload.stockCodes, payload.dotKeys, form.reviewTime)
+}
+
 async function handleOpsDateChange(val: string | null) {
   opsPreview.value = null
   if (!val) return
@@ -334,7 +423,8 @@ async function handleSubmit() {
       let newListingCodes: string[] | undefined
 
       if (!finalBatchId) {
-        if (uploadType.value === 'text') {
+        if (uploadType.value === 'text' || uploadType.value === 'image') {
+          // 图片识别确认后会切回 text；若用户未切换直接提交，也按已回填的文本处理
           const content = holdingText.value.trim()
           if (!content) {
             ElMessage.warning('请粘贴持股数据')
