@@ -30,8 +30,24 @@
                 :content="field.tooltip"
                 placement="top"
                 effect="dark"
+                :trigger="field.tooltipIcon ? ['hover', 'focus'] : 'hover'"
+                :popper-style="field.tooltipMaxWidth ? { maxWidth: field.tooltipMaxWidth } : undefined"
               >
-                <span class="base-form-label-tip">{{ field.label }}</span>
+                <!-- 富文本说明插槽：未提供时回退纯文本，避免影响其他指标和表单 -->
+                <template #content>
+                  <slot :name="`tooltip-content-${field.prop}`" :field="field">
+                    {{ field.tooltip }}
+                  </slot>
+                </template>
+                <span
+                  class="base-form-label-tip"
+                  :tabindex="field.tooltipIcon ? 0 : undefined"
+                >
+                  {{ field.label }}
+                  <el-icon v-if="field.tooltipIcon" class="base-form-label-help" aria-hidden="true">
+                    <QuestionFilled />
+                  </el-icon>
+                </span>
               </el-tooltip>
               <span v-else>{{ field.label }}</span>
             </template>
@@ -169,6 +185,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
+import { QuestionFilled } from '@element-plus/icons-vue'
 import type { FieldConfig } from './types'
 import DictSelect from './DictSelect.vue'
 import DictPickerInput from './DictPickerInput.vue'
@@ -237,6 +254,14 @@ defineExpose({ validate, resetFields, clearValidate, formRef })
 /* 带 tooltip 的字段名：悬停可查看说明，help 光标暗示可悬停 */
 .base-form-label-tip {
   cursor: help;
+}
+
+/* 可选问号：只在字段显式配置 tooltipIcon 时出现，避免改变普通字段标签布局 */
+.base-form-label-help {
+  margin-left: 4px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  vertical-align: -2px;
 }
 
 .base-form-display-text {

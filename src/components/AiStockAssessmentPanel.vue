@@ -241,10 +241,27 @@ const props = withDefaults(defineProps<{
   rawJson?: string
   /** 长文本是否支持鼠标悬浮放大（仅 AI 复盘等长文场景开启，默认关闭） */
   hoverZoom?: boolean
+  /**
+   * 主力行为（洗盘/破位）判断：仅个人复盘传入；
+   * 为空时「按战法维度」表格保持原样，不影响股票测评/详情页
+   */
+  techPattern?: {
+    breakLine?: number | null
+    supportPrice?: number | null
+    resistancePrice?: number | null
+    resistanceSource?: string | null
+    confidence?: number | null
+    isWashout?: boolean
+    isBreakdown?: boolean
+    fakeBreakdown?: boolean
+    structureLabel?: string | null
+    verdictLabel?: string | null
+  } | null
 }>(), {
   title: 'AI 评估',
   rawJson: '',
   hoverZoom: false,
+  techPattern: null,
 })
 
 const ROLE_VIEW_META = [
@@ -356,13 +373,55 @@ function formatCompactHand(v: number | null): string | null {
  * 数值由服务端权威回写，前端仅格式化展示并推导「关键数值（彩色胶囊）」「信号」；
  * 内置战法（pullbackLine/ma3ma8）有胶囊计算，自建战法仅展示指标标签与分析文本
  */
+/** 主力行为行：破位价 / 支撑 / 压力 / 置信度（数据来自 tech_pattern_judge_v1） */
+function buildTechPatternRow(pattern: any | null): any | null {
+  if (!pattern || typeof pattern !== 'object') return null
+  const fmt = (v: any) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? n.toFixed(2) : null
+  }
+  const capsules: StrategyCapsule[] = []
+  const breakLine = fmt(pattern.breakLine)
+  const support = fmt(pattern.supportPrice)
+  const resistance = fmt(pattern.resistancePrice)
+  if (breakLine) capsules.push({ label: '破位价', value: breakLine, type: 'danger' })
+  if (support) capsules.push({ label: '支撑', value: support, type: 'warning' })
+  if (resistance) capsules.push({ label: '压力', value: resistance, type: 'primary' })
+  if (pattern.confidence != null && Number.isFinite(Number(pattern.confidence))) {
+    capsules.push({ label: '置信度', value: Number(pattern.confidence).toFixed(2), type: 'info' })
+  }
+  if (!capsules.length) return null
+
+  const structure = pattern.structureLabel || pattern.verdictLabel || ''
+  const signal = pattern.isBreakdown
+    ? '有效破位'
+    : pattern.fakeBreakdown
+      ? '假破位'
+      : pattern.isWashout
+        ? `洗盘${structure ? `（${structure}）` : ''}`
+        : '未破位'
+  return {
+    key: 'techPattern',
+    dimension: '主力行为（洗盘/破位）',
+    indicatorList: ['洗盘结构', '破位有效性', '压力线'],
+    capsules,
+    signal,
+    // A股配色：破位按看跌展示；洗盘/未破位不强行给方向
+    direction: pattern.isBreakdown ? '看跌' : null,
+  }
+}
+
 const strategyItems = computed(() => {
   const analysis = props.stock?.strategyAnalysis
-  if (!analysis || !Array.isArray(analysis)) return []
+  const rows: any[] = []
+  if (!analysis || !Array.isArray(analysis)) {
+    const techOnly = buildTechPatternRow(props.techPattern)
+    return techOnly ? [techOnly] : []
+  }
   const map = new Map<string, any>(
     analysis.map((it) => [String(it?.dimension || ''), it]),
   )
-  return strategyMeta.value.map((m) => {
+  rows.push(...strategyMeta.value.map((m) => {
     const item = map.get(m.key)
     const text = (v: any) => (v === null || v === undefined || v === '' ? null : String(v))
     const num = (v: any) => {
@@ -480,7 +539,10 @@ const strategyItems = computed(() => {
           : null,
       analysis: item && text(item.analysis) ? String(item.analysis) : '-',
     }
-  })
+  }))
+  const techRow = buildTechPatternRow(props.techPattern)
+  if (techRow) rows.push(techRow)
+  return rows
 })
 
 /** 相差值曲线弹窗状态 */

@@ -1,69 +1,163 @@
 /**
  * 个人复盘 - 关联事件 / 近3天公告域
- * 从 usePersonalReview.js 抽离（拆分计划步骤 2）：
- * 每股「关联事件」卡片与「公告资讯」缓存加载逻辑，彼此独立、无轮询。
+ * 关联事件改为统一上下文接口（AS_OF/LATEST + 板块范围 + 纳入/待确认/排除 + 排除原因）；
+ * 公告资讯逻辑保持独立不变。
  */
-import { ref, computed } from 'vue'
-import { getEventsByStock } from '@/api/investmentEvent'
+import { ref, computed, unref } from 'vue'
+import { getReviewEventContext, saveReviewEventScope, screenReviewEventContext } from '@/api/reviewEventContext'
 import { getStockRecentNews } from '@/api/stockNews'
+
+function resolveValue(value) {
+  if (typeof value === 'function') return value()
+  return unref(value)
+}
 
 /**
  * @param {object} deps
  * @param {import('vue').Ref} deps.holdings 全部持股列表
  * @param {import('vue').ComputedRef} deps.currentHolding 当前股票
+ * @param {import('vue').Ref} deps.reviewId 当前复盘 id/uuid
+ * @param {import('vue').ComputedRef} deps.reviewDate 当前复盘日期
  */
-export function useReviewEvents({ holdings, currentHolding }) {
-  /** 关联事件缓存：stockCode -> 关联事件列表（个人复盘每股卡片 + 总览区展示） */
-  const eventsByStockMap = ref({})
-  /** 关联事件加载状态 */
+export function useReviewEvents({ holdings, currentHolding, reviewId, reviewDate }) {
+  /** 复盘事件上下文快照 */
+  const eventContext = ref(null)
+  /** 当前视图：AS_OF 截至复盘日 / LATEST 最新进展 */
+  const eventView = ref('AS_OF')
+  /** 事件上下文加载/筛选状态 */
   const eventsLoading = ref(false)
+  const eventScreening = ref(false)
+  const eventScopeSaving = ref(false)
 
   /** 近3天公告/重要资讯缓存：stockCode -> StockRecentNewsResult（含 items） */
   const newsByStockMap = ref({})
   /** 近3天公告/重要资讯加载状态 */
   const newsLoading = ref(false)
 
-  /** 当前股票的关联事件（每股「关联事件」卡片数据源） */
-  const currentStockEvents = computed(() => {
-    const code = currentHolding.value?.stockCode
-    return code ? (eventsByStockMap.value[code] || []) : []
+  /** eventId -> included 事件 */
+  const includedEventMap = computed(() => {
+    const map = new Map()
+    const ctx = eventContext.value
+    for (const ev of (ctx?.included || [])) map.set(ev.eventId, ev)
+    return map
   })
 
-  /** 本次复盘全部关联事件（总览区展示，按股票分组） */
+  /** 兼容旧字段：stockCode -> 该股纳入事件列表 */
+  const eventsByStockMap = computed(() => {
+    const map = {}
+    const ctx = eventContext.value
+    if (!ctx) return map
+    for (const group of (ctx.byStock || [])) {
+      const events = (group.eventIds || [])
+        .map((id) => includedEventMap.value.get(id))
+        .filter(Boolean)
+      if (events.length) map[group.stockCode] = events
+    }
+    return map
+  })
+
+  /** 当前股票的关联事件（纳入项，来自统一上下文 byStock） */
+  const currentStockEvents = computed(() => {
+    const code = currentHolding.value?.stockCode
+    if (!code) return []
+    return eventsByStockMap.value[code] || []
+  })
+
+  /** 本次复盘全部关联事件（按股票分组，仅 included） */
   const reviewRelatedEvents = computed(() => {
     const result = []
-    for (const h of holdings.value) {
-      const code = h.stockCode
-      const events = eventsByStockMap.value[code] || []
+    const map = eventsByStockMap.value
+    for (const h of (holdings.value || [])) {
+      const events = map[h.stockCode] || []
       if (!events.length) continue
-      result.push({ stockCode: code, stockName: h.stockName, events })
+      result.push({ stockCode: h.stockCode, stockName: h.stockName, events })
     }
     return result
   })
 
-  /** 按股票代码拉取关联事件（缓存命中则直接返回；force=true 时强制刷新） */
-  async function loadEventsByStock(stockCode, { force = false } = {}) {
-    const code = String(stockCode || '').trim()
-    if (!code) return []
-    if (!force && eventsByStockMap.value[code]) return eventsByStockMap.value[code]
+  async function loadEventContext({ force = false } = {}) {
+    const id = resolveValue(reviewId)
+    if (!id) {
+      eventContext.value = null
+      return null
+    }
+    if (!force && eventContext.value) return eventContext.value
+    eventsLoading.value = true
     try {
-      const res = await getEventsByStock(code)
-      const list = res.data || []
-      eventsByStockMap.value = { ...eventsByStockMap.value, [code]: list }
-      return list
+      const res = await getReviewEventContext(id, eventView.value)
+      eventContext.value = res.data || null
+      return eventContext.value
     } catch {
-      eventsByStockMap.value = { ...eventsByStockMap.value, [code]: [] }
-      return []
+      eventContext.value = null
+      return null
+    } finally {
+      eventsLoading.value = false
     }
   }
 
-  /** 批量加载全部持股的关联事件（供总览区聚合展示） */
+  /** 兼容旧入口：确保上下文已加载并返回该股票纳入事件（切股不重复请求） */
+  async function loadEventsByStock(stockCode, { force = false } = {}) {
+    const code = String(stockCode || '').trim()
+    if (!code) return []
+    if (!eventContext.value || force) {
+      await loadEventContext({ force })
+    }
+    return eventsByStockMap.value[code] || []
+  }
+
+  /** 批量加载（改为一次统一上下文请求） */
   async function loadAllEvents() {
-    const codes = holdings.value.map(h => h.stockCode).filter(Boolean)
-    if (!codes.length) return
-    eventsLoading.value = true
-    await Promise.allSettled(codes.map(code => loadEventsByStock(code)))
+    await loadEventContext({ force: true })
+  }
+
+  /** 切换 AS_OF / LATEST 视图 */
+  async function switchEventView(view) {
+    const next = view === 'LATEST' ? 'LATEST' : 'AS_OF'
+    if (eventView.value === next) return
+    eventView.value = next
+    eventContext.value = null
+    await loadEventContext({ force: true })
+  }
+
+  /** 重新执行一次批量 AI 语义筛选 */
+  async function screenEventContext() {
+    const id = resolveValue(reviewId)
+    if (!id) return null
+    eventScreening.value = true
+    try {
+      const res = await screenReviewEventContext(id, eventView.value)
+      eventContext.value = res.data || null
+      return eventContext.value
+    } catch {
+      return null
+    } finally {
+      eventScreening.value = false
+    }
+  }
+
+  /** 保存手动板块范围并重新筛选 */
+  async function saveEventScope(manualSectors) {
+    const id = resolveValue(reviewId)
+    if (!id) return null
+    eventScopeSaving.value = true
+    try {
+      const saved = await saveReviewEventScope(id, manualSectors)
+      if (saved?.data?.context) eventContext.value = saved.data.context
+      return await screenEventContext()
+    } catch {
+      return null
+    } finally {
+      eventScopeSaving.value = false
+    }
+  }
+
+  /** 切换复盘记录时重置事件状态 */
+  function resetEventState() {
+    eventContext.value = null
+    eventView.value = 'AS_OF'
     eventsLoading.value = false
+    eventScreening.value = false
+    eventScopeSaving.value = false
   }
 
   /** 当前股票近3天公告/重要资讯列表 */
@@ -75,8 +169,6 @@ export function useReviewEvents({ holdings, currentHolding }) {
 
   /**
    * 加载某只股票近3天公告/重要资讯（妙想搜索），缓存命中则直接返回
-   * @param {string} stockCode 股票代码
-   * @param {object} opts.force 是否强制刷新
    */
   async function loadRecentNewsByStock(stockCode, { force = false } = {}) {
     const code = String(stockCode || '').trim()
@@ -89,7 +181,6 @@ export function useReviewEvents({ holdings, currentHolding }) {
       newsByStockMap.value = { ...newsByStockMap.value, [code]: result }
       return result
     } catch (e) {
-      // 异常时设置为空，避免重复请求
       newsByStockMap.value = { ...newsByStockMap.value, [code]: { items: [] } }
       return { items: [] }
     } finally {
@@ -98,8 +189,10 @@ export function useReviewEvents({ holdings, currentHolding }) {
   }
 
   return {
-    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
-    loadEventsByStock, loadAllEvents,
+    eventContext, eventView, eventsLoading, eventScreening, eventScopeSaving,
+    eventsByStockMap, currentStockEvents, reviewRelatedEvents,
+    loadEventContext, loadEventsByStock, loadAllEvents,
+    switchEventView, screenEventContext, saveEventScope, resetEventState,
     newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
   }
 }

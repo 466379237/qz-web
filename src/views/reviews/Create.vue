@@ -199,7 +199,7 @@ import ReviewImageResultDialog from '@/views/reviews/components/ReviewImageResul
 import ReviewImportDiffDialog from '@/views/reviews/components/ReviewImportDiffDialog.vue'
 import { useReviewImageImport } from '@/views/reviews/composables/useReviewImageImport'
 import type { OpsHoldingSource, OpsMergedHolding, OpsMergePreviewResult } from '@/types'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 
 const router = useRouter()
 const route = useRoute()

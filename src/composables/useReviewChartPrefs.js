@@ -8,6 +8,7 @@
  * 若各自持有一份 reactive 副本，A 写盘会覆盖 B 的改动（互相冲掉），故统一共享同一个实例。
  */
 import { reactive, watch, effectScope } from 'vue'
+import { QUANTITY_AVG_DAY_OPTIONS } from '@/constants/stockIndicator'
 
 /** 存储键：与方案约定的 key 保持一致 */
 const STORAGE_KEY = 'personal-review-overview-chart-prefs'
@@ -21,6 +22,7 @@ const DEFAULTS = {
   boll: false, // BOLL 三轨
   refs: true, // 成本/警戒/撤离参考线
   quantity: true, // 右轴持有股数阶梯线
+  quantityAvgDays: 3, // 平均持股数周期（交易日）：3 / 8 / 20，默认3日
   chipExpanded: false, // 筹码副图展开（210 → 320）
 }
 
@@ -39,6 +41,9 @@ function readPrefs() {
       if (typeof parsed?.[key] === typeof DEFAULTS[key]) prefs[key] = parsed[key]
     })
     if (prefs.mode !== 'price' && prefs.mode !== 'pnl') prefs.mode = DEFAULTS.mode
+    if (!QUANTITY_AVG_DAY_OPTIONS.includes(prefs.quantityAvgDays)) {
+      prefs.quantityAvgDays = DEFAULTS.quantityAvgDays
+    }
   } catch {
     // 解析失败（被手动改坏 / 隐私模式）时静默回退默认值，不阻断页面
   }

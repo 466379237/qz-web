@@ -135,7 +135,7 @@ defineOptions({ name: 'DoTOpenLegForm' })
 
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 import { DOT_DIRECTION_META, DOT_TARGET_PRESETS } from '@/constants/doT'
 import { DOT_TRIGGER_MODE_OPTIONS } from '@/constants/doTEntry'
 import { getPriceDigits } from '@/utils/format'

@@ -1,6 +1,6 @@
 <!--
  * ReviewOverviewChart 个人复盘「价格 / 盈亏」合并主图
- * 一张图同时承载日K、成本/警戒/撤离参考线、MA3/MA8/BOLL、成交量副图与右轴持有股数，
+ * 一张图同时承载日K、成本/警戒/撤离参考线、MA3/MA8/BOLL、成交量副图、右轴持有股数与3/8/20天平均持股线，
  * 并可切到盈亏维度（本轮快照盈亏 + 红绿分段着色），替代原先「K线图」与「盈亏趋势」两张独立图。
  * 左轴始终单量纲（价格 ¥ 或盈亏 ¥），右轴固定股数；option 构建在 useReviewOverviewChart，
  * 本组件只负责维度切换、图例勾选与图表容器（图例勾选状态持久化在 useReviewChartPrefs）。
@@ -22,6 +22,20 @@
       <el-checkbox v-model="prefs.boll" :disabled="isPnl" label="BOLL" />
       <el-checkbox v-model="prefs.refs" label="参考线" />
       <el-checkbox v-model="prefs.quantity" label="持股数" />
+      <!-- 平均周期仅在显示持股数时有意义；切换后均值线同步重算 -->
+      <template v-if="prefs.quantity">
+        <span class="overview-toolbar__avg-label">平均周期</span>
+        <el-radio-group
+          v-model="prefs.quantityAvgDays"
+          size="small"
+          class="overview-toolbar__avg-days"
+          aria-label="平均持股周期"
+        >
+          <el-radio-button v-for="days in quantityAvgDayOptions" :key="days" :value="days">
+            {{ days }}天
+          </el-radio-button>
+        </el-radio-group>
+      </template>
     </div>
     <VChart
       v-if="chartOption"
@@ -42,6 +56,7 @@ import VChart from 'vue-echarts'
 import 'echarts'
 import { useReviewOverviewChart, OVERVIEW_CHART_HEIGHT } from '@/composables/useReviewOverviewChart'
 import { useReviewChartPrefs } from '@/composables/useReviewChartPrefs'
+import { QUANTITY_AVG_DAY_OPTIONS } from '@/constants/stockIndicator'
 
 const props = defineProps({
   /** 股票代码（日K数据源） */
@@ -87,6 +102,9 @@ const props = defineProps({
     default: 30,
   },
 })
+
+/** 平均持股周期选项：3/8/20 个交易日 */
+const quantityAvgDayOptions = QUANTITY_AVG_DAY_OPTIONS
 
 /** 图例/维度/副图高度偏好（localStorage 持久化） */
 const { prefs } = useReviewChartPrefs()
@@ -143,5 +161,16 @@ const isPnl = computed(() => modeRef.value === 'pnl')
   width: 1px;
   height: 16px;
   background: var(--border, #dcdfe6);
+}
+
+/* 平均持股周期：与左侧持股数勾选框成组，缩小间距避免工具栏过散 */
+.overview-toolbar__avg-label {
+  margin-left: 2px;
+  font-size: 12px;
+  color: var(--text-secondary, #606266);
+}
+
+.overview-toolbar__avg-days {
+  margin-left: -4px;
 }
 </style>

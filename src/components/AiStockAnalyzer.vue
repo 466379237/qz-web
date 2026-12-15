@@ -53,6 +53,7 @@
       :stock="displayParsed"
       :raw-json="textRef"
       :hover-zoom="hoverZoom"
+      :tech-pattern="techPattern"
     />
     <el-empty
       v-else
@@ -85,6 +86,8 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   /** 长文本是否支持鼠标悬浮放大（仅 AI 复盘等长文场景开启，默认关闭） */
   hoverZoom?: boolean
+  /** 主力行为（洗盘/破位）判断：个人复盘按当前股票传入，其他页面不传 */
+  techPattern?: Record<string, any> | null
 }>(), {
   initialKeyword: '',
   initialStock: null,
@@ -93,6 +96,7 @@ const props = withDefaults(defineProps<{
   panelTitle: '',
   loading: false,
   hoverZoom: false,
+  techPattern: null,
 })
 
 const emit = defineEmits<{

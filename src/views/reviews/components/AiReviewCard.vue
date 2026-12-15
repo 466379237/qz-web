@@ -17,6 +17,7 @@
           :initial-keyword="initialKeyword"
           :initial-stock="currentAiAssessment"
           :loading="savingHoldingAiRef"
+          :tech-pattern="techPatternRef"
           hover-zoom
           @result="handleSaveAiResult"
         />
@@ -28,9 +29,10 @@
 <script setup>
 defineOptions({ name: 'AiReviewCard' })
 
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import AiStockAnalyzer from '@/components/AiStockAnalyzer.vue'
+import { runTechPattern } from '@/api/review'
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { buildCurrentAiAssessment } from '../reviewFormatters'
 
@@ -55,6 +57,35 @@ const initialKeyword = computed(() => {
   if (!h) return ''
   return String(h.stockCode || '').trim() || (h.stockName ? `${h.stockName}` : '')
 })
+
+/** 主力行为（洗盘/破位）判断：后端按「当天 15:00 后已成功则复用」返回 */
+const techPatternRef = ref(null)
+let techPatternSeq = 0
+
+/**
+ * 按当前股票拉取判断结果：切股重取；只接受最后一次请求，避免快速切股时旧响应串数据
+ * @param {string} code 6 位股票代码
+ */
+async function loadTechPattern(code) {
+  const seq = ++techPatternSeq
+  const normalized = String(code || '').trim()
+  if (!/^\d{6}$/.test(normalized)) {
+    techPatternRef.value = null
+    return
+  }
+  try {
+    const res = await runTechPattern({ stockCode: normalized })
+    // request 封装返回 { code, data, message } 信封，这里取 data 作为判定结果
+    if (seq === techPatternSeq) techPatternRef.value = res?.data ?? null
+  } catch (e) {
+    // 判定失败不影响 AI 复盘主内容，只是表格不显示该行
+    if (seq === techPatternSeq) techPatternRef.value = null
+    console.warn('[主力行为判断] 获取失败:', e?.message || e)
+  }
+}
+
+onMounted(() => loadTechPattern(initialKeyword.value))
+watch(initialKeyword, (code) => loadTechPattern(code))
 
 /**
  * 统一 AI 分析完成回调：将解析结果写回当前持股的复盘记录

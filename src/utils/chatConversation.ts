@@ -1,4 +1,4 @@
-import dayjs from 'dayjs'
+import { nowBeijing, parseBeijingTime } from './dayjs'
 import type { ChatConversation } from '@/api/chat'
 
 /** 生成后端认可的 UUID；旧浏览器使用符合 36 位格式的兜底值 */
@@ -41,9 +41,9 @@ export function shouldStartNewChatDay(
   if (currentConversation?.stockCode) return false
   const stamp = lastMessageAt || currentConversation?.lastMessageAt
   if (!stamp) return false
-  const day = dayjs(stamp)
+  const day = parseBeijingTime(stamp)
   if (!day.isValid()) return false
-  return day.format('YYYY-MM-DD') !== dayjs().format('YYYY-MM-DD')
+  return day.format('YYYY-MM-DD') !== nowBeijing().format('YYYY-MM-DD')
 }
 
 export function normalizeChatError(message: unknown): string {

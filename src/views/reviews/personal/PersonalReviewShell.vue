@@ -106,6 +106,11 @@ providePersonalReview({
   isAiRunning: computed(() => store.isAiRunning),
   aiProgressPercent: computed(() => store.aiProgressPercent),
   reviewRelatedEvents: computed(() => store.reviewRelatedEvents),
+  eventContext: computed(() => store.eventContext),
+  eventView: computed(() => store.eventView),
+  eventScreening: computed(() => store.eventScreening),
+  switchEventView: store.switchEventView,
+  screenEventContext: store.screenEventContext,
   retryAiAnalysis: store.retryAiAnalysis,
   toggleSection: (key: string) => {
     shellSectionCollapseMap[key] = !shellSectionCollapseMap[key]

@@ -143,7 +143,7 @@ async function handleImport() {
         .join('；')
       ElMessage.warning(`导入完成：成功 ${successCount} 条，失败 ${failCount} 条。${detail}`)
     } else {
-      ElMessage.success(`导入成功 ${successCount} 条，AI 评估已自动启动`)
+      ElMessage.success(`导入成功 ${successCount} 条，请在列表中选择事件手动进行 AI 评估`)
     }
 
     visible.value = false

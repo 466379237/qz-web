@@ -292,7 +292,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Document, Refresh } from '@element-plus/icons-vue'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 import type { HoldingItem } from '@/types'
 import type { ColumnConfig } from '@/components/base'
 import { BaseTable } from '@/components/base'

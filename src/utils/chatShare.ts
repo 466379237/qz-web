@@ -1,4 +1,4 @@
-import dayjs from 'dayjs'
+import { parseBeijingTime } from './dayjs'
 import type { ChatMessage } from '@/api/chat'
 
 /** 单个 JSON 字段最长输出字符数，避免分享文本失控 */
@@ -68,7 +68,7 @@ export function buildChatShareText(message: ChatMessage, question?: string): str
   const sections: string[] = []
 
   const meta: string[] = []
-  if (message.createdAt) meta.push(`- 时间：${dayjs(message.createdAt).format('YYYY-MM-DD HH:mm:ss')}`)
+  if (message.createdAt) meta.push(`- 时间：${parseBeijingTime(message.createdAt).format('YYYY-MM-DD HH:mm:ss')}`)
   if (message.agentName) meta.push(`- 智能体：${message.agentName}`)
   if (message.modelName) meta.push(`- 模型：${message.modelName}`)
   if (message.durationMs) meta.push(`- 耗时：${(message.durationMs / 1000).toFixed(1)}s`)

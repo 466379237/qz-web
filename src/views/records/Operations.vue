@@ -108,7 +108,7 @@ defineOptions({ name: 'RecordOperations' })
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, type UploadFile, type UploadInstance } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 import { ListPage, SearchBar, BaseTable } from '@/components/base'
 import type { ColumnConfig, FieldConfig } from '@/components/base'
 import {

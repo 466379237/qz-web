@@ -61,6 +61,7 @@
             show-word-limit
             placeholder="补充事件背景、来源、影响范围等（选填）"
           />
+          <div class="stock-assoc__tip">事件标题与详情将用于 AI 公开资讯检索，请勿填写持仓数量、成本、账户等隐私信息</div>
         </el-form-item>
         <el-form-item label="关联股票">
           <div class="stock-assoc">

@@ -1,8 +1,6 @@
-import dayjs from 'dayjs'
-import isoWeek from 'dayjs/plugin/isoWeek'
+import { nowBeijing, parseBeijingTime } from './dayjs'
 // @ts-ignore - securityType.js 无类型声明（与项目既有的 .js 工具模块一致）
 import { getSecurityType } from './securityType'
-dayjs.extend(isoWeek)
 
 /**
  * 价格小数位：股票 2 位；ETF/可转债 3 位
@@ -44,12 +42,12 @@ export function formatPercent(ratio: number | null | undefined): string {
 
 /** 日期格式化 YYYY-MM-DD */
 export function formatDate(date: string | Date): string {
-  return dayjs(date).format('YYYY-MM-DD')
+  return parseBeijingTime(date).format('YYYY-MM-DD')
 }
 
 /** 日期时间格式化 YYYY-MM-DD HH:mm */
 export function formatDateTime(date: string | Date): string {
-  return dayjs(date).format('YYYY-MM-DD HH:mm')
+  return parseBeijingTime(date).format('YYYY-MM-DD HH:mm')
 }
 
 /** 股票代码 6 位对齐 */
@@ -59,7 +57,7 @@ export function formatStockCode(code: string): string {
 
 /** 获取当前 ISO 周数 */
 export function getCurrentWeekNumber(): { weekYear: number; weekNumber: number } {
-  const now = dayjs()
+  const now = nowBeijing()
   const weekYear = now.year()
   const weekNumber = now.isoWeek()
   return { weekYear, weekNumber }

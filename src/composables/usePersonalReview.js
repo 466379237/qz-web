@@ -83,6 +83,13 @@ export function usePersonalReview() {
   // 事件域（数据由 store 全量预载，此处仅转发当前股视图）
   const eventsLoading = toRef(store, 'eventsLoading')
   const currentStockEvents = toRef(store, 'currentStockEvents')
+  const eventContext = toRef(store, 'eventContext')
+  const eventView = toRef(store, 'eventView')
+  const eventScreening = toRef(store, 'eventScreening')
+  const eventScopeSaving = toRef(store, 'eventScopeSaving')
+  const switchEventView = store.switchEventView
+  const screenEventContext = store.screenEventContext
+  const saveEventScope = store.saveEventScope
   const newsLoading = toRef(store, 'newsLoading')
   const currentStockRecentNews = toRef(store, 'currentStockRecentNews')
 
@@ -1826,8 +1833,10 @@ export function usePersonalReview() {
     // 关联计划相关状态
     stockPlansMap, stockPlansLoading,
     showReviewPlanDialog, currentReviewPlan, reviewPlanSubmitting,
-    // 关联事件（每股卡片视图；全量数据由 store 预载）
+    // 关联事件（统一上下文视图 + 每股卡片数据）
     eventsLoading, currentStockEvents,
+    eventContext, eventView, eventScreening, eventScopeSaving,
+    switchEventView, screenEventContext, saveEventScope,
     // 近3天公告/重要资讯（每股卡片展示，妙想搜索）
     newsLoading, currentStockRecentNews,
     // 策略配置

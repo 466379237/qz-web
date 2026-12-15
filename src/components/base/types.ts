@@ -61,6 +61,10 @@ export interface FieldConfig {
   onBlur?: (e?: FocusEvent) => void
   /** label 悬停提示（大白话说明该字段的作用与限制，不填则无提示） */
   tooltip?: string
+  /** 是否在字段名后显示问号图标；仅配置 tooltip 时生效，默认 false */
+  tooltipIcon?: boolean
+  /** 提示气泡最大宽度，如 '360px'；长文案时用于换行，不传则沿用组件默认宽度 */
+  tooltipMaxWidth?: string
 }
 
 /** 表格列配置 */

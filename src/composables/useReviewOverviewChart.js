@@ -1,8 +1,8 @@
 /**
  * useReviewOverviewChart 个人复盘「指标主图」option 构建
  * 把原「K线图」与「盈亏趋势」合并为一张图，两种维度共用同一个右轴（持有股数）：
- *  - 价格模式：日K蜡烛 + 成本/警戒/撤离参考线 + MA3/MA8/BOLL + 成交量副图 + 右轴股数阶梯线
- *  - 盈亏模式：本轮快照盈亏 + 红绿分段着色 + 警戒/撤离盈亏线 + 右轴股数阶梯线
+ *  - 价格模式：日K蜡烛 + 成本/警戒/撤离参考线 + MA3/MA8/BOLL + 成交量副图 + 右轴股数阶梯线 + N日平均持股线
+ *  - 盈亏模式：本轮快照盈亏 + 红绿分段着色 + 警戒/撤离盈亏线 + 右轴股数阶梯线 + N日平均持股线
  *
  * 为什么合并：两张图共享同一条「持股数量」语义和同一组参考线，分开看得来回对照；
  * 合并后左轴仍然只有单一量纲（价格 ¥ 或盈亏 ¥），右轴固定股数，不做三轴同屏。
@@ -13,6 +13,7 @@ import { ref, computed, unref, watch } from 'vue'
 import { getStockKline } from '@/api/stockKline'
 import { calcTechIndicators, calcMa3Ma8 } from '@/utils/techIndicators'
 import { getPriceDigits, formatMoney, formatPrice } from '@/utils/format'
+import { QUANTITY_AVG_DAY_OPTIONS } from '@/constants/stockIndicator'
 import {
   filterRoundSnapshots,
   calcPnlReferenceLines,
@@ -69,6 +70,45 @@ function forwardFillQuantity(klines, snaps) {
     }
     return cursor >= 0 ? Number(sorted[cursor].quantity) || 0 : null
   })
+}
+
+/**
+ * 计算移动平均持股数：窗口必须满 N 个有效交易日，避免把不足周期的均值标成 N 日均。
+ * 窗口内只要存在 null（首轮首个快照之前）就不输出均值，不把无依据日期按 0 参与平均。
+ * @param {Array<number|null>} values 按交易日排列的持股数
+ * @param {number} period 平均周期（交易日）
+ * @returns {Array<number|null>}
+ */
+function calcQuantityMovingAverage(values, period) {
+  const days = QUANTITY_AVG_DAY_OPTIONS.includes(Number(period)) ? Number(period) : 3
+  return values.map((_, index) => {
+    if (index + 1 < days) return null
+    const window = values.slice(index - days + 1, index + 1)
+    if (window.some((value) => value == null || !Number.isFinite(Number(value)))) return null
+    const sum = window.reduce((total, value) => total + Number(value), 0)
+    return Math.round((sum / days) * 100) / 100
+  })
+}
+
+/**
+ * 将交易日序列上的均值映射到快照日：非交易日上传的快照取此前最近交易日。
+ * 日K与快照均为升序，使用单游标线性匹配。
+ */
+function mapTradingValuesToSnapshots(klines, dailyValues, snaps) {
+  let cursor = -1
+  return snaps.map((snap) => {
+    const date = (snap.snapshotDate || '').slice(0, 10)
+    while (cursor + 1 < klines.length && (klines[cursor + 1].date || '').slice(0, 10) <= date) {
+      cursor += 1
+    }
+    return cursor >= 0 ? dailyValues[cursor] ?? null : null
+  })
+}
+
+/** 平均持股数最多保留两位小数；tooltip 与图表数据使用同一精度 */
+function formatAverageQuantity(value) {
+  if (value == null) return '-'
+  return `${Math.round((Number(value) || 0) * 100) / 100}股`
 }
 
 /**
@@ -192,6 +232,9 @@ export function useReviewOverviewChart(params) {
     const showBoll = !!p.boll
     const showRefs = p.refs !== false
     const showQty = p.quantity !== false
+    const avgDays = QUANTITY_AVG_DAY_OPTIONS.includes(Number(p.quantityAvgDays))
+      ? Number(p.quantityAvgDays)
+      : 3
 
     // 只在勾选时才计算指标，避免每次重建 option 都跑一遍全量指标
     const boll = showBoll ? calcTechIndicators(data).boll : null
@@ -217,8 +260,9 @@ export function useReviewOverviewChart(params) {
       axisLabel: { formatter: (v) => `¥${v.toFixed(digits)}` },
     }]
 
-    // 股数序列：日K日期上前向填充，首个快照前为 null
+    // 股数序列：日K日期上前向填充，首个快照前为 null；均值再按交易日滚动计算
     const qtyValues = showQty ? forwardFillQuantity(data, roundSnapshots.value) : []
+    const avgQtyValues = showQty ? calcQuantityMovingAverage(qtyValues, avgDays) : []
     if (showQty) {
       yAxis.push({
         type: 'value',
@@ -402,6 +446,19 @@ export function useReviewOverviewChart(params) {
         lineStyle: { color: '#409eff', width: 1.6 },
         itemStyle: { color: '#409eff' },
       })
+      series.push({
+        name: `平均持股${avgDays}天`,
+        type: 'line',
+        xAxisIndex: 0,
+        yAxisIndex: 1,
+        data: avgQtyValues,
+        step: false,
+        smooth: false,
+        connectNulls: false,
+        symbol: 'none',
+        lineStyle: { color: '#722ed1', type: 'dashed', width: 1.6 },
+        itemStyle: { color: '#722ed1' },
+      })
     }
 
     const zoomRange = resolveZoom(data.length, data.length - DEFAULT_PRICE_BARS)
@@ -427,6 +484,7 @@ export function useReviewOverviewChart(params) {
           if (showQty) {
             const q = qtyValues[index]
             lines.push(`<div>持有股数：<b style="color:#409eff">${q == null ? '-' : `${q}股`}</b></div>`)
+            lines.push(`<div>平均持股${avgDays}天：<b style="color:#722ed1">${formatAverageQuantity(avgQtyValues[index])}</b></div>`)
           }
           return lines.join('')
         },
@@ -461,6 +519,9 @@ export function useReviewOverviewChart(params) {
     const digits = priceDigits.value
     const showQty = p.quantity !== false
     const showRefs = p.refs !== false
+    const avgDays = QUANTITY_AVG_DAY_OPTIONS.includes(Number(p.quantityAvgDays))
+      ? Number(p.quantityAvgDays)
+      : 3
 
     const pnlValues = sorted.map((s) => Number(s.unrealizedPnl) || 0)
     const { warningPnl, withdrawalPnl } = calcPnlReferenceLines({
@@ -492,6 +553,17 @@ export function useReviewOverviewChart(params) {
     const axisMax = Math.ceil((yMax + pad) / step) * step
 
     const quantityValues = sorted.map((s) => Number(s.quantity) || 0)
+    // 与价格模式保持「最近N个交易日」口径；K线不可用时才退化为最近N条快照均值
+    let avgQuantityValues = []
+    if (showQty) {
+      if (klineData.value.length) {
+        const dailyQty = forwardFillQuantity(klineData.value, sorted)
+        const dailyAvg = calcQuantityMovingAverage(dailyQty, avgDays)
+        avgQuantityValues = mapTradingValuesToSnapshots(klineData.value, dailyAvg, sorted)
+      } else {
+        avgQuantityValues = calcQuantityMovingAverage(quantityValues, avgDays)
+      }
+    }
     const right = showQty ? LAYOUT.rightQty : LAYOUT.right
 
     // 亏损绿 / 盈利红分段着色（阈值 0：盈亏模式下左轴本身就是金额）
@@ -547,6 +619,19 @@ export function useReviewOverviewChart(params) {
         lineStyle: { color: '#409eff', width: 1.6 },
         itemStyle: { color: '#409eff' },
       })
+      series.push({
+        name: `平均持股${avgDays}天`,
+        type: 'line',
+        xAxisIndex: 0,
+        yAxisIndex: 1,
+        data: avgQuantityValues,
+        step: false,
+        smooth: false,
+        connectNulls: false,
+        symbol: 'none',
+        lineStyle: { color: '#722ed1', type: 'dashed', width: 1.6 },
+        itemStyle: { color: '#722ed1' },
+      })
     }
 
     const yAxis = [{
@@ -597,7 +682,10 @@ export function useReviewOverviewChart(params) {
             `<div>价格：${formatPrice(snap.latestPrice, stockCodeValue.value)}</div>`,
             `<div>当日成本：${Number.isFinite(dayCost) ? `¥${dayCost.toFixed(digits)}` : '-'}</div>`,
           ]
-          if (showQty) lines.push(`<div>持有股数：<b style="color:#409eff">${snap.quantity ?? 0}股</b></div>`)
+          if (showQty) {
+            lines.push(`<div>持有股数：<b style="color:#409eff">${snap.quantity ?? 0}股</b></div>`)
+            lines.push(`<div>平均持股${avgDays}天：<b style="color:#722ed1">${formatAverageQuantity(avgQuantityValues[index])}</b></div>`)
+          }
           return lines.join('')
         },
       },

@@ -212,12 +212,16 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
   /* ========== 关联事件域（全量预载，AI 复盘总览关联事件区块 + 环节 2 每股卡片共用） ========== */
 
   const {
-    eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
-    loadEventsByStock, loadAllEvents,
+    eventContext, eventView, eventsLoading, eventScreening, eventScopeSaving,
+    eventsByStockMap, currentStockEvents, reviewRelatedEvents,
+    loadEventContext, loadEventsByStock, loadAllEvents,
+    switchEventView, screenEventContext, saveEventScope, resetEventState,
     newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
   } = useReviewEvents({
     holdings,
     currentHolding: currentHolding as unknown as ComputedRef<any>,
+    reviewId,
+    reviewDate: currentReviewDate,
   })
 
   /* ========== 股池数据 + 渠道商自动填充 ========== */
@@ -662,6 +666,8 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     resetCheckState()
     // 重置主动ETF结果与轮询：切换复盘记录后重新加载
     resetActiveEtfState()
+    // 重置事件上下文与视图
+    resetEventState()
     // 重置提醒去重记录：切换复盘记录后允许重新提醒
     remindedKeys.clear()
     priceBrokenPromptedCodes.clear()
@@ -736,8 +742,8 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
           h.macdStatus = null
         })
 
-        // 批量预载全部持股的关联事件（每股卡片 + AI 总览关联事件区块共用缓存）
-        loadAllEvents()
+        // 统一事件上下文（AS_OF/LATEST + 板块范围 + 纳入/待确认/排除）
+        loadEventContext({ force: true })
       } else {
         ElMessage.error(res.message || '加载复盘详情失败')
       }
@@ -788,9 +794,11 @@ export const useReviewFlowStore = defineStore('reviewFlow', () => {
     // 主动ETF域（第5环节）
     activeEtfCheck, activeEtfLoading, activeEtfLoaded, activeEtfRunning,
     reviewCompleted, loadActiveEtfCheck, rerunActiveEtfCheck, refreshActiveEtfCheck,
-    // 事件域（全量预载 + 每股缓存）
+    // 事件域（统一上下文 + 视图切换 + 手动板块 + 语义筛选）
+    eventContext, eventView, eventScreening, eventScopeSaving,
     eventsByStockMap, eventsLoading, currentStockEvents, reviewRelatedEvents,
-    loadEventsByStock, loadAllEvents,
+    loadEventContext, loadEventsByStock, loadAllEvents,
+    switchEventView, screenEventContext, saveEventScope,
     newsByStockMap, newsLoading, currentStockRecentNews, loadRecentNewsByStock,
     // 股池/渠道商自动填充
     loadStockPoolData, autoFillChannelSource,

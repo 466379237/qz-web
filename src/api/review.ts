@@ -75,8 +75,8 @@ export function completePersonalReview(id: number | string, data: SavePersonalRe
 /** 触发 AI 复盘续跑 / 重新生成（支持 uuid 或数字 id；同步等待最长 15 分钟） */
 export function completeReview(id: number | string) {
   const { url, params } = buildReviewUrl(id, '/complete')
-  const config: AxiosRequestConfig = { timeout: 900000 }
-  if (params) config.params = params
+  // 手动“重新生成”视为强制重跑：绕过当天 15:00 后已检查的跳过逻辑
+  const config: AxiosRequestConfig = { timeout: 900000, params: { ...(params || {}), force: 1 } }
   return post<ReviewRecord>(url, {}, config)
 }
 
@@ -153,8 +153,8 @@ export function getWatchlistPurchaseCheck(reviewId: number | string) {
 /** 启动关注股 AI 购入建议（异步启动器，立即返回 AI_RUNNING；进度通过 getWatchlistPurchaseCheck 轮询） */
 export function runWatchlistPurchaseCheckAi(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/watchlist-purchase-check/run-ai')
-  const config: AxiosRequestConfig = { timeout: 900000 }
-  if (params) config.params = params
+  // 手动“重新分析”视为强制重跑：绕过当天 15:00 后已检查的跳过逻辑
+  const config: AxiosRequestConfig = { timeout: 900000, params: { ...(params || {}), force: 1 } }
   return post(url, {}, config)
 }
 
@@ -184,8 +184,8 @@ export function getChannelHoldingCheck(reviewId: number | string, refresh = fals
 /** 启动渠道商股票 AI 持仓建议（异步启动器，立即返回 AI_RUNNING；进度通过 getChannelHoldingCheck 轮询） */
 export function runChannelHoldingCheckAi(reviewId: number | string) {
   const { url, params } = buildReviewUrl(reviewId, '/channel-holding-check/run-ai')
-  const config: AxiosRequestConfig = { timeout: 900000 }
-  if (params) config.params = params
+  // 手动“重新分析”视为强制重跑：绕过当天 15:00 后已检查的跳过逻辑
+  const config: AxiosRequestConfig = { timeout: 900000, params: { ...(params || {}), force: 1 } }
   return post<ChannelHoldingCheck>(url, {}, config)
 }
 /** 持仓做T对账单项检查结果 */
@@ -326,4 +326,39 @@ export function runStrategyV9(
 /** 最近一次落库的三号战法 v9 信号（只读查看，不重算） */
 export function getStrategyV9Latest(params: { stockCode: string }) {
   return get<StrategyV9RunResult | null>('/reviews/personal/strategy-v9/latest', params)
+}
+
+/** 个人复盘：主力行为（洗盘/破位）判断结果 */
+export interface TechPatternPanelResult {
+  /** cache=当天 15:00 后复用；workflow=本次新跑 */
+  source: 'cache' | 'workflow'
+  stockCode: string
+  updatedAt: string | null
+  dataAsOf: string | null
+  verdict: string
+  verdictLabel: string
+  isWashout: boolean
+  isBreakdown: boolean
+  fakeBreakdown: boolean
+  structureKey: string
+  structureLabel: string
+  confidence: number
+  /** 破位价：跌破该价视为有效破位 */
+  breakLine: number | null
+  supportPrice: number | null
+  /** 最近压力线 */
+  resistancePrice: number | null
+  resistanceSource: string | null
+  resistanceCandidates: Array<{ price: number; source: string }>
+  washoutEndHitCount: number
+  dataWarnings: string[]
+}
+
+/**
+ * 主力行为（洗盘/破位）判定：后端按「当天 15:00 后已成功则复用」返回
+ * @param data.force true=手动强制重算
+ */
+export function runTechPattern(data: { stockCode: string; force?: boolean }) {
+  // 首次未命中缓存时会同步跑一次工作流（含 1 次 LLM，冷启动约 10s+），单独放宽超时避免全局 15s 截断
+  return post<TechPatternPanelResult>('/reviews/personal/tech-pattern/run', data, { timeout: 60000 })
 }

@@ -57,7 +57,7 @@ defineOptions({ name: 'DoTCloseLegForm' })
 
 import { computed, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 import { DOT_DIRECTION_META, dotStatusLabel, dotStatusTagType } from '@/constants/doT'
 import { formatPrice, getPriceDigits } from '@/utils/format'
 import { remainingQty } from '@/utils/doT'

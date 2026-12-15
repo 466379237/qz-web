@@ -37,6 +37,45 @@
             <span class="title-cell">{{ row.title }}</span>
           </el-tooltip>
           <span v-else>-</span>
+          <el-tag v-if="row.analysisStale" size="small" type="warning" effect="plain" class="stale-tag">
+            原文已变更
+          </el-tag>
+        </template>
+        <template #col-factStatus="{ row }">
+          <el-tag size="small" :type="factStatusTagType(row.factStatus)">{{ factStatusLabel(row.factStatus) }}</el-tag>
+        </template>
+        <template #col-impact="{ row }">
+          <el-tag size="small" :type="impactDirectionTagType(row.impactDirection)">
+            {{ impactDirectionLabel(row.impactDirection) }}
+          </el-tag>
+          <el-tag size="small" :type="impactStrengthTagType(row.impactStrength)" effect="plain" class="impact-strength-tag">
+            {{ impactStrengthLabel(row.impactStrength) }}
+          </el-tag>
+        </template>
+        <template #col-impactPeriod="{ row }">
+          {{ formatImpactPeriod(row.impactStartDate, row.impactEndDate, row.longTerm) }}
+        </template>
+        <template #col-sectors="{ row }">
+          <template v-if="row.sectors?.length">
+            <el-tag
+              v-for="s in row.sectors.slice(0, 2)"
+              :key="`${row.id}-${s.sectorCode || s.sectorName}`"
+              size="small"
+              effect="plain"
+              class="stock-tag"
+            >
+              {{ s.sectorName }}
+            </el-tag>
+            <el-tooltip
+              v-if="row.sectors.length > 2"
+              :content="row.sectors.map((s: any) => s.sectorName).join('、')"
+              placement="top"
+              :show-after="400"
+            >
+              <el-tag size="small" type="info" effect="plain">+{{ row.sectors.length - 2 }}</el-tag>
+            </el-tooltip>
+          </template>
+          <span v-else>-</span>
         </template>
         <template #col-occurredAt="{ row }">
           {{ formatDateTime(row.occurredAt) }}
@@ -183,6 +222,13 @@ import {
   aiEvalTagType,
   isFollowExpired,
   followExpireCell,
+  factStatusLabel,
+  factStatusTagType,
+  impactDirectionLabel,
+  impactDirectionTagType,
+  impactStrengthLabel,
+  impactStrengthTagType,
+  formatImpactPeriod,
 } from '@/utils/investmentEvent'
 
 const loading = ref(false)
@@ -197,6 +243,10 @@ const filters = reactive({
   status: '',
   level: '',
   aiEvalStatus: '',
+  factStatus: '',
+  impactDirection: '',
+  sector: '',
+  effectiveDate: '',
 })
 
 const searchFields: FieldConfig[] = [
@@ -239,21 +289,59 @@ const searchFields: FieldConfig[] = [
       { label: '待评估', value: 'PENDING' },
       { label: '正在评估', value: 'AI_RUNNING' },
       { label: '已评估', value: 'AI_DONE' },
+      { label: '部分完成', value: 'AI_PARTIAL' },
       { label: '评估失败', value: 'AI_ERROR' },
     ],
   },
+  {
+    prop: 'factStatus',
+    label: '核验',
+    type: 'select',
+    width: '120px',
+    placeholder: '全部',
+    clearable: true,
+    options: [
+      { label: '已证实', value: 'VERIFIED' },
+      { label: '部分证实', value: 'PARTIALLY_VERIFIED' },
+      { label: '已证伪', value: 'REFUTED' },
+      { label: '存在争议', value: 'DISPUTED' },
+      { label: '无法证实', value: 'UNVERIFIABLE' },
+      { label: '未核验', value: 'NOT_CHECKED' },
+    ],
+  },
+  {
+    prop: 'impactDirection',
+    label: '影响方向',
+    type: 'select',
+    width: '110px',
+    placeholder: '全部',
+    clearable: true,
+    options: [
+      { label: '利好', value: 'POSITIVE' },
+      { label: '利空', value: 'NEGATIVE' },
+      { label: '中性', value: 'NEUTRAL' },
+      { label: '分化', value: 'MIXED' },
+      { label: '未明确', value: 'UNKNOWN' },
+    ],
+  },
+  { prop: 'sector', label: '板块', type: 'input', width: '140px', placeholder: '板块名称/代码' },
+  { prop: 'effectiveDate', label: '有效日期', type: 'date', width: '150px', valueFormat: 'YYYY-MM-DD' },
 ]
 
 const columns: ColumnConfig[] = [
   { prop: 'id', label: 'ID', width: 72 },
   { prop: 'title', label: '事件', minWidth: 180 },
+  { prop: 'factStatus', label: '核验', width: 96 },
+  { prop: 'impact', label: '影响', width: 130 },
+  { prop: 'impactPeriod', label: '影响有效期', width: 150 },
+  { prop: 'sectors', label: '涉及板块', minWidth: 140 },
   { prop: 'occurredAt', label: '发生时间', width: 150 },
   { prop: 'followedAt', label: '关注时间', width: 150 },
   { prop: 'followExpireAt', label: '持续关注', width: 110 },
   { prop: 'level', label: '等级', width: 80 },
   { prop: 'status', label: '状态', width: 88 },
   { prop: 'aiEvalStatus', label: 'AI评估状态', width: 120 },
-  { prop: 'aiSuggest', label: 'AI建议', minWidth: 200 },
+  { prop: 'aiSuggest', label: 'AI摘要', minWidth: 200 },
   { prop: 'stocks', label: '关联股票', minWidth: 140 },
 ]
 
@@ -286,6 +374,10 @@ async function fetchList(options?: { silent?: boolean }) {
       status: (filters.status || undefined) as InvestmentEvent['status'] | undefined,
       level: (filters.level || undefined) as InvestmentEvent['level'] | undefined,
       aiEvalStatus: (filters.aiEvalStatus || undefined) as InvestmentEvent['aiEvalStatus'] | undefined,
+      factStatus: (filters.factStatus || undefined) as any,
+      impactDirection: (filters.impactDirection || undefined) as any,
+      sector: filters.sector || undefined,
+      effectiveDate: filters.effectiveDate || undefined,
     })
     const data = res.data
     list.value = data?.list || []
@@ -317,6 +409,10 @@ function handleReset() {
   filters.status = ''
   filters.level = ''
   filters.aiEvalStatus = ''
+  filters.factStatus = ''
+  filters.impactDirection = ''
+  filters.sector = ''
+  filters.effectiveDate = ''
   page.value = 1
   fetchList()
 }
@@ -475,5 +571,13 @@ onUnmounted(() => {
 
 .stock-tag {
   margin-right: 4px;
+}
+
+.stale-tag {
+  margin-left: 4px;
+}
+
+.impact-strength-tag {
+  margin-left: 4px;
 }
 </style>

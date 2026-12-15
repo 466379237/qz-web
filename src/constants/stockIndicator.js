@@ -55,6 +55,9 @@ export const STOCK_INDICATOR_FIELDS = [
   },
 ]
 
+/** 价格/盈亏主图的平均持股周期（按最近 N 个交易日计算） */
+export const QUANTITY_AVG_DAY_OPTIONS = [3, 8, 20]
+
 /** 股票指标表单默认值 */
 export const STOCK_INDICATOR_DEFAULTS = {
   dkStatus: '',  // DK状态（D/K，默认空）

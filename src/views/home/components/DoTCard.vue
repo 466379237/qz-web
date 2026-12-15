@@ -96,7 +96,7 @@ defineOptions({ name: 'DoTCard' })
 
 import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 import { BaseCard } from '@/components/base'
 import DoTStockDetailDialog from '@/components/do-t/DoTStockDetailDialog.vue'
 import { useDoTRecords } from '@/composables/useDoTRecords'

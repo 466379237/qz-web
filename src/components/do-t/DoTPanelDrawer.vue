@@ -84,7 +84,7 @@ defineOptions({ name: 'DoTPanelDrawer' })
 
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import dayjs from 'dayjs'
+import { nowBeijing as dayjs } from '@/utils/dayjs'
 import DoTDirectionSwitch from './DoTDirectionSwitch.vue'
 import DoTOpenLegForm from './DoTOpenLegForm.vue'
 import DoTCloseLegForm from './DoTCloseLegForm.vue'

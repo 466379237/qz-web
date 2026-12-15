@@ -131,36 +131,59 @@
             </div>
           </div>
 
-          <!-- 关联事件：本次复盘涉及的关联事件最新进展（按股票分组） -->
-          <div v-if="reviewRelatedEvents.length" class="ai-events">
-            <div class="section-label"><el-icon><Bell /></el-icon> 关联事件</div>
-            <div
-              v-for="group in reviewRelatedEvents"
-              :key="group.stockCode"
-              class="ai-events__group"
-            >
-              <div class="ai-events__stock">{{ group.stockName }}（{{ group.stockCode }}）</div>
-              <div
-                v-for="evt in group.events"
-                :key="evt.id"
-                class="ai-events__item"
-              >
+          <!-- 本次参考事件：复盘事件筛选快照的纳入事件（AS_OF/LATEST） -->
+          <div v-if="eventContext" class="ai-events">
+            <div class="section-label">
+              <el-icon><Bell /></el-icon> 本次参考事件
+              <el-tag size="small" :type="eventContext.view === 'LATEST' ? 'warning' : 'success'" effect="plain" class="view-tag">
+                {{ eventContext.view === 'LATEST' ? '最新进展（含复盘日后信息）' : '截至复盘日' }}
+              </el-tag>
+            </div>
+            <el-alert
+              v-if="eventContext.view === 'LATEST'"
+              type="warning"
+              :closable="false"
+              show-icon
+              title="包含复盘日之后的信息，不能用于验证当时判断"
+              class="view-alert"
+            />
+            <el-alert
+              v-if="eventContext.screening?.warning"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="eventContext.screening.warning"
+              class="view-alert"
+            />
+            <el-alert
+              v-if="eventContext.screening?.truncated"
+              type="info"
+              :closable="false"
+              show-icon
+              :title="`候选事件共 ${eventContext.screening.candidateTotal} 条，仅优先筛选前 50 条`"
+              class="view-alert"
+            />
+            <template v-if="eventContext.included?.length">
+              <div v-for="evt in eventContext.included" :key="`ctx-${evt.eventId}`" class="ai-events__item">
                 <span class="ai-events__title">{{ evt.title }}</span>
-                <el-tag size="small" :type="evtLevelTagType(evt.level)">{{ evtLevelLabel(evt.level) }}</el-tag>
-                <el-tag size="small" :type="evtStatusTagType(evt.status)">{{ evtStatusLabel(evt.status) }}</el-tag>
-                <el-tag size="small" :type="evtAiEvalTagType(evt.aiEvalStatus)" effect="plain">
-                  {{ evtAiEvalLabel(evt.aiEvalStatus) }}
+                <el-tag size="small" :type="factStatusTagType(evt.factStatus)" effect="plain">
+                  {{ factStatusLabel(evt.factStatus) }}
                 </el-tag>
-                <el-tooltip
-                  v-if="evt.aiSuggest"
-                  :content="evt.aiSuggest"
-                  placement="top"
-                  :show-after="400"
-                >
-                  <span class="ai-events__suggest">{{ evt.aiSuggest }}</span>
-                </el-tooltip>
-                <span v-if="evt.evaluatedAt" class="ai-events__time">评估 {{ formatDateOnly(evt.evaluatedAt) }}</span>
+                <el-tag size="small" :type="impactDirectionTagType(evt.impactDirection)">
+                  {{ impactDirectionLabel(evt.impactDirection) }}
+                </el-tag>
+                <el-tag size="small" type="info" effect="plain">
+                  {{ formatImpactPeriod(evt.impactStartDate, evt.impactEndDate, evt.longTerm) }}
+                </el-tag>
+                <span v-if="evt.matchedSectors?.length" class="ai-events__suggest">
+                  {{ evt.matchedSectors.map((s) => s.sectorName).join('、') }}
+                </span>
+                <span v-if="evt.reasonLabel" class="ai-events__time">{{ evt.reasonLabel }}</span>
               </div>
+            </template>
+            <div v-else class="event-empty">本次复盘未纳入有效事件</div>
+            <div v-if="eventContext.excluded?.length" class="event-excluded-count">
+              已排除 {{ eventContext.excluded.length }} 条；待确认 {{ eventContext.pending?.length || 0 }} 条（详见关联事件卡片）
             </div>
           </div>
         </template>
@@ -177,12 +200,11 @@ import { DataAnalysis, ChatDotRound, Bell, ArrowDown } from '@element-plus/icons
 import { usePersonalReviewContext } from '../composables/usePersonalReviewContext'
 import { formatMoney, formatPnl, pnlClass, formatDateOnly } from '../reviewFormatters'
 import {
-  levelLabel as evtLevelLabel,
-  levelTagType as evtLevelTagType,
-  statusLabel as evtStatusLabel,
-  statusTagType as evtStatusTagType,
-  aiEvalLabel as evtAiEvalLabel,
-  aiEvalTagType as evtAiEvalTagType,
+  factStatusLabel,
+  factStatusTagType,
+  impactDirectionLabel,
+  impactDirectionTagType,
+  formatImpactPeriod,
 } from '@/utils/investmentEvent'
 import { memoImpactLabel, memoImpactTagType } from '@/constants/memo'
 
@@ -190,7 +212,7 @@ import { memoImpactLabel, memoImpactTagType } from '@/constants/memo'
 const {
   aiRetryLoading, sectionCollapseMap,
   aiReviewResult, canPersonalReview, aiProgress, aiProgressText, aiFullyDone, needAiRetry,
-  isAiRunning, aiProgressPercent, reviewRelatedEvents,
+  isAiRunning, aiProgressPercent, eventContext,
   retryAiAnalysis, toggleSection,
 } = usePersonalReviewContext()
 

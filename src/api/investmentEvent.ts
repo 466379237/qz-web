@@ -8,6 +8,10 @@ import type {
   InvestmentEventStatus,
   InvestmentEventLevel,
   InvestmentEventAiEvalStatus,
+  InvestmentEventFactStatus,
+  InvestmentEventImpactDirection,
+  InvestmentEventAnalysisVersion,
+  ImpactAssessmentDto,
 } from '@/types'
 
 export interface InvestmentEventListParams {
@@ -17,6 +21,10 @@ export interface InvestmentEventListParams {
   status?: InvestmentEventStatus
   level?: InvestmentEventLevel
   aiEvalStatus?: InvestmentEventAiEvalStatus
+  factStatus?: InvestmentEventFactStatus
+  impactDirection?: InvestmentEventImpactDirection
+  sector?: string
+  effectiveDate?: string
 }
 
 /** 分页查询关注事件 */
@@ -49,9 +57,24 @@ export function deleteInvestmentEvent(id: number) {
   return del(`/investment/events/${id}`)
 }
 
-/** 手动触发 AI 评估 */
-export function runInvestmentEventAiEval(id: number) {
-  return post<InvestmentEvent>(`/investment/events/${id}/ai-eval`, {})
+/** 手动触发 AI 评估（默认保留人工有效期修正） */
+export function runInvestmentEventAiEval(id: number, preserveManualPeriod = true) {
+  return post<InvestmentEvent>(`/investment/events/${id}/ai-eval`, { preserveManualPeriod })
+}
+
+/** 分析版本列表 */
+export function getInvestmentEventAnalyses(id: number) {
+  return get<InvestmentEventAnalysisVersion[]>(`/investment/events/${id}/analyses`)
+}
+
+/** 单个分析版本详情 */
+export function getInvestmentEventAnalysis(id: number, versionId: number) {
+  return get<InvestmentEventAnalysisVersion>(`/investment/events/${id}/analyses/${versionId}`)
+}
+
+/** 人工修正影响评估（生成 MANUAL_CORRECTION 新版本） */
+export function saveInvestmentEventImpactAssessment(id: number, data: ImpactAssessmentDto) {
+  return put<InvestmentEvent>(`/investment/events/${id}/impact-assessment`, data)
 }
 
 export interface BatchCreateInvestmentEventsResult {

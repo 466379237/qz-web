@@ -42,7 +42,7 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Delete } from '@element-plus/icons-vue'
-import dayjs from 'dayjs'
+import { parseBeijingTime } from '@/utils/dayjs'
 import type { ChatConversation } from '@/api/chat'
 
 defineOptions({ name: 'ChatSessionList' })
@@ -63,7 +63,7 @@ const emit = defineEmits<{
 
 function formatRelativeTime(value: string | null): string {
   if (!value) return ''
-  const date = dayjs(value)
+  const date = parseBeijingTime(value)
   if (!date.isValid()) return ''
   const diff = Math.abs(Date.now() - date.valueOf())
   if (diff < 60_000) return '刚刚'

@@ -175,7 +175,7 @@ import {
   LegendComponent,
 } from 'echarts/components'
 import type { EChartsOption } from 'echarts'
-import dayjs from 'dayjs'
+import { parseBeijingTime } from '@/utils/dayjs'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { getAnalyticsSummary } from '@/api/analytics'
@@ -401,7 +401,7 @@ const funnelOption = computed<EChartsOption | null>(() => {
 })
 
 function formatTime(iso: string) {
-  return iso ? dayjs(iso).format('MM-DD HH:mm') : '-'
+  return iso ? parseBeijingTime(iso).format('MM-DD HH:mm') : '-'
 }
 
 async function load() {
